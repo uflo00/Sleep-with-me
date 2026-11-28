@@ -5,27 +5,27 @@
     "categories": [
       {
         "id": "tv-film",
-        "label": "TV, Film & Webseries Recaps"
+        "label": "TV & Film"
       },
       {
         "id": "original-fiction",
-        "label": "Serialized Original Fiction"
+        "label": "Fiction"
       },
       {
         "id": "read-along",
-        "label": "Read With Me & Audio Drama"
+        "label": "Read-Alongs"
       },
       {
         "id": "non-fiction",
-        "label": "Non-Fiction, Improv & Format Series"
+        "label": "Improv & More"
       },
       {
         "id": "bonus-editions",
-        "label": "Posty & Bonus Specials"
+        "label": "Posty & Bonus"
       },
       {
         "id": "feed-meta",
-        "label": "Feed Meta & Housekeeping"
+        "label": "Updates"
       }
     ],
     "series": [

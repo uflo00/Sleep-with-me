@@ -234,39 +234,39 @@ export const CATEGORY_META: Record<
   { label: string; description: string; order: number }
 > = {
   'tv-film': {
-    label: 'TV, Film & Webseries Recaps',
+    label: 'TV & Film',
     description:
-      'Sleepy episode-by-episode recaps of Star Trek, Doctor Who, GBBO, The Good Place, and classic movies.',
+      'Sleepy recaps of Star Trek, Doctor Who, GBBO, The Good Place, and classic movies.',
     order: 1,
   },
   'original-fiction': {
-    label: 'Serialized Original Fiction',
+    label: 'Fiction',
     description:
-      'Multi-part bedtime sagas including Nuns in Space, Big Farm P.I., Get Besos, and Otter Things.',
+      'Original multi-part sagas like Nuns in Space, Big Farm P.I., Get Besos, and Otter Things.',
     order: 2,
   },
   'read-along': {
-    label: 'Read With Me & Audio Drama',
+    label: 'Read-Alongs',
     description:
-      'Slow-paced readings of Frankenstein, The Pickwick Papers, A Christmas Carol, and Alba Salix.',
+      'Slow readings of Frankenstein, The Pickwick Papers, A Christmas Carol, and Alba Salix.',
     order: 3,
   },
   'non-fiction': {
-    label: 'Non-Fiction, Improv & Format Series',
+    label: 'Improv & More',
     description:
-      'Trending Tuesday, All Intros, Ray & Theme Parks, On Location, Catalogs, Real Time builds, and Crossovers.',
+      'Trending Tuesday, All Intros, Ray & Theme Parks, On Location, Catalogs, and Real Time.',
     order: 4,
   },
   'bonus-editions': {
-    label: 'Posty & Bonus Specials',
+    label: 'Posty & Bonus',
     description:
-      'Subscriber-only Posty Voiced Super Deluxe editions, Total Request, Borefriends, and Subscriber Summer.',
+      'Subscriber Posty Super Deluxe editions, Total Request, Borefriends, and Subscriber Summer.',
     order: 5,
   },
   'feed-meta': {
-    label: 'Feed Meta & Housekeeping',
+    label: 'Updates',
     description:
-      'Audio News updates, archive content warnings, welcome tracks, and subscription notices.',
+      'Audio News, archive notices, welcome tracks, and feed housekeeping.',
     order: 6,
   },
 };
