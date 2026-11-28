@@ -79,10 +79,16 @@ jobs:
           env_vars: ${{ secrets.GEMINI_API_KEY != '' && format('NODE_ENV=production,GEMINI_API_KEY={0}', secrets.GEMINI_API_KEY) || 'NODE_ENV=production' }}
           flags: '--allow-unauthenticated'
 
-      - name: Publish Staging URL to summary
+      - name: Verify live staging endpoints
         if: steps.check.outputs.auth_mode != 'none'
         run: |
-          echo "### Staging Deployment Ready" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Live Cloud Run Staging URL: ${{ steps.deploy.outputs.url }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "STAGING_URL=${{ steps.deploy.outputs.url }}"
+          URL="${{ steps.deploy.outputs.url }}"
+          echo "STAGING_URL=$URL"
+          curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
+          curl -fsS -o /dev/null -w "GET /series -> HTTP %{http_code}\n" "$URL/series"
+          curl -fsS -w "\nGET /api/mapping/meta -> HTTP %{http_code}\n" "$URL/api/mapping/meta"
+          {
+            echo "### Staging Deployment Ready"
+            echo ""
+            echo "Live Cloud Run Staging URL: $URL"
+          } >> "$GITHUB_STEP_SUMMARY"
