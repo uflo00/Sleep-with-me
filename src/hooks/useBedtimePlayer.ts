@@ -5,6 +5,7 @@ const STORAGE_PROGRESS_KEY = 'swm_progress_v1';
 const STORAGE_FAVORITES_KEY = 'swm_favorites_v1';
 const STORAGE_LAST_KEY = 'swm_last_played_v1';
 const STORAGE_RATE_KEY = 'swm_playback_rate_v1';
+const STORAGE_DISMISSED_UP_NEXT_KEY = 'swm_dismissed_up_next_v1';
 
 export type SleepTimerOption = 'off' | 15 | 30 | 45 | 60 | 'end';
 
@@ -40,6 +41,7 @@ export function getProgressKey(episodeId: string, cutKind: CutKind): string {
 
 export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingSeekCleanupRef = useRef<(() => void) | null>(null);
 
   const [activeEpisodeId, setActiveEpisodeId] = useState<string | null>(() => {
     const saved = readJsonStorage<LastPlayedSaved | null>(STORAGE_LAST_KEY, null);
@@ -65,6 +67,9 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
   const [favorites, setFavorites] = useState<string[]>(() =>
     readJsonStorage<string[]>(STORAGE_FAVORITES_KEY, [])
   );
+  const [dismissedUpNext, setDismissedUpNext] = useState<Record<string, string>>(() =>
+    readJsonStorage<Record<string, string>>(STORAGE_DISMISSED_UP_NEXT_KEY, {})
+  );
 
   const [sleepTimerMode, setSleepTimerMode] = useState<SleepTimerOption>('off');
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
@@ -80,6 +85,47 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
     ? resolveCut(activeEpisode, activeCutKind)
     : null;
 
+  const activeTrackRef = useRef<{ episodeId: string | null; cut: AudioCut | null }>({
+    episodeId: activeEpisodeId,
+    cut: activeCut,
+  });
+  activeTrackRef.current = { episodeId: activeEpisodeId, cut: activeCut };
+
+  const clearPendingSeek = useCallback(() => {
+    if (pendingSeekCleanupRef.current) {
+      pendingSeekCleanupRef.current();
+      pendingSeekCleanupRef.current = null;
+    }
+  }, []);
+
+  const scheduleSeekOnReady = useCallback(
+    (audio: HTMLAudioElement, targetPos: number) => {
+      clearPendingSeek();
+      if (targetPos <= 0) return;
+      const applySeek = () => {
+        const dur = audio.duration;
+        if (Number.isFinite(dur) && dur > 0) {
+          audio.currentTime = Math.min(targetPos, Math.max(0, dur - 2));
+        } else {
+          audio.currentTime = targetPos;
+        }
+      };
+      if (audio.readyState >= 1) {
+        applySeek();
+        return;
+      }
+      const onReady = () => {
+        applySeek();
+        clearPendingSeek();
+      };
+      audio.addEventListener('loadedmetadata', onReady);
+      pendingSeekCleanupRef.current = () => {
+        audio.removeEventListener('loadedmetadata', onReady);
+      };
+    },
+    [clearPendingSeek]
+  );
+
   // Ensure audio element exists once
   useEffect(() => {
     if (!audioRef.current) {
@@ -88,11 +134,12 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
       audioRef.current = audio;
     }
     return () => {
+      clearPendingSeek();
       if (audioRef.current) {
         audioRef.current.pause();
       }
     };
-  }, []);
+  }, [clearPendingSeek]);
 
   const persistProgress = useCallback(
     (epId: string, cut: CutKind, pos: number, dur: number, completed = false) => {
@@ -205,7 +252,44 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
     };
   }, [activeEpisodeId, activeCut, persistProgress, sleepTimerMode]);
 
-  // Restore saved last-played episode metadata when catalog loads (without auto-playing)
+  // Flush current playback progress when tab is hidden or closed (crucial on mobile at bedtime)
+  useEffect(() => {
+    const flushNow = () => {
+      const audio = audioRef.current;
+      const { episodeId, cut } = activeTrackRef.current;
+      if (!audio || !episodeId || !cut) return;
+      const pos = audio.currentTime;
+      if (!Number.isFinite(pos) || pos <= 0) return;
+      const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : cut.durationSec;
+      const key = getProgressKey(episodeId, cut.kind);
+      try {
+        const stored = readJsonStorage<Record<string, ProgressEntry>>(STORAGE_PROGRESS_KEY, {});
+        stored[key] = {
+          positionSec: Math.max(0, Math.floor(pos)),
+          durationSec: Math.max(0, Math.floor(dur)),
+          updatedAt: Date.now(),
+          completed: dur > 60 && pos >= dur - 25,
+        };
+        localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(stored));
+      } catch {
+        // ignore storage errors
+      }
+      persistProgress(episodeId, cut.kind, pos, dur);
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+
+    window.addEventListener('pagehide', flushNow);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [persistProgress]);
+
+  // Restore saved last-played episode metadata when episodes load (without auto-playing)
   const initializedRef = useRef(false);
   useEffect(() => {
     if (initializedRef.current || !activeEpisode || !activeCut || !audioRef.current) return;
@@ -217,15 +301,9 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
     setCurrentTime(initialPos);
     setDuration(activeCut.durationSec || saved?.durationSec || 0);
     if (initialPos > 0) {
-      const seekOnReady = () => {
-        if (audioRef.current) {
-          audioRef.current.currentTime = initialPos;
-        }
-        audioRef.current?.removeEventListener('loadedmetadata', seekOnReady);
-      };
-      audioRef.current.addEventListener('loadedmetadata', seekOnReady);
+      scheduleSeekOnReady(audioRef.current, initialPos);
     }
-  }, [activeEpisode, activeCut, progressMap, playbackRate]);
+  }, [activeEpisode, activeCut, progressMap, playbackRate, scheduleSeekOnReady]);
 
   // Gentle 15-second fade-out sleep timer
   useEffect(() => {
@@ -267,6 +345,48 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
     return () => window.clearInterval(interval);
   }, [sleepTimerMode, isPlaying]);
 
+  const startTrackAtPosition = useCallback(
+    async (episode: UnifiedEpisode, resolvedCut: AudioCut, startPos: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      clearPendingSeek();
+      setAudioError(null);
+      setIsBuffering(true);
+      setActiveEpisodeId(episode.id);
+      setActiveCutKind(resolvedCut.kind);
+      initializedRef.current = true;
+
+      try {
+        localStorage.setItem(
+          STORAGE_LAST_KEY,
+          JSON.stringify({ episodeId: episode.id, cutKind: resolvedCut.kind })
+        );
+      } catch {
+        // ignore
+      }
+
+      const saved = progressMap[getProgressKey(episode.id, resolvedCut.kind)];
+      audio.volume = 1;
+      audio.src = resolvedCut.audioUrl;
+      audio.playbackRate = playbackRate;
+      setCurrentTime(startPos);
+      setDuration(resolvedCut.durationSec || saved?.durationSec || 0);
+
+      if (startPos > 0) {
+        scheduleSeekOnReady(audio, startPos);
+      }
+
+      try {
+        await audio.play();
+      } catch {
+        setIsBuffering(false);
+        setAudioError('Tap Play to begin audio stream.');
+      }
+    },
+    [clearPendingSeek, playbackRate, progressMap, scheduleSeekOnReady]
+  );
+
   const playEpisodeCut = useCallback(
     async (episode: UnifiedEpisode, requestedCut: CutKind) => {
       const audio = audioRef.current;
@@ -276,10 +396,25 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
       if (!resolvedCut) return;
 
       const isSameTrack =
-        activeEpisodeId === episode.id && activeCut?.kind === resolvedCut.kind;
+        activeEpisodeId === episode.id &&
+        activeCut?.kind === resolvedCut.kind &&
+        Boolean(audio.src);
 
       if (isSameTrack) {
         if (audio.paused) {
+          const saved = progressMap[getProgressKey(episode.id, resolvedCut.kind)];
+          if (audio.ended || saved?.completed) {
+            clearPendingSeek();
+            audio.currentTime = 0;
+            setCurrentTime(0);
+            persistProgress(
+              episode.id,
+              resolvedCut.kind,
+              0,
+              audio.duration || resolvedCut.durationSec,
+              false
+            );
+          }
           audio.volume = 1;
           try {
             await audio.play();
@@ -302,49 +437,144 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
         );
       }
 
-      setAudioError(null);
-      setIsBuffering(true);
-      setActiveEpisodeId(episode.id);
-      setActiveCutKind(resolvedCut.kind);
-      initializedRef.current = true;
+      const saved = progressMap[getProgressKey(episode.id, resolvedCut.kind)];
+      const resumePos = saved && !saved.completed ? saved.positionSec : 0;
+      await startTrackAtPosition(episode, resolvedCut, resumePos);
+    },
+    [
+      activeEpisodeId,
+      activeCut,
+      clearPendingSeek,
+      persistProgress,
+      progressMap,
+      startTrackAtPosition,
+    ]
+  );
 
-      try {
-        localStorage.setItem(
-          STORAGE_LAST_KEY,
-          JSON.stringify({ episodeId: episode.id, cutKind: resolvedCut.kind })
+  const restartEpisodeCut = useCallback(
+    async (episode: UnifiedEpisode, requestedCut: CutKind) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      const resolvedCut = resolveCut(episode, requestedCut);
+      if (!resolvedCut) return;
+
+      const isSameTrack =
+        activeEpisodeId === episode.id &&
+        activeCut?.kind === resolvedCut.kind &&
+        Boolean(audio.src);
+
+      // Save progress of a different previous track before switching
+      if (!isSameTrack && activeEpisodeId && activeCut && audio.currentTime > 0) {
+        persistProgress(
+          activeEpisodeId,
+          activeCut.kind,
+          audio.currentTime,
+          audio.duration || activeCut.durationSec
         );
+      }
+
+      const dur =
+        isSameTrack && Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : resolvedCut.durationSec;
+
+      persistProgress(episode.id, resolvedCut.kind, 0, dur, false);
+
+      if (isSameTrack) {
+        clearPendingSeek();
+        audio.currentTime = 0;
+        setCurrentTime(0);
+        audio.volume = 1;
+        try {
+          await audio.play();
+        } catch {
+          setAudioError('Tap Play to begin audio stream.');
+        }
+        return;
+      }
+
+      await startTrackAtPosition(episode, resolvedCut, 0);
+    },
+    [activeEpisodeId, activeCut, clearPendingSeek, persistProgress, startTrackAtPosition]
+  );
+
+  const markEpisodeCutFinished = useCallback(
+    (episode: UnifiedEpisode, cutKind: CutKind) => {
+      const resolvedCut = resolveCut(episode, cutKind);
+      const targetKind = resolvedCut?.kind ?? cutKind;
+      const existing = progressMap[getProgressKey(episode.id, targetKind)];
+      const audio = audioRef.current;
+      const isCurrent = activeEpisodeId === episode.id && activeCut?.kind === targetKind;
+
+      if (isCurrent && audio && !audio.paused) {
+        audio.pause();
+      }
+
+      const dur =
+        (isCurrent && audio && Number.isFinite(audio.duration) && audio.duration > 0
+          ? audio.duration
+          : 0) ||
+        resolvedCut?.durationSec ||
+        existing?.durationSec ||
+        Math.max(existing?.positionSec ?? 0, 60);
+
+      persistProgress(episode.id, targetKind, dur, dur, true);
+    },
+    [activeEpisodeId, activeCut, persistProgress, progressMap]
+  );
+
+  const dismissEpisodeProgress = useCallback(
+    (episodeId: string, cutKind: CutKind) => {
+      const key = getProgressKey(episodeId, cutKind);
+      const audio = audioRef.current;
+      const isCurrent = activeEpisodeId === episodeId && activeCut?.kind === cutKind;
+
+      if (isCurrent) {
+        clearPendingSeek();
+        if (audio) {
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+        }
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setCurrentTime(0);
+        setDuration(0);
+        setActiveEpisodeId(null);
+        try {
+          localStorage.removeItem(STORAGE_LAST_KEY);
+        } catch {
+          // ignore
+        }
+      }
+
+      setProgressMap((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        try {
+          localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    },
+    [activeEpisodeId, activeCut, clearPendingSeek]
+  );
+
+  const dismissUpNext = useCallback((scopeKey: string, episodeId: string) => {
+    setDismissedUpNext((prev) => {
+      const next = { ...prev, [scopeKey]: episodeId };
+      try {
+        localStorage.setItem(STORAGE_DISMISSED_UP_NEXT_KEY, JSON.stringify(next));
       } catch {
         // ignore
       }
-
-      const saved = progressMap[getProgressKey(episode.id, resolvedCut.kind)];
-      const resumePos = saved && !saved.completed ? saved.positionSec : 0;
-
-      audio.volume = 1;
-      audio.src = resolvedCut.audioUrl;
-      audio.playbackRate = playbackRate;
-      setCurrentTime(resumePos);
-      setDuration(resolvedCut.durationSec || saved?.durationSec || 0);
-
-      const handleReadyToSeek = () => {
-        if (resumePos > 0 && audio.duration > resumePos) {
-          audio.currentTime = resumePos;
-        }
-        audio.removeEventListener('loadedmetadata', handleReadyToSeek);
-      };
-      if (resumePos > 0) {
-        audio.addEventListener('loadedmetadata', handleReadyToSeek);
-      }
-
-      try {
-        await audio.play();
-      } catch {
-        setIsBuffering(false);
-        setAudioError('Tap Play to begin audio stream.');
-      }
-    },
-    [activeEpisodeId, activeCut, persistProgress, progressMap, playbackRate]
-  );
+      return next;
+    });
+  }, []);
 
   const togglePlayPause = useCallback(async () => {
     const audio = audioRef.current;
@@ -440,10 +670,15 @@ export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
     setPlaybackRate,
     progressMap,
     favorites,
+    dismissedUpNext,
     sleepTimerMode,
     setSleepTimerMode,
     sleepRemainingSec,
     playEpisodeCut,
+    restartEpisodeCut,
+    markEpisodeCutFinished,
+    dismissEpisodeProgress,
+    dismissUpNext,
     togglePlayPause,
     seekTo,
     skipBy,

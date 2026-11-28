@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { History, Pause, Play, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, History, Pause, Play, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
 import { StorybookHillsBackdrop } from './SleepBrandMark';
 import { formatEpisodeOrderLabel } from '../lib/catalog';
@@ -13,6 +13,9 @@ interface TonightHeroProps {
   isPlaying: boolean;
   progressMap?: Record<string, ProgressEntry>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onDismissProgress?: (episodeId: string, cut: CutKind) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
   statsSummary: string;
 }
@@ -35,10 +38,17 @@ export function TonightHero({
   isPlaying,
   progressMap = {},
   onPlayCut,
+  onRestartCut,
+  onMarkFinished,
+  onDismissProgress,
   onOpenEpisode,
   statsSummary,
 }: TonightHeroProps) {
   const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [featuredEpisode?.id, featuredEpisode?.artworkUrl]);
 
   if (!featuredEpisode) return null;
 
@@ -70,12 +80,25 @@ export function TonightHero({
   ).sort((a, b) => b.entry.updatedAt - a.entry.updatedAt);
 
   const resumeInfo = unfinishedCuts[0] ?? null;
-  const resumeTotal = resumeInfo?.entry.durationSec || 0;
+  const resumeTotal =
+    resumeInfo?.entry.durationSec ||
+    (resumeInfo?.cut === 'story'
+      ? featuredEpisode.storyCut?.durationSec
+      : resumeInfo?.cut === 'original'
+      ? featuredEpisode.originalCut?.durationSec
+      : featuredEpisode.fullCut?.durationSec) ||
+    0;
   const resumeRatio =
     resumeInfo && resumeTotal > 0 ? Math.min(1, resumeInfo.entry.positionSec / resumeTotal) : 0;
   const resumeRemaining =
     resumeInfo && resumeTotal > 0 ? Math.max(0, resumeTotal - resumeInfo.entry.positionSec) : 0;
   const heroResuming = isResuming || Boolean(resumeInfo);
+  const eyebrowLabel =
+    isCurrentEp && isPlaying
+      ? 'Now Playing'
+      : heroResuming
+      ? 'Continue Listening'
+      : 'Latest Episode';
 
   return (
     <section
@@ -115,9 +138,7 @@ export function TonightHero({
         {/* Content & Cut Actions */}
         <div className="min-w-0 space-y-3.5">
           <div className="flex flex-wrap items-center gap-2 text-xs text-[#9D94B4]">
-            <span className="font-medium text-[#E3C578]">
-              {heroResuming ? 'Continue Listening' : 'Latest Episode'}
-            </span>
+            <span className="font-medium text-[#E3C578]">{eyebrowLabel}</span>
             <span aria-hidden="true">·</span>
             <span>{featuredEpisode.series}</span>
             {featuredEpisode.subSeries && (
@@ -152,19 +173,26 @@ export function TonightHero({
                 <span className="font-mono-nums">#{featuredEpisode.episodeNumber}</span>
               </>
             )}
-            {featuredEpisode.pubDate && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{formatShortDate(featuredEpisode.pubDate)}</span>
-              </>
-            )}
-            {featuredEpisode.remasterInfo && (
+            {featuredEpisode.remasterInfo ? (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="text-[#E3C578]">
                   Remastered {formatShortDate(featuredEpisode.remasterInfo.remasteredPubDate)}
                 </span>
+                {featuredEpisode.pubDate && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>Orig. {formatShortDate(featuredEpisode.pubDate)}</span>
+                  </>
+                )}
               </>
+            ) : (
+              featuredEpisode.pubDate && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatShortDate(featuredEpisode.pubDate)}</span>
+                </>
+              )
             )}
           </div>
 
@@ -193,7 +221,7 @@ export function TonightHero({
           )}
 
           {resumeInfo && (
-            <div className="max-w-md space-y-1.5 pt-0.5">
+            <div className="max-w-lg space-y-2 pt-0.5">
               <div className="flex items-center justify-between text-xs font-mono-nums text-[#C9C1DC]">
                 <span>
                   {formatTimecode(resumeInfo.entry.positionSec)} played
@@ -217,6 +245,40 @@ export function TonightHero({
                   style={{ width: `${Math.max(3, Math.round(resumeRatio * 100))}%` }}
                 />
               </div>
+              {(onRestartCut || onMarkFinished || onDismissProgress) && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5 text-xs text-[#9D94B4]">
+                  {onRestartCut && (
+                    <button
+                      type="button"
+                      onClick={() => onRestartCut(featuredEpisode, resumeInfo.cut)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Restart</span>
+                    </button>
+                  )}
+                  {onMarkFinished && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkFinished(featuredEpisode, resumeInfo.cut)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Mark finished</span>
+                    </button>
+                  )}
+                  {onDismissProgress && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissProgress(featuredEpisode.id, resumeInfo.cut)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

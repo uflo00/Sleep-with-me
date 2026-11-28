@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { Bookmark, ChevronDown, ChevronUp, Pause, Play } from 'lucide-react';
+import { Bookmark, Check, ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
-import { getProgressKey } from '../hooks/useBedtimePlayer';
+import { formatTimecode } from '../hooks/useBedtimePlayer';
 import { formatEpisodeOrderLabel } from '../lib/catalog';
+import { getEpisodeProgressSummary } from '../lib/continuing';
 
 interface EpisodeRowProps {
   episode: UnifiedEpisode;
@@ -12,6 +13,9 @@ interface EpisodeRowProps {
   isFavorite: boolean;
   progressMap: Record<string, ProgressEntry>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onDismissProgress?: (episodeId: string, cut: CutKind) => void;
   onToggleFavorite: (episodeId: string) => void;
   onSelectSeries: (series: string) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
@@ -42,6 +46,9 @@ export function EpisodeRow({
   isFavorite,
   progressMap,
   onPlayCut,
+  onRestartCut,
+  onMarkFinished,
+  onDismissProgress,
   onToggleFavorite,
   onSelectSeries,
   onOpenEpisode,
@@ -50,28 +57,14 @@ export function EpisodeRow({
   const [imgFailed, setImgFailed] = useState(false);
 
   const isCurrentEp = activeEpisodeId === episode.id;
-  const fullProgress = episode.fullCut
-    ? progressMap[getProgressKey(episode.id, 'full')]
-    : undefined;
-  const storyProgress = episode.storyCut
-    ? progressMap[getProgressKey(episode.id, 'story')]
-    : undefined;
-  const originalProgress = episode.originalCut
-    ? progressMap[getProgressKey(episode.id, 'original')]
-    : undefined;
-
-  const activeProgress = isCurrentEp
-    ? activeCutKind === 'story'
-      ? storyProgress
-      : activeCutKind === 'original'
-      ? originalProgress
-      : fullProgress
-    : fullProgress || storyProgress || originalProgress;
-
-  const progressRatio =
-    activeProgress && activeProgress.durationSec > 0
-      ? Math.min(1, activeProgress.positionSec / activeProgress.durationSec)
-      : 0;
+  const progressSummary = getEpisodeProgressSummary(
+    episode,
+    progressMap,
+    activeEpisodeId,
+    activeCutKind
+  );
+  const activeProgress = progressSummary?.entry;
+  const progressRatio = progressSummary?.ratio ?? 0;
 
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
   const fullLabel = hasRemaster
@@ -140,24 +133,33 @@ export function EpisodeRow({
               )}
               <span aria-hidden="true">·</span>
               <span>{feedTypeLabel(episode)}</span>
-              {episode.pubDate && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatDate(episode.pubDate)}</span>
-                </>
-              )}
-              {episode.remasterInfo && (
+              {episode.remasterInfo ? (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-[#E3C578]">
                     Remastered {formatDate(episode.remasterInfo.remasteredPubDate)}
                   </span>
+                  {episode.pubDate && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>Orig. {formatDate(episode.pubDate)}</span>
+                    </>
+                  )}
                 </>
-              )}
-              {!episode.remasterInfo && episode.tags.length > 0 && (
+              ) : (
                 <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#7D7496]">{episode.tags[0]}</span>
+                  {episode.pubDate && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatDate(episode.pubDate)}</span>
+                    </>
+                  )}
+                  {episode.tags.length > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[#7D7496]">{episode.tags[0]}</span>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -180,8 +182,8 @@ export function EpisodeRow({
               )}
             </h3>
 
-            {/* Secondary action links: Notes & Save */}
-            <div className="mt-1.5 flex items-center gap-4 text-xs text-[#8C82A6]">
+            {/* Secondary action links: Notes, Save & Progress Controls */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-[#8C82A6]">
               {episode.description && (
                 <button
                   type="button"
@@ -208,10 +210,45 @@ export function EpisodeRow({
                 <Bookmark className={`h-3.5 w-3.5 ${isFavorite ? 'fill-current' : ''}`} />
                 <span>{isFavorite ? 'Saved' : 'Save'}</span>
               </button>
-              {activeProgress && activeProgress.positionSec >= 5 && !activeProgress.completed && (
-                <span className="font-mono-nums text-[#A288D9]">
-                  {Math.round(progressRatio * 100)}% played
-                </span>
+              {progressSummary?.inProgress && (
+                <>
+                  <span className="font-mono-nums text-[#A288D9]">
+                    {Math.round(progressRatio * 100)}%
+                    {progressSummary.remainingSec > 0
+                      ? ` · ${formatTimecode(progressSummary.remainingSec)} left`
+                      : ' played'}
+                  </span>
+                  {onRestartCut && (
+                    <button
+                      type="button"
+                      onClick={() => onRestartCut(episode, progressSummary.cutKind)}
+                      className="inline-flex min-h-[28px] items-center gap-1 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Restart</span>
+                    </button>
+                  )}
+                  {onMarkFinished && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkFinished(episode, progressSummary.cutKind)}
+                      className="inline-flex min-h-[28px] items-center gap-1 hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                    >
+                      <Check className="h-3 w-3" />
+                      <span>Mark finished</span>
+                    </button>
+                  )}
+                  {onDismissProgress && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissProgress(episode.id, progressSummary.cutKind)}
+                      className="inline-flex min-h-[28px] items-center gap-1 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                    >
+                      <X className="h-3 w-3" />
+                      <span>Remove</span>
+                    </button>
+                  )}
+                </>
               )}
               {activeProgress?.completed && <span className="text-[#7D7496]">Finished</span>}
             </div>
@@ -323,11 +360,13 @@ export function EpisodeRow({
       </div>
 
       {/* Thin subtle progress underline if partially played */}
-      {progressRatio > 0.01 && progressRatio < 0.99 && (
+      {progressSummary?.inProgress && progressRatio > 0.01 && (
         <div className="h-[2px] w-full bg-[#1C1730] overflow-hidden rounded-b-xl">
           <div
-            className="h-full bg-[#A288D9]/70"
-            style={{ width: `${Math.round(progressRatio * 100)}%` }}
+            className={`h-full ${
+              progressSummary.cutKind === 'story' ? 'bg-[#E3C578]/80' : 'bg-[#A288D9]/75'
+            }`}
+            style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
           />
         </div>
       )}

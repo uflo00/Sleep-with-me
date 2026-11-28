@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshCw, Rss, Search, Sparkles, X } from 'lucide-react';
+import { RefreshCw, Rss, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type {
   CatalogResponse,
   CutKind,
@@ -8,6 +8,11 @@ import type {
 } from './types/podcast';
 import { useBedtimePlayer, getProgressKey } from './hooks/useBedtimePlayer';
 import { loadClientCatalog, updateMappingViaGemini } from './lib/catalog';
+import {
+  computeUpNextItems,
+  getEffectiveReleaseTimestamp,
+  getInProgressItems,
+} from './lib/continuing';
 import { clearCachedCatalog } from './lib/catalogCache';
 import {
   clearFeedConfig,
@@ -26,10 +31,8 @@ import {
 } from './lib/routing';
 import { TopNav, type NavTab } from './components/TopNav';
 import { TonightHero } from './components/TonightHero';
-import {
-  ContinueListeningShelf,
-  type ContinueListeningItem,
-} from './components/ContinueListeningShelf';
+import { ContinueListeningShelf } from './components/ContinueListeningShelf';
+import { UpNextShelf } from './components/UpNextShelf';
 import {
   EMPTY_SERIES_PATH,
   SeriesDirectory,
@@ -58,7 +61,7 @@ export default function App() {
 
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
   const [loading, setLoading] = useState(() => hasAnyFeedConfigured(loadFeedConfig()));
-  const [loadingStatus, setLoadingStatus] = useState('Loading catalog...');
+  const [loadingStatus, setLoadingStatus] = useState('Loading episodes...');
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -84,6 +87,7 @@ export default function App() {
     initialRoute.selectedCategory
   );
   const [selectedSeries, setSelectedSeries] = useState<string | null>(initialRoute.selectedSeries);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [seriesPath, setSeriesPath] = useState<SeriesHierarchyPath>(initialRoute.seriesPath);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [bedsideDim, setBedsideDim] = useState(false);
@@ -327,50 +331,76 @@ export default function App() {
 
   const latestEpisode: UnifiedEpisode | null = useMemo(() => {
     let latest: UnifiedEpisode | null = null;
+    let latestTs = -1;
     for (const ep of episodes) {
       if (ep.episodeType === 'announcement') continue;
-      if (!latest || ep.timestamp > latest.timestamp) latest = ep;
+      const ts = getEffectiveReleaseTimestamp(ep);
+      if (!latest || ts > latestTs || (ts === latestTs && ep.timestamp > latest.timestamp)) {
+        latest = ep;
+        latestTs = ts;
+      }
     }
     return latest || episodes[episodes.length - 1] || null;
   }, [episodes]);
 
-  const inProgressItems: ContinueListeningItem[] = useMemo(() => {
-    const items: ContinueListeningItem[] = [];
-    for (const ep of episodes) {
-      const candidates: Array<{ cutKind: CutKind; entry: (typeof player.progressMap)[string] }> = [];
-      for (const cutKind of ['full', 'story', 'original'] as const) {
-        const entry = player.progressMap[getProgressKey(ep.id, cutKind)];
-        if (entry && entry.positionSec >= 5 && !entry.completed) {
-          candidates.push({ cutKind, entry });
-        }
-      }
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt);
-        items.push({ episode: ep, cutKind: candidates[0].cutKind, progress: candidates[0].entry });
-      }
-    }
-    items.sort((a, b) => b.progress.updatedAt - a.progress.updatedAt);
-    return items;
-  }, [episodes, player.progressMap]);
+  const inProgressItems = useMemo(
+    () => getInProgressItems(episodes, player.progressMap),
+    [episodes, player.progressMap]
+  );
 
   const featuredEpisode: UnifiedEpisode | null = useMemo(() => {
     if (player.activeEpisode) {
-      const activeProg = player.progressMap[getProgressKey(player.activeEpisode.id, player.activeCutKind)];
-      if (!activeProg?.completed) return player.activeEpisode;
+      const activeProg =
+        player.progressMap[getProgressKey(player.activeEpisode.id, player.activeCutKind)];
+      const hasActiveResume = Boolean(
+        activeProg && activeProg.positionSec >= 5 && !activeProg.completed
+      );
+      if (player.isPlaying || hasActiveResume) {
+        return player.activeEpisode;
+      }
     }
     return latestEpisode;
-  }, [player.activeEpisode, player.activeCutKind, player.progressMap, latestEpisode]);
+  }, [player.activeEpisode, player.activeCutKind, player.isPlaying, player.progressMap, latestEpisode]);
 
-  const continueListeningShelfItems = useMemo(() => {
-    // Avoid repeating the featured active episode when TonightHero already displays it
-    const heroIsActiveResume = Boolean(
-      player.activeEpisode && featuredEpisode?.id === player.activeEpisode.id
+  const { continueListeningShelfItems, hasMoreInProgress } = useMemo(() => {
+    // Never duplicate the featured episode in Continue Listening when TonightHero already displays it
+    const heroIsInProgress = Boolean(
+      featuredEpisode && inProgressItems.some((item) => item.episode.id === featuredEpisode.id)
     );
-    const list = heroIsActiveResume
+    const candidates = heroIsInProgress
       ? inProgressItems.filter((item) => item.episode.id !== featuredEpisode?.id)
       : inProgressItems;
-    return list.slice(0, 4);
-  }, [inProgressItems, player.activeEpisode, featuredEpisode]);
+    const shown = candidates.slice(0, 4);
+    return {
+      continueListeningShelfItems: shown,
+      hasMoreInProgress: candidates.length > shown.length,
+    };
+  }, [inProgressItems, featuredEpisode]);
+
+  const upNextItems = useMemo(() => {
+    const excluded = new Set<string>(inProgressItems.map((item) => item.episode.id));
+    if (featuredEpisode) excluded.add(featuredEpisode.id);
+    return computeUpNextItems(
+      episodes,
+      player.progressMap,
+      excluded,
+      player.dismissedUpNext
+    ).slice(0, 4);
+  }, [episodes, player.progressMap, inProgressItems, featuredEpisode, player.dismissedUpNext]);
+
+  const activeFilterCount =
+    (selectedCategory !== 'all' ? 1 : 0) +
+    (selectedSeries ? 1 : 0) +
+    (typeFilter !== 'all' ? 1 : 0) +
+    (cutFilter !== 'all' ? 1 : 0);
+
+  const resetAllFilters = useCallback(() => {
+    setSelectedCategory('all');
+    setSelectedSeries(null);
+    setSearchQuery('');
+    setTypeFilter('all');
+    setCutFilter('all');
+  }, []);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
@@ -421,8 +451,12 @@ export default function App() {
       return [...list].sort((a, b) => (favIndex.get(a.id) ?? 0) - (favIndex.get(b.id) ?? 0));
     }
 
-    // Home feed: recent episodes, newest to oldest
-    return [...list].sort((a, b) => b.timestamp - a.timestamp);
+    // Home feed: recent episodes, newest to oldest (including newly released Vault remasters)
+    return [...list].sort(
+      (a, b) =>
+        getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
+        b.timestamp - a.timestamp
+    );
   }, [
     episodes,
     activeTab,
@@ -588,6 +622,9 @@ export default function App() {
                 isFavorite={player.favorites.includes(detailEpisode.id)}
                 progressMap={player.progressMap}
                 onPlayCut={(ep: UnifiedEpisode, cut: CutKind) => player.playEpisodeCut(ep, cut)}
+                onRestartCut={player.restartEpisodeCut}
+                onMarkFinished={player.markEpisodeCutFinished}
+                onDismissProgress={player.dismissEpisodeProgress}
                 onToggleFavorite={player.toggleFavorite}
                 onBack={handleBackFromEpisode}
                 onNavigateSeries={handleSelectSeries}
@@ -613,6 +650,9 @@ export default function App() {
                         isPlaying={player.isPlaying}
                         progressMap={player.progressMap}
                         onPlayCut={player.playEpisodeCut}
+                        onRestartCut={player.restartEpisodeCut}
+                        onMarkFinished={player.markEpisodeCutFinished}
+                        onDismissProgress={player.dismissEpisodeProgress}
                         onOpenEpisode={handleOpenEpisode}
                         statsSummary={statsSummary}
                       />
@@ -620,12 +660,27 @@ export default function App() {
                       <ContinueListeningShelf
                         items={continueListeningShelfItems}
                         totalCount={inProgressItems.length}
+                        hasMore={hasMoreInProgress}
+                        activeEpisodeId={player.activeEpisode?.id ?? null}
+                        activeCutKind={player.activeCutKind}
+                        isPlaying={player.isPlaying}
+                        onPlayCut={player.playEpisodeCut}
+                        onRestartCut={player.restartEpisodeCut}
+                        onMarkFinished={player.markEpisodeCutFinished}
+                        onDismissProgress={player.dismissEpisodeProgress}
+                        onOpenEpisode={handleOpenEpisode}
+                        onViewAllInProgress={() => setActiveTab('in_progress')}
+                      />
+
+                      <UpNextShelf
+                        items={upNextItems}
                         activeEpisodeId={player.activeEpisode?.id ?? null}
                         activeCutKind={player.activeCutKind}
                         isPlaying={player.isPlaying}
                         onPlayCut={player.playEpisodeCut}
                         onOpenEpisode={handleOpenEpisode}
-                        onViewAllInProgress={() => setActiveTab('in_progress')}
+                        onSelectSeries={handleSelectSeries}
+                        onDismissUpNext={player.dismissUpNext}
                       />
                     </>
                   )}
@@ -643,20 +698,37 @@ export default function App() {
                     favorites={player.favorites}
                     progressMap={player.progressMap}
                     onPlayCut={player.playEpisodeCut}
+                    onRestartCut={player.restartEpisodeCut}
+                    onMarkFinished={player.markEpisodeCutFinished}
+                    onDismissProgress={player.dismissEpisodeProgress}
                     onToggleFavorite={player.toggleFavorite}
                     onSelectSeriesFromRow={handleSelectSeries}
                     onOpenEpisode={handleOpenEpisode}
                   />
                 ) : (
-                  <section aria-label="Recent episodes" className="space-y-5">
-                    <div className="flex items-baseline justify-between gap-3">
-                      <h2 className="font-display text-lg font-semibold text-[#E4DFF0]">
-                        {activeTab === 'in_progress'
-                          ? 'In Progress'
-                          : activeTab === 'saved'
-                          ? 'Saved Episodes'
-                          : 'Recent Episodes'}
-                      </h2>
+                  <section
+                    aria-label={
+                      activeTab === 'in_progress'
+                        ? 'In progress episodes'
+                        : activeTab === 'saved'
+                        ? 'Saved episodes'
+                        : 'Recent episodes'
+                    }
+                    className="space-y-4"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <div className="flex items-baseline gap-2.5">
+                        <h2 className="font-display text-lg font-semibold text-[#E4DFF0]">
+                          {activeTab === 'in_progress'
+                            ? 'In Progress'
+                            : activeTab === 'saved'
+                            ? 'Saved Episodes'
+                            : 'Recent Episodes'}
+                        </h2>
+                        <span className="font-mono-nums text-xs text-[#7D7496]">
+                          {filteredEpisodes.length.toLocaleString()}
+                        </span>
+                      </div>
                       <span className="text-xs text-[#9D94B4]">
                         {activeTab === 'in_progress'
                           ? 'Most recently played'
@@ -666,9 +738,9 @@ export default function App() {
                       </span>
                     </div>
 
-                    {/* Workspace Filter Bar */}
-                    <div className="space-y-3 rounded-2xl border border-[#B6A5E0]/10 bg-[#100E1B] p-4">
-                      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                    {/* Compact Search + Collapsible Filters Bar */}
+                    <div className="space-y-3">
+                      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
                         <div className="relative flex-1">
                           <Search
                             className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8C82A6]"
@@ -678,9 +750,15 @@ export default function App() {
                             type="search"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder="Search episodes, series, or vault numbers..."
+                            placeholder={
+                              activeTab === 'in_progress'
+                                ? 'Search in-progress episodes...'
+                                : activeTab === 'saved'
+                                ? 'Search saved episodes...'
+                                : 'Search recent episodes, series, or vault numbers...'
+                            }
                             aria-label="Search episodes"
-                            className="min-h-[44px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] pl-10 pr-10 text-sm text-[#E4DFF0] placeholder:text-[#6C6384] focus:border-[#A288D9] focus:outline-none"
+                            className="min-h-[44px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] pl-10 pr-10 text-sm text-[#E4DFF0] placeholder:text-[#6C6384] focus:border-[#A288D9] focus:outline-none"
                           />
                           {searchQuery && (
                             <button
@@ -694,38 +772,32 @@ export default function App() {
                           )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <select
-                            aria-label="Filter by series"
-                            value={selectedSeries ?? ''}
-                            onChange={(e) => setSelectedSeries(e.target.value || null)}
-                            className="min-h-[44px] max-w-[230px] rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-xs font-medium text-[#E4DFF0] focus:border-[#A288D9] focus:outline-none"
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setFiltersOpen((open) => !open)}
+                            aria-expanded={filtersOpen}
+                            aria-controls="home-filters-panel"
+                            className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-3.5 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                              filtersOpen || activeFilterCount > 0
+                                ? 'border-[#A288D9]/50 bg-[#181428] text-[#E4DFF0]'
+                                : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'
+                            }`}
                           >
-                            <option value="">All Series ({availableSeriesOptions.length})</option>
-                            {availableSeriesOptions.map((s, idx) => (
-                              <option key={`${s.slug}-${idx}`} value={s.name}>
-                                {s.name} ({s.count})
-                              </option>
-                            ))}
-                          </select>
-
-                          <select
-                            aria-label="Filter by audio cut availability"
-                            value={cutFilter}
-                            onChange={(e) => setCutFilter(e.target.value as CutFilter)}
-                            className="min-h-[44px] rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-xs font-medium text-[#E4DFF0] focus:border-[#A288D9] focus:outline-none"
-                          >
-                            <option value="all">All Cuts</option>
-                            <option value="dual">Both Full &amp; Story Cut</option>
-                            <option value="story_only">Has Story Cut</option>
-                            <option value="remastered">Remaster + Original</option>
-                          </select>
+                            <SlidersHorizontal className="h-3.5 w-3.5" />
+                            <span>Filters</span>
+                            {activeFilterCount > 0 && (
+                              <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#A288D9] px-1.5 font-mono-nums text-[11px] font-semibold text-[#090711]">
+                                {activeFilterCount}
+                              </span>
+                            )}
+                          </button>
 
                           <button
                             type="button"
                             onClick={() => setFeedsModalOpen(true)}
                             aria-label="Manage RSS feeds"
-                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-3 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0] whitespace-nowrap"
                           >
                             <Rss className="h-3.5 w-3.5" />
                             <span>Feeds</span>
@@ -736,87 +808,189 @@ export default function App() {
                             onClick={() => fetchCatalog(feedConfig, true)}
                             disabled={refreshing}
                             aria-label="Refresh RSS feeds"
-                            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] text-[#9D94B4] hover:border-[#A288D9]/40 hover:text-[#E4DFF0] disabled:opacity-50"
+                            title="Refresh RSS feeds"
+                            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] text-[#9D94B4] hover:border-[#A288D9]/40 hover:text-[#E4DFF0] disabled:opacity-50"
                           >
                             <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
                           </button>
                         </div>
                       </div>
 
-                      {/* Higher-Level Show Format Categories */}
-                      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#B6A5E0]/10 bg-[#07060D] p-1">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedCategory('all');
-                            setSelectedSeries(null);
-                          }}
-                          className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                            selectedCategory === 'all'
-                              ? 'bg-[#A288D9] text-[#090711]'
-                              : 'text-[#8C82A6] hover:text-[#E4DFF0]'
-                          }`}
-                        >
-                          All Formats
-                        </button>
-                        {catalog.categories.map((cat) => {
-                          const isActive = selectedCategory === cat.id;
-                          return (
+                      {/* Active filter summary chips when collapsed */}
+                      {!filtersOpen && activeFilterCount > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          {selectedCategory !== 'all' && (
                             <button
-                              key={cat.id}
                               type="button"
                               onClick={() => {
-                                setSelectedCategory(cat.id);
+                                setSelectedCategory('all');
                                 setSelectedSeries(null);
                               }}
-                              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                                isActive
-                                  ? 'bg-[#1D1731] text-[#E4DFF0]'
-                                  : 'text-[#8C82A6] hover:text-[#E4DFF0]'
-                              }`}
+                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#A288D9]/35 bg-[#181428] px-2.5 py-1 text-[#E4DFF0] hover:border-[#A288D9]/60"
                             >
-                              {cat.label}
+                              <span>
+                                {catalog.categories.find((c) => c.id === selectedCategory)?.label ??
+                                  selectedCategory}
+                              </span>
+                              <X className="h-3 w-3 text-[#9D94B4]" />
                             </button>
-                          );
-                        })}
-                      </div>
-
-                      {/* Episode Type Segmented Tabs */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                        <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#B6A5E0]/10 bg-[#07060D] p-1">
-                          {TYPE_FILTERS.map((tf) => {
-                            const isActive = typeFilter === tf.id;
-                            return (
-                              <button
-                                key={tf.id}
-                                type="button"
-                                onClick={() => setTypeFilter(tf.id)}
-                                className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                                  isActive
-                                    ? 'bg-[#1D1731] text-[#E4DFF0]'
-                                    : 'text-[#8C82A6] hover:text-[#E4DFF0]'
-                                }`}
-                              >
-                                {tf.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        <div className="flex items-center gap-3 text-xs text-[#9D94B4] font-mono-nums">
+                          )}
                           {selectedSeries && (
                             <button
                               type="button"
                               onClick={() => setSelectedSeries(null)}
-                              className="inline-flex items-center gap-1 font-sans text-[#E3C578] hover:underline"
+                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#E3C578]/35 bg-[#E3C578]/10 px-2.5 py-1 text-[#E3C578] hover:border-[#E3C578]/60"
                             >
                               <span>Series: {selectedSeries}</span>
-                              <X className="h-3.5 w-3.5" />
+                              <X className="h-3 w-3" />
                             </button>
                           )}
-                          <span>{filteredEpisodes.length.toLocaleString()} episodes</span>
+                          {typeFilter !== 'all' && (
+                            <button
+                              type="button"
+                              onClick={() => setTypeFilter('all')}
+                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#A288D9]/35 bg-[#181428] px-2.5 py-1 text-[#E4DFF0] hover:border-[#A288D9]/60"
+                            >
+                              <span>
+                                {TYPE_FILTERS.find((t) => t.id === typeFilter)?.label ?? typeFilter}
+                              </span>
+                              <X className="h-3 w-3 text-[#9D94B4]" />
+                            </button>
+                          )}
+                          {cutFilter !== 'all' && (
+                            <button
+                              type="button"
+                              onClick={() => setCutFilter('all')}
+                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#A288D9]/35 bg-[#181428] px-2.5 py-1 text-[#E4DFF0] hover:border-[#A288D9]/60"
+                            >
+                              <span>
+                                {cutFilter === 'dual'
+                                  ? 'Full & Story Cut'
+                                  : cutFilter === 'story_only'
+                                  ? 'Has Story Cut'
+                                  : 'Remaster + Original'}
+                              </span>
+                              <X className="h-3 w-3 text-[#9D94B4]" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={resetAllFilters}
+                            className="px-2 py-1 text-[#9D94B4] hover:text-[#E4DFF0] hover:underline"
+                          >
+                            Reset all
+                          </button>
                         </div>
-                      </div>
+                      )}
+
+                      {/* Collapsible Filters Drawer */}
+                      {filtersOpen && (
+                        <div
+                          id="home-filters-panel"
+                          className="space-y-3 rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-4"
+                        >
+                          {/* Higher-Level Show Format Categories */}
+                          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[#B6A5E0]/10 bg-[#07060D] p-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedCategory('all');
+                                setSelectedSeries(null);
+                              }}
+                              className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                                selectedCategory === 'all'
+                                  ? 'bg-[#A288D9] text-[#090711]'
+                                  : 'text-[#8C82A6] hover:text-[#E4DFF0]'
+                              }`}
+                            >
+                              All Formats
+                            </button>
+                            {catalog.categories.map((cat) => {
+                              const isActive = selectedCategory === cat.id;
+                              return (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedCategory(cat.id);
+                                    setSelectedSeries(null);
+                                  }}
+                                  className={`min-h-[34px] rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                                    isActive
+                                      ? 'bg-[#1D1731] text-[#E4DFF0]'
+                                      : 'text-[#8C82A6] hover:text-[#E4DFF0]'
+                                  }`}
+                                >
+                                  {cat.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {/* Series + Cut dropdowns and Episode Type tabs */}
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[#B6A5E0]/10 bg-[#07060D] p-1">
+                              {TYPE_FILTERS.map((tf) => {
+                                const isActive = typeFilter === tf.id;
+                                return (
+                                  <button
+                                    key={tf.id}
+                                    type="button"
+                                    onClick={() => setTypeFilter(tf.id)}
+                                    className={`min-h-[36px] rounded-lg px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                                      isActive
+                                        ? 'bg-[#1D1731] text-[#E4DFF0]'
+                                        : 'text-[#8C82A6] hover:text-[#E4DFF0]'
+                                    }`}
+                                  >
+                                    {tf.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                aria-label="Filter by series"
+                                value={selectedSeries ?? ''}
+                                onChange={(e) => setSelectedSeries(e.target.value || null)}
+                                className="min-h-[40px] max-w-[230px] rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-xs font-medium text-[#E4DFF0] focus:border-[#A288D9] focus:outline-none"
+                              >
+                                <option value="">
+                                  All Series ({availableSeriesOptions.length})
+                                </option>
+                                {availableSeriesOptions.map((s, idx) => (
+                                  <option key={`${s.slug}-${idx}`} value={s.name}>
+                                    {s.name} ({s.count})
+                                  </option>
+                                ))}
+                              </select>
+
+                              <select
+                                aria-label="Filter by audio cut availability"
+                                value={cutFilter}
+                                onChange={(e) => setCutFilter(e.target.value as CutFilter)}
+                                className="min-h-[40px] rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-xs font-medium text-[#E4DFF0] focus:border-[#A288D9] focus:outline-none"
+                              >
+                                <option value="all">All Cuts</option>
+                                <option value="dual">Both Full &amp; Story Cut</option>
+                                <option value="story_only">Has Story Cut</option>
+                                <option value="remastered">Remaster + Original</option>
+                              </select>
+
+                              {activeFilterCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={resetAllFilters}
+                                  className="inline-flex min-h-[40px] items-center rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-xs font-medium text-[#9D94B4] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]"
+                                >
+                                  Reset
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     {/* Episode Rows */}
@@ -832,20 +1006,10 @@ export default function App() {
                             ? 'Episodes you pause mid-listen will show up here for easy resuming.'
                             : 'Try clearing your search or switching filters.'}
                         </p>
-                        {(selectedCategory !== 'all' ||
-                          selectedSeries ||
-                          searchQuery ||
-                          typeFilter !== 'all' ||
-                          cutFilter !== 'all') && (
+                        {(activeFilterCount > 0 || searchQuery) && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setSelectedCategory('all');
-                              setSelectedSeries(null);
-                              setSearchQuery('');
-                              setTypeFilter('all');
-                              setCutFilter('all');
-                            }}
+                            onClick={resetAllFilters}
                             className="mt-4 inline-flex min-h-[44px] items-center rounded-xl border border-[#A288D9]/40 bg-[#181428] px-4 py-2 text-xs font-medium text-[#E4DFF0] hover:bg-[#231D3A]"
                           >
                             Reset Filters
@@ -864,6 +1028,9 @@ export default function App() {
                             isFavorite={player.favorites.includes(ep.id)}
                             progressMap={player.progressMap}
                             onPlayCut={player.playEpisodeCut}
+                            onRestartCut={player.restartEpisodeCut}
+                            onMarkFinished={player.markEpisodeCutFinished}
+                            onDismissProgress={player.dismissEpisodeProgress}
                             onToggleFavorite={player.toggleFavorite}
                             onSelectSeries={handleSelectSeries}
                             onOpenEpisode={handleOpenEpisode}

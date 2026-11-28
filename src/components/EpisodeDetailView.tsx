@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Bookmark,
@@ -7,11 +7,14 @@ import {
   Link2,
   Pause,
   Play,
+  RotateCcw,
   Sparkles,
+  X,
 } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
-import { getProgressKey } from '../hooks/useBedtimePlayer';
+import { formatTimecode } from '../hooks/useBedtimePlayer';
 import { formatEpisodeOrderLabel } from '../lib/catalog';
+import { getEpisodeProgressSummary } from '../lib/continuing';
 
 interface EpisodeDetailViewProps {
   episode: UnifiedEpisode;
@@ -21,6 +24,9 @@ interface EpisodeDetailViewProps {
   isFavorite: boolean;
   progressMap: Record<string, ProgressEntry>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onDismissProgress?: (episodeId: string, cut: CutKind) => void;
   onToggleFavorite: (episodeId: string) => void;
   onBack: () => void;
   onNavigateSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
@@ -44,12 +50,19 @@ export function EpisodeDetailView({
   isFavorite,
   progressMap,
   onPlayCut,
+  onRestartCut,
+  onMarkFinished,
+  onDismissProgress,
   onToggleFavorite,
   onBack,
   onNavigateSeries,
 }: EpisodeDetailViewProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [episode.id, episode.artworkUrl]);
 
   const isCurrentEp = activeEpisodeId === episode.id;
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
@@ -59,28 +72,13 @@ export function EpisodeDetailView({
     ? 'Bonus Full'
     : 'Full Episode';
 
-  const fullProgress = episode.fullCut
-    ? progressMap[getProgressKey(episode.id, 'full')]
-    : undefined;
-  const storyProgress = episode.storyCut
-    ? progressMap[getProgressKey(episode.id, 'story')]
-    : undefined;
-  const originalProgress = episode.originalCut
-    ? progressMap[getProgressKey(episode.id, 'original')]
-    : undefined;
-
-  const activeProgress = isCurrentEp
-    ? activeCutKind === 'story'
-      ? storyProgress
-      : activeCutKind === 'original'
-      ? originalProgress
-      : fullProgress
-    : fullProgress || storyProgress || originalProgress;
-
-  const progressRatio =
-    activeProgress && activeProgress.durationSec > 0
-      ? Math.min(1, activeProgress.positionSec / activeProgress.durationSec)
-      : 0;
+  const progressSummary = getEpisodeProgressSummary(
+    episode,
+    progressMap,
+    activeEpisodeId,
+    activeCutKind
+  );
+  const progressRatio = progressSummary?.ratio ?? 0;
 
   const handleCopyPermalink = async () => {
     const url = `${window.location.origin}/episode/${encodeURIComponent(episode.id)}`;
@@ -197,19 +195,26 @@ export function EpisodeDetailView({
                   <span className="font-mono-nums">#{episode.episodeNumber}</span>
                 </>
               )}
-              {episode.pubDate && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{formatDate(episode.pubDate)}</span>
-                </>
-              )}
-              {episode.remasterInfo && (
+              {episode.remasterInfo ? (
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="text-[#E3C578]">
                     Remastered {formatDate(episode.remasterInfo.remasteredPubDate)}
                   </span>
+                  {episode.pubDate && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>Orig. {formatDate(episode.pubDate)}</span>
+                    </>
+                  )}
                 </>
+              ) : (
+                episode.pubDate && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span>{formatDate(episode.pubDate)}</span>
+                  </>
+                )
               )}
             </div>
 
@@ -238,7 +243,13 @@ export function EpisodeDetailView({
                   ) : (
                     <Play className="h-4 w-4 fill-current" />
                   )}
-                  <span>{fullLabel}</span>
+                  <span>
+                    {progressSummary?.inProgress &&
+                    progressSummary.cutKind === 'full' &&
+                    !(isCurrentEp && activeCutKind === 'full' && isPlaying)
+                      ? `Resume ${fullLabel}`
+                      : fullLabel}
+                  </span>
                   {episode.fullCut.durationLabel && (
                     <span className="font-mono-nums text-xs opacity-80">
                       {episode.fullCut.durationLabel}
@@ -262,7 +273,13 @@ export function EpisodeDetailView({
                   ) : (
                     <Sparkles className="h-4 w-4 text-[#A288D9]" />
                   )}
-                  <span>Story Only</span>
+                  <span>
+                    {progressSummary?.inProgress &&
+                    progressSummary.cutKind === 'story' &&
+                    !(isCurrentEp && activeCutKind === 'story' && isPlaying)
+                      ? 'Resume Story Only'
+                      : 'Story Only'}
+                  </span>
                   {episode.storyCut.durationLabel && (
                     <span className="font-mono-nums text-xs text-[#9D94B4]">
                       {episode.storyCut.durationLabel}
@@ -286,7 +303,13 @@ export function EpisodeDetailView({
                   ) : (
                     <History className="h-4 w-4 text-[#9D94B4]" />
                   )}
-                  <span>Original</span>
+                  <span>
+                    {progressSummary?.inProgress &&
+                    progressSummary.cutKind === 'original' &&
+                    !(isCurrentEp && activeCutKind === 'original' && isPlaying)
+                      ? 'Resume Original'
+                      : 'Original'}
+                  </span>
                   {episode.originalCut.durationLabel && (
                     <span className="font-mono-nums text-xs text-[#9D94B4]">
                       {episode.originalCut.durationLabel}
@@ -296,14 +319,65 @@ export function EpisodeDetailView({
               )}
             </div>
 
-            {progressRatio > 0.01 && (
-              <div className="pt-1">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C1730]">
-                  <div
-                    className="h-full rounded-full bg-[#A288D9]"
-                    style={{ width: `${Math.round(progressRatio * 100)}%` }}
-                  />
-                </div>
+            {progressSummary && (progressSummary.inProgress || progressSummary.entry.completed) && (
+              <div className="max-w-lg space-y-2 pt-1">
+                {progressSummary.inProgress ? (
+                  <>
+                    <div className="flex items-center justify-between text-xs font-mono-nums text-[#C9C1DC]">
+                      <span>{formatTimecode(progressSummary.entry.positionSec)} played</span>
+                      {progressSummary.remainingSec > 0 && (
+                        <span className="text-[#9D94B4]">
+                          {formatTimecode(progressSummary.remainingSec)} left
+                        </span>
+                      )}
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C1730]">
+                      <div
+                        className={`h-full rounded-full ${
+                          progressSummary.cutKind === 'story' ? 'bg-[#E3C578]' : 'bg-[#A288D9]'
+                        }`}
+                        style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-xs text-[#9D94B4]">Finished</p>
+                )}
+
+                {(onRestartCut || onMarkFinished || onDismissProgress) && (
+                  <div className="flex flex-wrap items-center gap-1 text-xs text-[#9D94B4]">
+                    {onRestartCut && (
+                      <button
+                        type="button"
+                        onClick={() => onRestartCut(episode, progressSummary.cutKind)}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        <span>Restart from 0:00</span>
+                      </button>
+                    )}
+                    {progressSummary.inProgress && onMarkFinished && (
+                      <button
+                        type="button"
+                        onClick={() => onMarkFinished(episode, progressSummary.cutKind)}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E3C578]"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Mark finished</span>
+                      </button>
+                    )}
+                    {onDismissProgress && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissProgress(episode.id, progressSummary.cutKind)}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>Clear progress</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 

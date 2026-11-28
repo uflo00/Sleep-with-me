@@ -8,6 +8,10 @@ import type {
   SeriesSummary,
   UnifiedEpisode,
 } from '../types/podcast';
+import {
+  getEffectiveReleaseTimestamp,
+  sortSeriesEpisodesChronologically,
+} from '../lib/continuing';
 import { EpisodeRow } from './EpisodeRow';
 
 export interface SeriesHierarchyPath {
@@ -38,6 +42,9 @@ interface SeriesDirectoryProps {
   favorites: string[];
   progressMap: Record<string, ProgressEntry>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onDismissProgress?: (episodeId: string, cut: CutKind) => void;
   onToggleFavorite: (episodeId: string) => void;
   onSelectSeriesFromRow: (seriesName: string) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
@@ -66,6 +73,9 @@ export function SeriesDirectory({
   favorites,
   progressMap,
   onPlayCut,
+  onRestartCut,
+  onMarkFinished,
+  onDismissProgress,
   onToggleFavorite,
   onSelectSeriesFromRow,
   onOpenEpisode,
@@ -158,43 +168,16 @@ export function SeriesDirectory({
       return true;
     });
 
-    const sorted = [...filtered];
     if (sortMode === 'newest') {
-      sorted.sort((a, b) => b.timestamp - a.timestamp);
-    } else if (!selectedSeriesObj) {
-      // Category-wide View All: strict chronological release order
-      sorted.sort((a, b) => a.timestamp - b.timestamp);
-    } else {
-      // Check per-season whether episodes are predominantly numbered (>50%)
-      const seasonNumberedRatio = new Map<string, boolean>();
-      const grouped = new Map<string, { total: number; numbered: number }>();
-      for (const ep of sorted) {
-        const sk = ep.season ?? '__none__';
-        const cur = grouped.get(sk) ?? { total: 0, numbered: 0 };
-        cur.total++;
-        if (ep.episodeOrder !== null) cur.numbered++;
-        grouped.set(sk, cur);
-      }
-      for (const [sk, stats] of grouped.entries()) {
-        seasonNumberedRatio.set(sk, stats.numbered > stats.total * 0.5);
-      }
-
-      sorted.sort((a, b) => {
-        const sA = a.seasonOrder ?? 999;
-        const sB = b.seasonOrder ?? 999;
-        if (sA !== sB) return sA - sB;
-
-        const skA = a.season ?? '__none__';
-        if (seasonNumberedRatio.get(skA)) {
-          const eA = a.episodeOrder ?? 9999;
-          const eB = b.episodeOrder ?? 9999;
-          if (eA !== eB) return eA - eB;
-        }
-
-        return a.timestamp - b.timestamp;
-      });
+      return [...filtered].sort(
+        (a, b) => getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a)
+      );
     }
-    return sorted;
+    if (!selectedSeriesObj) {
+      // Category-wide View All: strict chronological release order
+      return [...filtered].sort((a, b) => a.timestamp - b.timestamp);
+    }
+    return sortSeriesEpisodesChronologically(filtered);
   }, [
     currentLevel,
     episodes,
@@ -705,6 +688,9 @@ export function SeriesDirectory({
               isFavorite={favorites.includes(ep.id)}
               progressMap={progressMap}
               onPlayCut={onPlayCut}
+              onRestartCut={onRestartCut}
+              onMarkFinished={onMarkFinished}
+              onDismissProgress={onDismissProgress}
               onToggleFavorite={onToggleFavorite}
               onSelectSeries={onSelectSeriesFromRow}
               onOpenEpisode={onOpenEpisode}
