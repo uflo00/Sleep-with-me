@@ -193,8 +193,26 @@ function extractLeadingEpisodeNumber(title: string): string | null {
 }
 
 function extractVaultNumber(title: string): string | null {
-  const match = title.match(/(?:from\s+the\s+vault|vault)\s*#?(\d{2,4})/i);
-  return match ? match[1] : null;
+  const vaultMatch = title.match(/(?:from\s+the\s+vault|vault)\s*#?(\d{2,4})\b/i);
+  if (vaultMatch) return vaultMatch[1];
+
+  const favMatch = title.match(
+    /(?:listener\s+fav(?:orite)?s?|holiday\s+fav(?:orite)?s?|summer\s+fav(?:orite)?s?|classic\s+comeback|lookback\s+classic)\s*(?:from\s*)?(?:[-–—:]\s*)?#?(\d{2,4})\b/i
+  );
+  if (favMatch) return favMatch[1];
+
+  const preFavMatch = title.match(/#(\d{2,4})\s+listener\s+fav(?:orite)?s?\b/i);
+  if (preFavMatch) return preFavMatch[1];
+
+  if (
+    /(?:from\s+the\s+vault|saturday\s+special|listener\s+fav)/i.test(title) ||
+    !/^\s*#?\d{3,4}\b/.test(stripStoryPrefix(title))
+  ) {
+    const swmMatch = title.match(/sleep\s+with\s+me\s*#?\s*(\d{2,4})\b/i);
+    if (swmMatch) return swmMatch[1];
+  }
+
+  return null;
 }
 
 function primaryTitleSegment(title: string): string {
@@ -1862,35 +1880,59 @@ export function buildCatalogFromParsedFeeds(
 
     if (!match || !match.fullCut || match.id === vaultEp.id) continue;
 
-    match.originalCut = {
-      ...match.fullCut,
-      kind: 'original',
-      isRemaster: false,
-    };
-    match.fullCut = {
-      ...vaultEp.fullCut,
-      kind: 'full',
-      isRemaster: true,
-    };
-    match.remasterInfo = {
-      vaultNumber: vaultEp.vaultNumber || match.episodeNumber || '',
-      remasteredPubDate: vaultEp.pubDate,
-      vaultTitle: vaultEp.title,
-    };
+    if (!match.originalCut) {
+      match.originalCut = {
+        ...match.fullCut,
+        kind: 'original',
+        isRemaster: false,
+      };
+    }
+
+    const existingRemasterTs = match.remasterInfo?.remasteredPubDate
+      ? Date.parse(match.remasterInfo.remasteredPubDate) || 0
+      : 0;
+    const shouldPromoteFull = !match.remasterInfo || vaultEp.timestamp >= existingRemasterTs;
+
+    if (shouldPromoteFull) {
+      match.fullCut = {
+        ...vaultEp.fullCut,
+        kind: 'full',
+        isRemaster: true,
+      };
+      match.remasterInfo = {
+        vaultNumber: vaultEp.vaultNumber || match.episodeNumber || '',
+        remasteredPubDate: vaultEp.pubDate,
+        vaultTitle: vaultEp.title,
+      };
+    }
 
     if (vaultEp.storyCut) {
       if (match.storyCut) {
         match.secondaryStoryCuts = match.secondaryStoryCuts || [];
-        match.secondaryStoryCuts.push(match.storyCut);
+        match.secondaryStoryCuts.push(shouldPromoteFull ? match.storyCut : vaultEp.storyCut);
       }
-      match.storyCut = {
-        ...vaultEp.storyCut,
-        isRemaster: true,
-      };
+      if (shouldPromoteFull || !match.storyCut) {
+        match.storyCut = {
+          ...vaultEp.storyCut,
+          isRemaster: true,
+        };
+      }
     }
 
     if (vaultEp.description && vaultEp.description.length > 20) {
       match.description = vaultEp.description;
+    }
+
+    if (match.episodeOrder === null && vaultEp.episodeOrder !== null) {
+      match.episodeOrder = vaultEp.episodeOrder;
+      match.episodeOrderEnd = vaultEp.episodeOrderEnd;
+    }
+    if (match.season === null && vaultEp.season !== null) {
+      match.season = vaultEp.season;
+      match.seasonOrder = vaultEp.seasonOrder;
+    }
+    if (match.subSeries === null && vaultEp.subSeries !== null) {
+      match.subSeries = vaultEp.subSeries;
     }
 
     const vaultTag = vaultEp.vaultNumber ? `Vault #${vaultEp.vaultNumber}` : 'Remaster';
@@ -1902,8 +1944,85 @@ export function buildCatalogFromParsedFeeds(
     mergedRemasterCount++;
   }
 
-  // Deduplicate identical same-episode uploads (e.g., duplicate Supercast story-only or full-feed uploads)
+  // Deduplicate identical same-episode uploads:
+  // Pass 1: same series + same episodeNumber (e.g., Supercast duplicate story-only or full uploads)
+  // Pass 2: cross-feed full/bonus, SWM+ Sneak Peek, and duplicate Vault uploads within the same series scope
   const dedupedIds = new Set<string>();
+
+  const isMisfiledStoryInFull = (ep: UnifiedEpisode): boolean =>
+    Boolean(ep.fullCut) && /^\(?\s*story\s*only\s*\)?/i.test(ep.title);
+
+  const scoreEpisodeForSurvival = (ep: UnifiedEpisode): number => {
+    let score = 0;
+    if (ep.episodeNumber !== null) score += 120;
+    if (ep.fullCut && !isMisfiledStoryInFull(ep)) score += 100;
+    if (ep.feedOrigin === 'full') score += 60;
+    if (ep.remasterInfo || ep.originalCut) score += 50;
+    if (ep.episodeOrder !== null) score += 20;
+    if (ep.storyCut) score += 15;
+    if (ep.season !== null) score += 10;
+    return score;
+  };
+
+  const foldClusterIntoSurvivor = (cluster: UnifiedEpisode[]) => {
+    if (cluster.length < 2) return;
+    cluster.sort(
+      (a, b) =>
+        scoreEpisodeForSurvival(b) - scoreEpisodeForSurvival(a) ||
+        b.title.length - a.title.length ||
+        a.id.localeCompare(b.id)
+    );
+
+    const survivor = cluster[0];
+    for (let i = 1; i < cluster.length; i++) {
+      const dup = cluster[i];
+      if (dedupedIds.has(dup.id)) continue;
+      dedupedIds.add(dup.id);
+      if (dup.feedOrigin === 'story_exclusive') {
+        storyExclusiveCount = Math.max(0, storyExclusiveCount - 1);
+      }
+
+      if (dup.fullCut && isMisfiledStoryInFull(dup)) {
+        const asStoryCut: AudioCut = { ...dup.fullCut, kind: 'story' };
+        if (!survivor.storyCut) {
+          survivor.storyCut = asStoryCut;
+        } else {
+          survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
+          survivor.secondaryStoryCuts.push(asStoryCut);
+        }
+      } else if (dup.fullCut && !survivor.fullCut) {
+        survivor.fullCut = dup.fullCut;
+        survivor.feedOrigin = dup.feedOrigin;
+      }
+
+      if (dup.storyCut) {
+        if (!survivor.storyCut) {
+          survivor.storyCut = dup.storyCut;
+        } else {
+          survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
+          survivor.secondaryStoryCuts.push(dup.storyCut);
+        }
+      }
+      if (dup.secondaryStoryCuts?.length) {
+        survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
+        survivor.secondaryStoryCuts.push(...dup.secondaryStoryCuts);
+      }
+
+      if (survivor.episodeOrder === null && dup.episodeOrder !== null) {
+        survivor.episodeOrder = dup.episodeOrder;
+        survivor.episodeOrderEnd = dup.episodeOrderEnd;
+      }
+      if (survivor.season === null && dup.season !== null) {
+        survivor.season = dup.season;
+        survivor.seasonOrder = dup.seasonOrder;
+      }
+      if (survivor.subSeries === null && dup.subSeries !== null) {
+        survivor.subSeries = dup.subSeries;
+      }
+    }
+  };
+
+  // Pass 1: same series + same episodeNumber
   const dedupeBuckets = new Map<string, UnifiedEpisode[]>();
   for (const ep of unifiedList) {
     if (mergedVaultIds.has(ep.id)) continue;
@@ -1914,23 +2033,9 @@ export function buildCatalogFromParsedFeeds(
     dedupeBuckets.set(key, list);
   }
 
-  const isMisfiledStoryInFull = (ep: UnifiedEpisode): boolean =>
-    Boolean(ep.fullCut) && /^\(?\s*story\s*only\s*\)?/i.test(ep.title);
-
-  const scoreEpisodeForSurvival = (ep: UnifiedEpisode): number => {
-    let score = 0;
-    if (ep.fullCut && !isMisfiledStoryInFull(ep)) score += 100;
-    if (ep.remasterInfo || ep.originalCut) score += 50;
-    if (ep.episodeOrder !== null) score += 20;
-    if (ep.season !== null) score += 10;
-    if (ep.storyCut) score += 5;
-    return score;
-  };
-
   for (const group of dedupeBuckets.values()) {
     if (group.length < 2) continue;
 
-    // Cluster only genuinely identical episodes (matching primary title segment + non-conflicting season/subSeries)
     const clusters: UnifiedEpisode[][] = [];
     for (const ep of group) {
       const epPrim = primaryTitleSegment(stripStoryPrefix(ep.title));
@@ -1960,60 +2065,58 @@ export function buildCatalogFromParsedFeeds(
     }
 
     for (const cluster of clusters) {
-      if (cluster.length < 2) continue;
-      cluster.sort(
-        (a, b) =>
-          scoreEpisodeForSurvival(b) - scoreEpisodeForSurvival(a) ||
-          b.title.length - a.title.length ||
-          a.id.localeCompare(b.id)
-      );
+      foldClusterIntoSurvivor(cluster);
+    }
+  }
 
-      const survivor = cluster[0];
-      for (let i = 1; i < cluster.length; i++) {
-        const dup = cluster[i];
-        dedupedIds.add(dup.id);
-        if (dup.feedOrigin === 'story_exclusive') {
-          storyExclusiveCount = Math.max(0, storyExclusiveCount - 1);
-        }
+  // Pass 2: cross-feed full/bonus, SWM+ Sneak Peek, and duplicate Vault uploads within the same series/subSeries/season
+  const normDisp = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const scopeBuckets = new Map<string, UnifiedEpisode[]>();
+  for (const ep of unifiedList) {
+    if (mergedVaultIds.has(ep.id) || dedupedIds.has(ep.id)) continue;
+    const key = `${ep.series}::${ep.subSeries ?? ''}::${ep.season ?? ''}`;
+    const list = scopeBuckets.get(key) || [];
+    list.push(ep);
+    scopeBuckets.set(key, list);
+  }
 
-        if (dup.fullCut && isMisfiledStoryInFull(dup)) {
-          const asStoryCut: AudioCut = { ...dup.fullCut, kind: 'story' };
-          if (!survivor.storyCut) {
-            survivor.storyCut = asStoryCut;
-          } else {
-            survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
-            survivor.secondaryStoryCuts.push(asStoryCut);
-          }
-        } else if (dup.fullCut && !survivor.fullCut) {
-          survivor.fullCut = dup.fullCut;
-          survivor.feedOrigin = dup.feedOrigin;
-        }
+  for (const group of scopeBuckets.values()) {
+    if (group.length < 2) continue;
 
-        if (dup.storyCut) {
-          if (!survivor.storyCut) {
-            survivor.storyCut = dup.storyCut;
-          } else {
-            survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
-            survivor.secondaryStoryCuts.push(dup.storyCut);
-          }
-        }
-        if (dup.secondaryStoryCuts?.length) {
-          survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
-          survivor.secondaryStoryCuts.push(...dup.secondaryStoryCuts);
-        }
+    const clusters: UnifiedEpisode[][] = [];
+    for (const ep of group) {
+      const epNorm = normDisp(ep.displayTitle);
+      const epTokens = tokenize(epNorm);
+      let placed = false;
 
-        if (survivor.episodeOrder === null && dup.episodeOrder !== null) {
-          survivor.episodeOrder = dup.episodeOrder;
-          survivor.episodeOrderEnd = dup.episodeOrderEnd;
-        }
-        if (survivor.season === null && dup.season !== null) {
-          survivor.season = dup.season;
-          survivor.seasonOrder = dup.seasonOrder;
-        }
-        if (survivor.subSeries === null && dup.subSeries !== null) {
-          survivor.subSeries = dup.subSeries;
+      for (const cluster of clusters) {
+        const rep = cluster[0];
+        // Never merge two distinct numbered main episodes
+        if (ep.episodeNumber && rep.episodeNumber && ep.episodeNumber !== rep.episodeNumber) continue;
+        // Never merge two distinct episode orders
+        if (ep.episodeOrder !== null && rep.episodeOrder !== null && ep.episodeOrder !== rep.episodeOrder) continue;
+
+        const repNorm = normDisp(rep.displayTitle);
+        const exactDisplayMatch = epNorm.length >= 5 && epNorm === repNorm;
+        const sameVaultDup =
+          Boolean(ep.vaultNumber) &&
+          ep.vaultNumber === rep.vaultNumber &&
+          jaccardSimilarity(epTokens, tokenize(repNorm)) >= 0.65;
+
+        if (exactDisplayMatch || sameVaultDup) {
+          cluster.push(ep);
+          placed = true;
+          break;
         }
       }
+
+      if (!placed) {
+        clusters.push([ep]);
+      }
+    }
+
+    for (const cluster of clusters) {
+      foldClusterIntoSurvivor(cluster);
     }
   }
 
