@@ -320,7 +320,39 @@ export default function App() {
   };
 
   const episodes = catalog?.episodes ?? [];
-  const player = useBedtimePlayer(episodes);
+
+  const homeRecentEpisodes = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    const list = episodes.filter((ep) => {
+      if (selectedCategory !== 'all' && ep.category !== selectedCategory) return false;
+      if (selectedSeries && ep.series !== selectedSeries) return false;
+      if (typeFilter !== 'all' && ep.episodeType !== typeFilter) return false;
+      if (cutFilter === 'dual' && !(ep.fullCut && ep.storyCut)) return false;
+      if (cutFilter === 'story_only' && !ep.storyCut) return false;
+      if (cutFilter === 'remastered' && !ep.originalCut) return false;
+
+      if (q) {
+        const hay = `${ep.displayTitle} ${ep.title} ${ep.series} ${ep.subSeries ?? ''} ${
+          ep.season ?? ''
+        } ${ep.episodeNumber ?? ''} ${ep.categoryLabel} ${ep.tags.join(' ')} ${
+          ep.description
+        }`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+
+      return true;
+    });
+
+    // Home feed: recent episodes, newest to oldest (including newly released Vault remasters)
+    return [...list].sort(
+      (a, b) =>
+        getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
+        b.timestamp - a.timestamp
+    );
+  }, [episodes, selectedCategory, selectedSeries, typeFilter, cutFilter, searchQuery]);
+
+  const player = useBedtimePlayer(episodes, homeRecentEpisodes);
 
   const detailEpisode = useMemo(() => {
     if (!detailEpisodeId) return null;
@@ -381,51 +413,39 @@ export default function App() {
   }, [activeTab, searchQuery, typeFilter, cutFilter, selectedCategory, selectedSeries]);
 
   const filteredEpisodes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    if (activeTab !== 'saved') return homeRecentEpisodes;
+    const favIndex = new Map(player.favorites.map((id, idx) => [id, idx]));
+    return homeRecentEpisodes
+      .filter((ep) => favIndex.has(ep.id))
+      .sort((a, b) => (favIndex.get(a.id) ?? 0) - (favIndex.get(b.id) ?? 0));
+  }, [activeTab, homeRecentEpisodes, player.favorites]);
 
-    const list = episodes.filter((ep) => {
-      if (activeTab === 'saved' && !player.favorites.includes(ep.id)) return false;
+  const homePlaySource = activeTab === 'home' && !selectedSeries ? 'recent' : 'series';
 
-      if (selectedCategory !== 'all' && ep.category !== selectedCategory) return false;
-      if (selectedSeries && ep.series !== selectedSeries) return false;
-      if (typeFilter !== 'all' && ep.episodeType !== typeFilter) return false;
-      if (cutFilter === 'dual' && !(ep.fullCut && ep.storyCut)) return false;
-      if (cutFilter === 'story_only' && !ep.storyCut) return false;
-      if (cutFilter === 'remastered' && !ep.originalCut) return false;
-
-      if (q) {
-        const hay = `${ep.displayTitle} ${ep.title} ${ep.series} ${ep.subSeries ?? ''} ${
-          ep.season ?? ''
-        } ${ep.episodeNumber ?? ''} ${ep.categoryLabel} ${ep.tags.join(' ')} ${
-          ep.description
-        }`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-
-      return true;
-    });
-
-    if (activeTab === 'saved') {
-      const favIndex = new Map(player.favorites.map((id, idx) => [id, idx]));
-      return [...list].sort((a, b) => (favIndex.get(a.id) ?? 0) - (favIndex.get(b.id) ?? 0));
-    }
-
-    // Home feed: recent episodes, newest to oldest (including newly released Vault remasters)
-    return [...list].sort(
-      (a, b) =>
-        getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
-        b.timestamp - a.timestamp
-    );
-  }, [
-    episodes,
-    activeTab,
-    player.favorites,
-    selectedCategory,
-    selectedSeries,
-    typeFilter,
-    cutFilter,
-    searchQuery,
-  ]);
+  const handlePlayFromHome = useCallback(
+    (ep: UnifiedEpisode, cut: CutKind) => player.playEpisodeCut(ep, cut, homePlaySource),
+    [player.playEpisodeCut, homePlaySource]
+  );
+  const handleRestartFromHome = useCallback(
+    (ep: UnifiedEpisode, cut: CutKind) => player.restartEpisodeCut(ep, cut, homePlaySource),
+    [player.restartEpisodeCut, homePlaySource]
+  );
+  const handlePlayFromSeries = useCallback(
+    (ep: UnifiedEpisode, cut: CutKind) => player.playEpisodeCut(ep, cut, 'series'),
+    [player.playEpisodeCut]
+  );
+  const handleRestartFromSeries = useCallback(
+    (ep: UnifiedEpisode, cut: CutKind) => player.restartEpisodeCut(ep, cut, 'series'),
+    [player.restartEpisodeCut]
+  );
+  const handlePlayFromHero = useCallback(
+    (ep: UnifiedEpisode, cut: CutKind) => player.playEpisodeCut(ep, cut, 'recent'),
+    [player.playEpisodeCut]
+  );
+  const handleRestartFromHero = useCallback(
+    (ep: UnifiedEpisode, cut: CutKind) => player.restartEpisodeCut(ep, cut, 'recent'),
+    [player.restartEpisodeCut]
+  );
 
   const availableSeriesOptions = useMemo(() => {
     if (!catalog) return [];
@@ -579,8 +599,8 @@ export default function App() {
                 isPlaying={player.isPlaying}
                 isFavorite={player.favorites.includes(detailEpisode.id)}
                 progressMap={player.progressMap}
-                onPlayCut={(ep: UnifiedEpisode, cut: CutKind) => player.playEpisodeCut(ep, cut)}
-                onRestartCut={player.restartEpisodeCut}
+                onPlayCut={handlePlayFromHome}
+                onRestartCut={handleRestartFromHome}
                 onMarkFinished={player.markEpisodeCutFinished}
                 onDismissProgress={player.dismissEpisodeProgress}
                 onToggleFavorite={player.toggleFavorite}
@@ -604,8 +624,8 @@ export default function App() {
                       activeCutKind={player.activeCutKind}
                       isPlaying={player.isPlaying}
                       progressMap={player.progressMap}
-                      onPlayCut={player.playEpisodeCut}
-                      onRestartCut={player.restartEpisodeCut}
+                      onPlayCut={handlePlayFromHero}
+                      onRestartCut={handleRestartFromHero}
                       onMarkFinished={player.markEpisodeCutFinished}
                       onDismissProgress={player.dismissEpisodeProgress}
                       onOpenEpisode={handleOpenEpisode}
@@ -625,8 +645,8 @@ export default function App() {
                     isPlaying={player.isPlaying}
                     favorites={player.favorites}
                     progressMap={player.progressMap}
-                    onPlayCut={player.playEpisodeCut}
-                    onRestartCut={player.restartEpisodeCut}
+                    onPlayCut={handlePlayFromSeries}
+                    onRestartCut={handleRestartFromSeries}
                     onMarkFinished={player.markEpisodeCutFinished}
                     onDismissProgress={player.dismissEpisodeProgress}
                     onToggleFavorite={player.toggleFavorite}
@@ -639,8 +659,8 @@ export default function App() {
                     activeEpisodeId={player.activeEpisode?.id ?? null}
                     activeCutKind={player.activeCutKind}
                     isPlaying={player.isPlaying}
-                    onPlayCut={player.playEpisodeCut}
-                    onRestartCut={player.restartEpisodeCut}
+                    onPlayCut={handlePlayFromSeries}
+                    onRestartCut={handleRestartFromSeries}
                     onMarkFinished={player.markEpisodeCutFinished}
                     onDismissProgress={player.dismissEpisodeProgress}
                     onDismissUpNext={player.dismissUpNext}
@@ -956,8 +976,8 @@ export default function App() {
                             isPlaying={player.isPlaying}
                             isFavorite={player.favorites.includes(ep.id)}
                             progressMap={player.progressMap}
-                            onPlayCut={player.playEpisodeCut}
-                            onRestartCut={player.restartEpisodeCut}
+                            onPlayCut={handlePlayFromHome}
+                            onRestartCut={handleRestartFromHome}
                             onMarkFinished={player.markEpisodeCutFinished}
                             onDismissProgress={player.dismissEpisodeProgress}
                             onToggleFavorite={player.toggleFavorite}
@@ -1009,12 +1029,16 @@ export default function App() {
         playbackRate={player.playbackRate}
         sleepTimerMode={player.sleepTimerMode}
         sleepRemainingSec={player.sleepRemainingSec}
+        autoPlay={player.autoPlay}
+        nextAutoPlay={player.nextAutoPlay}
         onTogglePlayPause={player.togglePlayPause}
         onSeek={player.seekTo}
         onSkip={player.skipBy}
         onSwitchCut={player.playEpisodeCut}
         onChangeRate={player.setPlaybackRate}
         onChangeSleepTimer={player.setSleepTimerMode}
+        onToggleAutoPlay={player.toggleAutoPlay}
+        onPlayNext={player.playNextAutoPlay}
       />
     </div>
   );
