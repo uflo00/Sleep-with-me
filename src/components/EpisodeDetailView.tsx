@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
   Bookmark,
   Check,
+  ChevronLeft,
   History,
   Link2,
   Pause,
@@ -40,6 +40,13 @@ function formatDate(iso: string): string {
     day: 'numeric',
     year: 'numeric',
   }).format(new Date(ts));
+}
+
+function feedTypeLabel(ep: UnifiedEpisode): string {
+  if (ep.episodeType === 'announcement') return 'Update';
+  if (ep.feedOrigin === 'bonus') return 'Bonus';
+  if (ep.feedOrigin === 'story_exclusive') return 'Story Exclusive';
+  return 'Main Feed';
 }
 
 export function EpisodeDetailView({
@@ -92,36 +99,37 @@ export function EpisodeDetailView({
   };
 
   return (
-    <section aria-label="Episode details" className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#B6A5E0]/10 pb-4">
+    <section aria-label="Episode details" className="space-y-5">
+      {/* Mobile-friendly top navigation bar */}
+      <div className="flex items-center justify-between gap-2 border-b border-[#B6A5E0]/10 pb-3">
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-4 py-2 text-xs font-medium text-[#E4DFF0] hover:border-[#A288D9]/45 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          className="-ml-2 inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2 py-2 text-sm font-medium text-[#C4B3EB] transition-colors hover:bg-[#161226] hover:text-[#E4DFF0] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ChevronLeft className="h-5 w-5 shrink-0" />
           <span>Back</span>
         </button>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <button
             type="button"
             onClick={handleCopyPermalink}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-3.5 py-2 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-3 py-2 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] whitespace-nowrap shrink-0"
           >
             {copied ? (
               <Check className="h-3.5 w-3.5 text-[#E3C578]" />
             ) : (
               <Link2 className="h-3.5 w-3.5" />
             )}
-            <span>{copied ? 'Link Copied' : 'Copy Link'}</span>
+            <span>{copied ? 'Copied' : 'Share'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onToggleFavorite(episode.id)}
             aria-pressed={isFavorite}
-            className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               isFavorite
                 ? 'border-[#E3C578]/45 bg-[#E3C578]/12 text-[#E3C578]'
                 : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
@@ -133,9 +141,9 @@ export function EpisodeDetailView({
         </div>
       </div>
 
-      <div className="rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-6 sm:p-8">
+      <div className="rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-5 sm:p-8">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_1fr] lg:gap-8">
-          <div className="aspect-square w-40 overflow-hidden rounded-xl border border-[#B6A5E0]/15 bg-[#181428] sm:w-48 md:w-full">
+          <div className="aspect-square w-36 overflow-hidden rounded-xl border border-[#B6A5E0]/15 bg-[#181428] sm:w-48 md:w-full">
             <img
               src={imgFailed ? episode.fallbackArtwork : episode.artworkUrl}
               alt={`${episode.displayTitle} artwork`}
@@ -195,6 +203,8 @@ export function EpisodeDetailView({
                   <span className="font-mono-nums">#{episode.episodeNumber}</span>
                 </>
               )}
+              <span aria-hidden="true">·</span>
+              <span>{feedTypeLabel(episode)}</span>
               {episode.remasterInfo ? (
                 <>
                   <span aria-hidden="true">·</span>
@@ -224,6 +234,19 @@ export function EpisodeDetailView({
 
             {episode.displayTitle !== episode.title && (
               <p className="text-xs text-[#7D7496]">Feed title: {episode.title}</p>
+            )}
+
+            {episode.tags.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {episode.tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="rounded-md border border-[#B6A5E0]/12 bg-[#0B0914] px-2 py-0.5 text-[11px] text-[#9D94B4]"
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
             )}
 
             {/* Audio Cuts */}
