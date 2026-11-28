@@ -71,8 +71,8 @@ export function parseRouteFromLocation(loc: Location = window.location): AppRout
         : 'all'),
   };
 
-  if (parts[0] === 'in-progress') {
-    base.tab = 'in_progress';
+  if (parts[0] === 'continue' || parts[0] === 'in-progress') {
+    base.tab = 'continue';
     return base;
   }
 
@@ -201,7 +201,7 @@ export function buildUrlForState(state: {
     return `/episode/${encodeURIComponent(state.episodeId)}`;
   }
 
-  if (state.tab === 'in_progress') return '/in-progress';
+  if (state.tab === 'continue') return '/continue';
   if (state.tab === 'saved') return '/saved';
 
   if (state.tab === 'series') {

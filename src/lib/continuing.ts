@@ -279,3 +279,153 @@ export function computeUpNextItems(
   results.sort((a, b) => b.lastListenedAt - a.lastListenedAt);
   return results;
 }
+
+export interface ContinueSeriesItem {
+  scopeKey: string;
+  series: string;
+  subSeries: string | null;
+  currentEpisode: UnifiedEpisode;
+  currentCutKind: CutKind;
+  currentProgress: ProgressEntry;
+  isCurrentInProgress: boolean;
+  nextEpisode: UnifiedEpisode | null;
+  nextPreferredCut: CutKind | null;
+  nextLabel: string | null;
+  lastPlayedAt: number;
+}
+
+/**
+ * Builds one entry per recently played series for the Continue tab,
+ * showing the episode being played (if in progress) and/or the next chronological
+ * episode in that season/series so listeners can resume or advance in one tap.
+ */
+export function computeContinueSeriesItems(
+  episodes: UnifiedEpisode[],
+  progressMap: Record<string, ProgressEntry>,
+  dismissedUpNext: Record<string, string>,
+  liveState?: {
+    activeEpisodeId: string | null;
+    activeCutKind: CutKind;
+    isPlaying: boolean;
+    currentTime: number;
+    duration: number;
+  }
+): ContinueSeriesItem[] {
+  const scopes = new Map<string, UnifiedEpisode[]>();
+  for (const ep of episodes) {
+    const key = getSeriesScopeKey(ep);
+    const list = scopes.get(key);
+    if (list) list.push(ep);
+    else scopes.set(key, [ep]);
+  }
+
+  const results: ContinueSeriesItem[] = [];
+
+  for (const [scopeKey, scopeEpisodes] of scopes.entries()) {
+    let mostRecent: {
+      ep: UnifiedEpisode;
+      cutKind: CutKind;
+      entry: ProgressEntry;
+      isLivePlaying: boolean;
+    } | null = null;
+
+    for (const ep of scopeEpisodes) {
+      const isLive = Boolean(liveState?.isPlaying && liveState.activeEpisodeId === ep.id);
+      if (isLive && liveState) {
+        const cutKind = getPreferredCutForEpisode(ep, liveState.activeCutKind);
+        const dur = liveState.duration || getCutDurationSec(ep, cutKind);
+        mostRecent = {
+          ep,
+          cutKind,
+          entry: {
+            positionSec: Math.max(0, Math.floor(liveState.currentTime)),
+            durationSec: Math.max(0, Math.floor(dur)),
+            updatedAt: Number.MAX_SAFE_INTEGER,
+            completed: false,
+          },
+          isLivePlaying: true,
+        };
+        break;
+      }
+
+      const latest = getLatestEntryForEpisode(ep, progressMap);
+      if (!latest) continue;
+      if (!mostRecent || latest.entry.updatedAt > mostRecent.entry.updatedAt) {
+        mostRecent = {
+          ep,
+          cutKind: latest.cutKind,
+          entry: latest.entry,
+          isLivePlaying: false,
+        };
+      }
+    }
+
+    if (!mostRecent) continue;
+
+    const isCurrentInProgress =
+      mostRecent.isLivePlaying ||
+      (mostRecent.entry.positionSec >= 5 && !mostRecent.entry.completed);
+
+    // Find the next chronological episode in this season/series when sequential
+    let nextEpisode: UnifiedEpisode | null = null;
+    let nextPreferredCut: CutKind | null = null;
+    let nextLabel: string | null = null;
+
+    const nonAnnouncementScope = scopeEpisodes.filter(
+      (ep) => ep.category !== 'feed-meta' && ep.episodeType !== 'announcement'
+    );
+    const sequentialCount = nonAnnouncementScope.filter(
+      (ep) => ep.episodeOrder !== null || ep.seasonOrder !== null
+    ).length;
+    const isNarrativeCategory =
+      nonAnnouncementScope.length > 0 &&
+      (nonAnnouncementScope[0].category === 'original-fiction' ||
+        nonAnnouncementScope[0].category === 'read-along');
+
+    if (
+      nonAnnouncementScope.length >= 2 &&
+      (sequentialCount >= 2 || isNarrativeCategory)
+    ) {
+      const ordered = sortSeriesEpisodesChronologically(nonAnnouncementScope);
+      const currentIdx = ordered.findIndex((e) => e.id === mostRecent!.ep.id);
+      if (currentIdx >= 0 && currentIdx < ordered.length - 1) {
+        for (let i = currentIdx + 1; i < ordered.length; i++) {
+          const candidate = ordered[i];
+          if (isEpisodeCompleted(candidate, progressMap)) continue;
+          nextEpisode = candidate;
+          nextPreferredCut = getPreferredCutForEpisode(candidate, mostRecent.cutKind);
+          if (mostRecent.ep.season && candidate.season === mostRecent.ep.season) {
+            nextLabel = `Next in ${mostRecent.ep.season}`;
+          } else if (candidate.season) {
+            nextLabel = `Next · ${candidate.season}`;
+          } else {
+            nextLabel = 'Up next';
+          }
+          break;
+        }
+      }
+    }
+
+    if (!isCurrentInProgress) {
+      if (!nextEpisode) continue;
+      if (dismissedUpNext[scopeKey] === nextEpisode.id) continue;
+    }
+
+    results.push({
+      scopeKey,
+      series: mostRecent.ep.series,
+      subSeries: mostRecent.ep.subSeries,
+      currentEpisode: mostRecent.ep,
+      currentCutKind: mostRecent.cutKind,
+      currentProgress: mostRecent.entry,
+      isCurrentInProgress,
+      nextEpisode,
+      nextPreferredCut,
+      nextLabel,
+      lastPlayedAt: mostRecent.entry.updatedAt,
+    });
+  }
+
+  results.sort((a, b) => b.lastPlayedAt - a.lastPlayedAt);
+  return results;
+}

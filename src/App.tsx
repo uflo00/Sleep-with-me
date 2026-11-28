@@ -6,12 +6,11 @@ import type {
   SeriesCategoryId,
   UnifiedEpisode,
 } from './types/podcast';
-import { useBedtimePlayer, getProgressKey } from './hooks/useBedtimePlayer';
+import { useBedtimePlayer } from './hooks/useBedtimePlayer';
 import { loadClientCatalog, updateMappingViaGemini } from './lib/catalog';
 import {
-  computeUpNextItems,
+  computeContinueSeriesItems,
   getEffectiveReleaseTimestamp,
-  getInProgressItems,
 } from './lib/continuing';
 import { clearCachedCatalog } from './lib/catalogCache';
 import {
@@ -31,8 +30,7 @@ import {
 } from './lib/routing';
 import { TopNav, type NavTab } from './components/TopNav';
 import { TonightHero } from './components/TonightHero';
-import { ContinueListeningShelf } from './components/ContinueListeningShelf';
-import { UpNextShelf } from './components/UpNextShelf';
+import { ContinueSeriesView } from './components/ContinueSeriesView';
 import {
   EMPTY_SERIES_PATH,
   SeriesDirectory,
@@ -343,50 +341,26 @@ export default function App() {
     return latest || episodes[episodes.length - 1] || null;
   }, [episodes]);
 
-  const inProgressItems = useMemo(
-    () => getInProgressItems(episodes, player.progressMap),
-    [episodes, player.progressMap]
-  );
-
-  const featuredEpisode: UnifiedEpisode | null = useMemo(() => {
-    if (player.activeEpisode) {
-      const activeProg =
-        player.progressMap[getProgressKey(player.activeEpisode.id, player.activeCutKind)];
-      const hasActiveResume = Boolean(
-        activeProg && activeProg.positionSec >= 5 && !activeProg.completed
-      );
-      if (player.isPlaying || hasActiveResume) {
-        return player.activeEpisode;
-      }
-    }
-    return latestEpisode;
-  }, [player.activeEpisode, player.activeCutKind, player.isPlaying, player.progressMap, latestEpisode]);
-
-  const { continueListeningShelfItems, hasMoreInProgress } = useMemo(() => {
-    // Never duplicate the featured episode in Continue Listening when TonightHero already displays it
-    const heroIsInProgress = Boolean(
-      featuredEpisode && inProgressItems.some((item) => item.episode.id === featuredEpisode.id)
-    );
-    const candidates = heroIsInProgress
-      ? inProgressItems.filter((item) => item.episode.id !== featuredEpisode?.id)
-      : inProgressItems;
-    const shown = candidates.slice(0, 4);
-    return {
-      continueListeningShelfItems: shown,
-      hasMoreInProgress: candidates.length > shown.length,
-    };
-  }, [inProgressItems, featuredEpisode]);
-
-  const upNextItems = useMemo(() => {
-    const excluded = new Set<string>(inProgressItems.map((item) => item.episode.id));
-    if (featuredEpisode) excluded.add(featuredEpisode.id);
-    return computeUpNextItems(
+  const continueSeriesItems = useMemo(
+    () =>
+      computeContinueSeriesItems(episodes, player.progressMap, player.dismissedUpNext, {
+        activeEpisodeId: player.activeEpisode?.id ?? null,
+        activeCutKind: player.activeCutKind,
+        isPlaying: player.isPlaying,
+        currentTime: player.currentTime,
+        duration: player.duration,
+      }),
+    [
       episodes,
       player.progressMap,
-      excluded,
-      player.dismissedUpNext
-    ).slice(0, 4);
-  }, [episodes, player.progressMap, inProgressItems, featuredEpisode, player.dismissedUpNext]);
+      player.dismissedUpNext,
+      player.activeEpisode?.id,
+      player.activeCutKind,
+      player.isPlaying,
+      player.currentTime,
+      player.duration,
+    ]
+  );
 
   const activeFilterCount =
     (selectedCategory !== 'all' ? 1 : 0) +
@@ -406,20 +380,11 @@ export default function App() {
     setVisibleCount(PAGE_SIZE);
   }, [activeTab, searchQuery, typeFilter, cutFilter, selectedCategory, selectedSeries]);
 
-  const inProgressUpdatedAtMap = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const item of inProgressItems) {
-      map.set(item.episode.id, item.progress.updatedAt);
-    }
-    return map;
-  }, [inProgressItems]);
-
   const filteredEpisodes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     const list = episodes.filter((ep) => {
       if (activeTab === 'saved' && !player.favorites.includes(ep.id)) return false;
-      if (activeTab === 'in_progress' && !inProgressUpdatedAtMap.has(ep.id)) return false;
 
       if (selectedCategory !== 'all' && ep.category !== selectedCategory) return false;
       if (selectedSeries && ep.series !== selectedSeries) return false;
@@ -440,12 +405,6 @@ export default function App() {
       return true;
     });
 
-    if (activeTab === 'in_progress') {
-      return [...list].sort(
-        (a, b) => (inProgressUpdatedAtMap.get(b.id) ?? 0) - (inProgressUpdatedAtMap.get(a.id) ?? 0)
-      );
-    }
-
     if (activeTab === 'saved') {
       const favIndex = new Map(player.favorites.map((id, idx) => [id, idx]));
       return [...list].sort((a, b) => (favIndex.get(a.id) ?? 0) - (favIndex.get(b.id) ?? 0));
@@ -461,7 +420,6 @@ export default function App() {
     episodes,
     activeTab,
     player.favorites,
-    inProgressUpdatedAtMap,
     selectedCategory,
     selectedSeries,
     typeFilter,
@@ -639,50 +597,20 @@ export default function App() {
                   !searchQuery &&
                   typeFilter === 'all' &&
                   cutFilter === 'all' && (
-                    <>
-                      <TonightHero
-                        featuredEpisode={featuredEpisode}
-                        isResuming={Boolean(
-                          player.activeEpisode && featuredEpisode?.id === player.activeEpisode.id
-                        )}
-                        activeEpisodeId={player.activeEpisode?.id ?? null}
-                        activeCutKind={player.activeCutKind}
-                        isPlaying={player.isPlaying}
-                        progressMap={player.progressMap}
-                        onPlayCut={player.playEpisodeCut}
-                        onRestartCut={player.restartEpisodeCut}
-                        onMarkFinished={player.markEpisodeCutFinished}
-                        onDismissProgress={player.dismissEpisodeProgress}
-                        onOpenEpisode={handleOpenEpisode}
-                        statsSummary={statsSummary}
-                      />
-
-                      <ContinueListeningShelf
-                        items={continueListeningShelfItems}
-                        totalCount={inProgressItems.length}
-                        hasMore={hasMoreInProgress}
-                        activeEpisodeId={player.activeEpisode?.id ?? null}
-                        activeCutKind={player.activeCutKind}
-                        isPlaying={player.isPlaying}
-                        onPlayCut={player.playEpisodeCut}
-                        onRestartCut={player.restartEpisodeCut}
-                        onMarkFinished={player.markEpisodeCutFinished}
-                        onDismissProgress={player.dismissEpisodeProgress}
-                        onOpenEpisode={handleOpenEpisode}
-                        onViewAllInProgress={() => setActiveTab('in_progress')}
-                      />
-
-                      <UpNextShelf
-                        items={upNextItems}
-                        activeEpisodeId={player.activeEpisode?.id ?? null}
-                        activeCutKind={player.activeCutKind}
-                        isPlaying={player.isPlaying}
-                        onPlayCut={player.playEpisodeCut}
-                        onOpenEpisode={handleOpenEpisode}
-                        onSelectSeries={handleSelectSeries}
-                        onDismissUpNext={player.dismissUpNext}
-                      />
-                    </>
+                    <TonightHero
+                      featuredEpisode={latestEpisode}
+                      isResuming={false}
+                      activeEpisodeId={player.activeEpisode?.id ?? null}
+                      activeCutKind={player.activeCutKind}
+                      isPlaying={player.isPlaying}
+                      progressMap={player.progressMap}
+                      onPlayCut={player.playEpisodeCut}
+                      onRestartCut={player.restartEpisodeCut}
+                      onMarkFinished={player.markEpisodeCutFinished}
+                      onDismissProgress={player.dismissEpisodeProgress}
+                      onOpenEpisode={handleOpenEpisode}
+                      statsSummary={statsSummary}
+                    />
                   )}
 
                 {activeTab === 'series' ? (
@@ -705,36 +633,41 @@ export default function App() {
                     onSelectSeriesFromRow={handleSelectSeries}
                     onOpenEpisode={handleOpenEpisode}
                   />
+                ) : activeTab === 'continue' ? (
+                  <ContinueSeriesView
+                    items={continueSeriesItems}
+                    activeEpisodeId={player.activeEpisode?.id ?? null}
+                    activeCutKind={player.activeCutKind}
+                    isPlaying={player.isPlaying}
+                    onPlayCut={player.playEpisodeCut}
+                    onRestartCut={player.restartEpisodeCut}
+                    onMarkFinished={player.markEpisodeCutFinished}
+                    onDismissProgress={player.dismissEpisodeProgress}
+                    onDismissUpNext={player.dismissUpNext}
+                    onOpenEpisode={handleOpenEpisode}
+                    onSelectSeries={handleSelectSeries}
+                    onBrowseSeries={() => {
+                      setSeriesPath(EMPTY_SERIES_PATH);
+                      setActiveTab('series');
+                    }}
+                    onBrowseHome={() => setActiveTab('home')}
+                  />
                 ) : (
                   <section
-                    aria-label={
-                      activeTab === 'in_progress'
-                        ? 'In progress episodes'
-                        : activeTab === 'saved'
-                        ? 'Saved episodes'
-                        : 'Recent episodes'
-                    }
+                    aria-label={activeTab === 'saved' ? 'Saved episodes' : 'Recent episodes'}
                     className="space-y-4"
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
                       <div className="flex items-baseline gap-2.5">
                         <h2 className="font-display text-lg font-semibold text-[#E4DFF0]">
-                          {activeTab === 'in_progress'
-                            ? 'In Progress'
-                            : activeTab === 'saved'
-                            ? 'Saved Episodes'
-                            : 'Recent Episodes'}
+                          {activeTab === 'saved' ? 'Saved Episodes' : 'Recent Episodes'}
                         </h2>
                         <span className="font-mono-nums text-xs text-[#7D7496]">
                           {filteredEpisodes.length.toLocaleString()}
                         </span>
                       </div>
                       <span className="text-xs text-[#9D94B4]">
-                        {activeTab === 'in_progress'
-                          ? 'Most recently played'
-                          : activeTab === 'saved'
-                          ? 'Most recently saved'
-                          : 'Newest to oldest'}
+                        {activeTab === 'saved' ? 'Most recently saved' : 'Newest to oldest'}
                       </span>
                     </div>
 
@@ -751,9 +684,7 @@ export default function App() {
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             placeholder={
-                              activeTab === 'in_progress'
-                                ? 'Search in-progress episodes...'
-                                : activeTab === 'saved'
+                              activeTab === 'saved'
                                 ? 'Search saved episodes...'
                                 : 'Search recent episodes, series, or vault numbers...'
                             }
@@ -1002,8 +933,6 @@ export default function App() {
                         <p className="mt-1 text-sm text-[#9D94B4]">
                           {activeTab === 'saved'
                             ? 'Save episodes you want to revisit and they will appear here.'
-                            : activeTab === 'in_progress'
-                            ? 'Episodes you pause mid-listen will show up here for easy resuming.'
                             : 'Try clearing your search or switching filters.'}
                         </p>
                         {(activeFilterCount > 0 || searchQuery) && (
