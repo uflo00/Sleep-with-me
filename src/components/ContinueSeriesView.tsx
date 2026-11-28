@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Check,
   ChevronRight,
+  Heart,
   Info,
   Pause,
   Play,
@@ -24,6 +25,7 @@ interface ContinueSeriesViewProps {
   onMarkFinished: (episode: UnifiedEpisode, cut: CutKind) => void;
   onDismissProgress: (episodeId: string, cut: CutKind) => void;
   onDismissUpNext: (scopeKey: string, episodeId: string) => void;
+  onToggleLikeSeries: (seriesName: string, subSeriesName?: string | null) => void;
   onOpenEpisode: (episode: UnifiedEpisode) => void;
   onSelectSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
   onBrowseSeries: () => void;
@@ -52,6 +54,7 @@ export function ContinueSeriesView({
   onMarkFinished,
   onDismissProgress,
   onDismissUpNext,
+  onToggleLikeSeries,
   onOpenEpisode,
   onSelectSeries,
   onBrowseSeries,
@@ -64,11 +67,11 @@ export function ContinueSeriesView({
           <h2 className="font-display text-2xl font-semibold text-[#E4DFF0]">Continue</h2>
           {items.length > 0 && (
             <span className="font-mono-nums text-xs text-[#7D7496]">
-              {items.length} {items.length === 1 ? 'series' : 'series'}
+              {items.length} series
             </span>
           )}
         </div>
-        <span className="text-xs text-[#9D94B4]">Most recently played</span>
+        <span className="text-xs text-[#9D94B4]">Liked &amp; recently played</span>
       </div>
 
       {items.length === 0 ? (
@@ -77,8 +80,8 @@ export function ContinueSeriesView({
             Nothing to continue yet
           </p>
           <p className="mt-1.5 text-sm text-[#9D94B4]">
-            Episodes you start playing will appear here by series so you can resume right where
-            you left off or jump to the next episode in the season.
+            Series you like in the Catalog or episodes you start playing will appear here so you
+            can resume right where you left off or jump to the next episode.
           </p>
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             <button
@@ -86,14 +89,14 @@ export function ContinueSeriesView({
               onClick={onBrowseSeries}
               className="inline-flex min-h-[42px] items-center rounded-xl bg-[#A288D9] px-4 py-2 text-xs font-medium text-[#090711] hover:bg-[#B49EE0]"
             >
-              Browse Series
+              Browse Catalog
             </button>
             <button
               type="button"
               onClick={onBrowseHome}
               className="inline-flex min-h-[42px] items-center rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-4 py-2 text-xs font-medium text-[#E4DFF0] hover:border-[#A288D9]/45"
             >
-              Recent Episodes
+              Latest Episodes
             </button>
           </div>
         </div>
@@ -102,12 +105,16 @@ export function ContinueSeriesView({
           {items.map((item) => {
             const {
               scopeKey,
+              likeTargetSeries,
+              likeTargetSubSeries,
               series,
               subSeries,
               currentEpisode,
               currentCutKind,
               currentProgress,
+              hasPlayHistory,
               isCurrentInProgress,
+              isLiked,
               nextEpisode,
               nextPreferredCut,
               nextLabel,
@@ -182,17 +189,34 @@ export function ContinueSeriesView({
                     <ChevronRight className="h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
                   </button>
 
-                  {!isCurrentInProgress && nextEpisode && (
+                  <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
-                      onClick={() => onDismissUpNext(scopeKey, nextEpisode.id)}
-                      aria-label={`Dismiss ${seriesTitle} from Continue`}
-                      title="Dismiss"
-                      className="flex min-h-[32px] min-w-[32px] shrink-0 items-center justify-center rounded-lg text-[#7D7496] hover:bg-[#19152B] hover:text-[#E4DFF0]"
+                      onClick={() => onToggleLikeSeries(likeTargetSeries, likeTargetSubSeries)}
+                      aria-pressed={isLiked}
+                      aria-label={isLiked ? `Unlike ${seriesTitle}` : `Like ${seriesTitle}`}
+                      title={isLiked ? 'Liked · always shown on Continue' : 'Like series'}
+                      className={`flex min-h-[34px] min-w-[34px] shrink-0 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] ${
+                        isLiked
+                          ? 'text-[#E087A8] hover:bg-[#19152B]'
+                          : 'text-[#7D7496] hover:bg-[#19152B] hover:text-[#E4DFF0]'
+                      }`}
                     >
-                      <X className="h-4 w-4" />
+                      <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
                     </button>
-                  )}
+
+                    {!isLiked && !isCurrentInProgress && nextEpisode && (
+                      <button
+                        type="button"
+                        onClick={() => onDismissUpNext(scopeKey, nextEpisode.id)}
+                        aria-label={`Dismiss ${seriesTitle} from Continue`}
+                        title="Dismiss"
+                        className="flex min-h-[34px] min-w-[34px] shrink-0 items-center justify-center rounded-lg text-[#7D7496] hover:bg-[#19152B] hover:text-[#E4DFF0]"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Currently Playing / In-Progress Episode Row */}
@@ -345,7 +369,7 @@ export function ContinueSeriesView({
                     <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-[#9D94B4]">
                       <SkipForward className="h-3.5 w-3.5 text-[#A288D9]" aria-hidden="true" />
                       <span>
-                        {!isCurrentInProgress && currentEpTag
+                        {hasPlayHistory && !isCurrentInProgress && currentEpTag
                           ? `After ${currentEpTag} · ${nextLabel ?? 'Up next'}`
                           : nextLabel ?? 'Up next'}
                       </span>

@@ -2,7 +2,7 @@ import React from 'react';
 import { MoonStar, Rss, SunDim } from 'lucide-react';
 import { SleepBrandMark } from './SleepBrandMark';
 
-export type NavTab = 'home' | 'series' | 'continue' | 'saved';
+export type NavTab = 'home' | 'series' | 'continue';
 
 interface TopNavProps {
   activeTab: NavTab;
@@ -14,10 +14,9 @@ interface TopNavProps {
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
-  { id: 'home', label: 'Home' },
-  { id: 'series', label: 'Series' },
+  { id: 'home', label: 'Latest' },
+  { id: 'series', label: 'Catalog' },
   { id: 'continue', label: 'Continue' },
-  { id: 'saved', label: 'Saved' },
 ];
 
 export function TopNav({

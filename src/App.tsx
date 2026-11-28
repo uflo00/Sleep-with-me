@@ -11,6 +11,7 @@ import { loadClientCatalog, updateMappingViaGemini } from './lib/catalog';
 import {
   computeContinueSeriesItems,
   getEffectiveReleaseTimestamp,
+  makeSeriesScopeKey,
 } from './lib/continuing';
 import { clearCachedCatalog } from './lib/catalogCache';
 import {
@@ -31,7 +32,6 @@ import {
   type TypeFilter,
 } from './lib/routing';
 import { TopNav, type NavTab } from './components/TopNav';
-import { TonightHero } from './components/TonightHero';
 import { ContinueSeriesView } from './components/ContinueSeriesView';
 import {
   EMPTY_SERIES_PATH,
@@ -362,33 +362,26 @@ export default function App() {
     return episodes.find((e) => e.id === detailEpisodeId) ?? null;
   }, [detailEpisodeId, episodes]);
 
-  const latestEpisode: UnifiedEpisode | null = useMemo(() => {
-    let latest: UnifiedEpisode | null = null;
-    let latestTs = -1;
-    for (const ep of episodes) {
-      if (ep.episodeType === 'announcement') continue;
-      const ts = getEffectiveReleaseTimestamp(ep);
-      if (!latest || ts > latestTs || (ts === latestTs && ep.timestamp > latest.timestamp)) {
-        latest = ep;
-        latestTs = ts;
-      }
-    }
-    return latest || episodes[episodes.length - 1] || null;
-  }, [episodes]);
-
   const continueSeriesItems = useMemo(
     () =>
-      computeContinueSeriesItems(episodes, player.progressMap, player.dismissedUpNext, {
-        activeEpisodeId: player.activeEpisode?.id ?? null,
-        activeCutKind: player.activeCutKind,
-        isPlaying: player.isPlaying,
-        currentTime: player.currentTime,
-        duration: player.duration,
-      }),
+      computeContinueSeriesItems(
+        episodes,
+        player.progressMap,
+        player.dismissedUpNext,
+        {
+          activeEpisodeId: player.activeEpisode?.id ?? null,
+          activeCutKind: player.activeCutKind,
+          isPlaying: player.isPlaying,
+          currentTime: player.currentTime,
+          duration: player.duration,
+        },
+        player.likedSeries
+      ),
     [
       episodes,
       player.progressMap,
       player.dismissedUpNext,
+      player.likedSeries,
       player.activeEpisode?.id,
       player.activeCutKind,
       player.isPlaying,
@@ -415,13 +408,7 @@ export default function App() {
     setVisibleCount(PAGE_SIZE);
   }, [activeTab, searchQuery, typeFilter, cutFilter, selectedCategory, selectedSeries]);
 
-  const filteredEpisodes = useMemo(() => {
-    if (activeTab !== 'saved') return homeRecentEpisodes;
-    const favIndex = new Map(player.favorites.map((id, idx) => [id, idx]));
-    return homeRecentEpisodes
-      .filter((ep) => favIndex.has(ep.id))
-      .sort((a, b) => (favIndex.get(a.id) ?? 0) - (favIndex.get(b.id) ?? 0));
-  }, [activeTab, homeRecentEpisodes, player.favorites]);
+  const filteredEpisodes = homeRecentEpisodes;
 
   const homePlaySource = activeTab === 'home' && !selectedSeries ? 'recent' : 'series';
 
@@ -439,14 +426,6 @@ export default function App() {
   );
   const handleRestartFromSeries = useCallback(
     (ep: UnifiedEpisode, cut: CutKind) => player.restartEpisodeCut(ep, cut, 'series'),
-    [player.restartEpisodeCut]
-  );
-  const handlePlayFromHero = useCallback(
-    (ep: UnifiedEpisode, cut: CutKind) => player.playEpisodeCut(ep, cut, 'recent'),
-    [player.playEpisodeCut]
-  );
-  const handleRestartFromHero = useCallback(
-    (ep: UnifiedEpisode, cut: CutKind) => player.restartEpisodeCut(ep, cut, 'recent'),
     [player.restartEpisodeCut]
   );
 
@@ -604,13 +583,17 @@ export default function App() {
                 activeEpisodeId={player.activeEpisode?.id ?? null}
                 activeCutKind={player.activeCutKind}
                 isPlaying={player.isPlaying}
-                isFavorite={player.favorites.includes(detailEpisode.id)}
+                isSeriesLiked={Boolean(
+                  player.likedSeries[
+                    makeSeriesScopeKey(detailEpisode.series, detailEpisode.subSeries)
+                  ]
+                )}
                 progressMap={player.progressMap}
                 onPlayCut={handlePlayFromHome}
                 onRestartCut={handleRestartFromHome}
                 onMarkFinished={player.markEpisodeCutFinished}
                 onDismissProgress={player.dismissEpisodeProgress}
-                onToggleFavorite={player.toggleFavorite}
+                onToggleLikeSeries={player.toggleLikeSeries}
                 onBack={handleBackFromEpisode}
                 onNavigateSeries={handleSelectSeries}
               />
@@ -618,28 +601,6 @@ export default function App() {
 
             {!loading && catalog && !detailEpisode && (
               <>
-                {activeTab === 'home' &&
-                  selectedCategory === 'all' &&
-                  !selectedSeries &&
-                  !searchQuery &&
-                  typeFilter === 'all' &&
-                  cutFilter === 'all' && (
-                    <TonightHero
-                      featuredEpisode={latestEpisode}
-                      isResuming={false}
-                      activeEpisodeId={player.activeEpisode?.id ?? null}
-                      activeCutKind={player.activeCutKind}
-                      isPlaying={player.isPlaying}
-                      progressMap={player.progressMap}
-                      onPlayCut={handlePlayFromHero}
-                      onRestartCut={handleRestartFromHero}
-                      onMarkFinished={player.markEpisodeCutFinished}
-                      onDismissProgress={player.dismissEpisodeProgress}
-                      onOpenEpisode={handleOpenEpisode}
-                      statsSummary={statsSummary}
-                    />
-                  )}
-
                 {activeTab === 'series' ? (
                   <SeriesDirectory
                     categories={catalog.categories}
@@ -650,13 +611,13 @@ export default function App() {
                     activeEpisodeId={player.activeEpisode?.id ?? null}
                     activeCutKind={player.activeCutKind}
                     isPlaying={player.isPlaying}
-                    favorites={player.favorites}
+                    likedSeries={player.likedSeries}
                     progressMap={player.progressMap}
                     onPlayCut={handlePlayFromSeries}
                     onRestartCut={handleRestartFromSeries}
                     onMarkFinished={player.markEpisodeCutFinished}
                     onDismissProgress={player.dismissEpisodeProgress}
-                    onToggleFavorite={player.toggleFavorite}
+                    onToggleLikeSeries={player.toggleLikeSeries}
                     onSelectSeriesFromRow={handleSelectSeries}
                     onOpenEpisode={handleOpenEpisode}
                   />
@@ -671,6 +632,7 @@ export default function App() {
                     onMarkFinished={player.markEpisodeCutFinished}
                     onDismissProgress={player.dismissEpisodeProgress}
                     onDismissUpNext={player.dismissUpNext}
+                    onToggleLikeSeries={player.toggleLikeSeries}
                     onOpenEpisode={handleOpenEpisode}
                     onSelectSeries={handleSelectSeries}
                     onBrowseSeries={() => {
@@ -680,22 +642,22 @@ export default function App() {
                     onBrowseHome={() => setActiveTab('home')}
                   />
                 ) : (
-                  <section
-                    aria-label={activeTab === 'saved' ? 'Saved episodes' : 'Recent episodes'}
-                    className="space-y-4"
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <div className="flex items-baseline gap-2.5">
-                        <h2 className="font-display text-lg font-semibold text-[#E4DFF0]">
-                          {activeTab === 'saved' ? 'Saved Episodes' : 'Recent Episodes'}
-                        </h2>
-                        <span className="font-mono-nums text-xs text-[#7D7496]">
-                          {filteredEpisodes.length.toLocaleString()}
-                        </span>
+                  <section aria-label="Latest episodes" className="space-y-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <div className="flex items-baseline gap-2.5">
+                          <h2 className="font-display text-lg font-semibold text-[#E4DFF0]">
+                            Latest
+                          </h2>
+                          <span className="font-mono-nums text-xs text-[#7D7496]">
+                            {filteredEpisodes.length.toLocaleString()}
+                          </span>
+                        </div>
+                        <span className="text-xs text-[#9D94B4]">Newest to oldest</span>
                       </div>
-                      <span className="text-xs text-[#9D94B4]">
-                        {activeTab === 'saved' ? 'Most recently saved' : 'Newest to oldest'}
-                      </span>
+                      {statsSummary && (
+                        <p className="text-xs text-[#7D7496]">{statsSummary}</p>
+                      )}
                     </div>
 
                     {/* Compact Search + Collapsible Filters Bar */}
@@ -710,11 +672,7 @@ export default function App() {
                             type="search"
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
-                            placeholder={
-                              activeTab === 'saved'
-                                ? 'Search saved episodes...'
-                                : 'Search recent episodes, series, or vault numbers...'
-                            }
+                            placeholder="Search latest episodes, series, or vault numbers..."
                             aria-label="Search episodes"
                             className="min-h-[44px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] pl-10 pr-10 text-sm text-[#E4DFF0] placeholder:text-[#6C6384] focus:border-[#A288D9] focus:outline-none"
                           />
@@ -958,9 +916,7 @@ export default function App() {
                           No episodes match your current view
                         </p>
                         <p className="mt-1 text-sm text-[#9D94B4]">
-                          {activeTab === 'saved'
-                            ? 'Save episodes you want to revisit and they will appear here.'
-                            : 'Try clearing your search or switching filters.'}
+                          Try clearing your search or switching filters.
                         </p>
                         {(activeFilterCount > 0 || searchQuery) && (
                           <button
@@ -981,13 +937,11 @@ export default function App() {
                             activeEpisodeId={player.activeEpisode?.id ?? null}
                             activeCutKind={player.activeCutKind}
                             isPlaying={player.isPlaying}
-                            isFavorite={player.favorites.includes(ep.id)}
                             progressMap={player.progressMap}
                             onPlayCut={handlePlayFromHome}
                             onRestartCut={handleRestartFromHome}
                             onMarkFinished={player.markEpisodeCutFinished}
                             onDismissProgress={player.dismissEpisodeProgress}
-                            onToggleFavorite={player.toggleFavorite}
                             onSelectSeries={handleSelectSeries}
                             onOpenEpisode={handleOpenEpisode}
                           />

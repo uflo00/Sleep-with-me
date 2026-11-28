@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Compass,
   Gift,
+  Heart,
   Radio,
   Sparkles,
   Tv,
@@ -22,6 +23,7 @@ import type {
 import {
   getEffectiveReleaseTimestamp,
   getEpisodeProgressSummary,
+  makeSeriesScopeKey,
   sortSeriesEpisodesChronologically,
 } from '../lib/continuing';
 import { SeriesEpisodeItem } from './SeriesEpisodeItem';
@@ -51,13 +53,13 @@ interface SeriesDirectoryProps {
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
-  favorites: string[];
+  likedSeries: Record<string, number>;
   progressMap: Record<string, ProgressEntry>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onDismissProgress?: (episodeId: string, cut: CutKind) => void;
-  onToggleFavorite: (episodeId: string) => void;
+  onToggleLikeSeries: (seriesName: string, subSeriesName?: string | null) => void;
   onSelectSeriesFromRow: (seriesName: string) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
 }
@@ -95,8 +97,10 @@ export function SeriesDirectory({
   activeEpisodeId,
   activeCutKind,
   isPlaying,
+  likedSeries,
   progressMap,
   onPlayCut,
+  onToggleLikeSeries,
   onOpenEpisode,
 }: SeriesDirectoryProps) {
   const scopeMemoryKey = `${path.categoryId ?? ''}::${path.seriesName ?? ''}::${path.subSeriesName ?? ''}`;
@@ -322,11 +326,11 @@ export function SeriesDirectory({
 
   const backLabel = useMemo(() => {
     if (path.showAllEpisodes) {
-      return selectedSubSeriesObj?.name ?? selectedSeriesObj?.name ?? selectedCategory?.label ?? 'Series';
+      return selectedSubSeriesObj?.name ?? selectedSeriesObj?.name ?? selectedCategory?.label ?? 'Catalog';
     }
     if (path.subSeriesName && selectedSeriesObj) return selectedSeriesObj.name;
     if (path.seriesName && selectedCategory) return selectedCategory.label;
-    return 'Series';
+    return 'Catalog';
   }, [path.showAllEpisodes, path.subSeriesName, path.seriesName, selectedSubSeriesObj, selectedSeriesObj, selectedCategory]);
 
   const toggleSeasonZippy = (seasonKey: string) => {
@@ -351,7 +355,7 @@ export function SeriesDirectory({
   const headingInfo = useMemo(() => {
     if (!selectedCategory) {
       return {
-        title: 'Series',
+        title: 'Catalog',
         subtitle: `Browse ${series.length} shows, books, and formats.`,
       };
     }
@@ -476,7 +480,7 @@ export function SeriesDirectory({
 
           {/* Desktop subtle breadcrumb trail */}
           <nav
-            aria-label="Series breadcrumb"
+            aria-label="Catalog breadcrumb"
             className="hidden sm:flex flex-wrap items-center gap-1.5 text-xs text-[#8C82A6]"
           >
             <button
@@ -484,7 +488,7 @@ export function SeriesDirectory({
               onClick={() => navigate(EMPTY_SERIES_PATH)}
               className="rounded px-1 text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline"
             >
-              Series
+              Catalog
             </button>
             <span aria-hidden="true">/</span>
             {selectedSeriesObj || path.showAllEpisodes ? (
@@ -541,26 +545,53 @@ export function SeriesDirectory({
       )}
 
       {/* Section Heading */}
-      <div className="flex items-center gap-3.5 sm:gap-4">
-        {headingArtwork && (
-          <div className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-xl border border-[#B6A5E0]/20 bg-[#181428] shadow-md shadow-black/40">
-            <img
-              src={headingArtwork}
-              alt={`${headingInfo.title} artwork`}
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                e.currentTarget.src = '/artwork/art_full.jpg';
-              }}
-              className="h-full w-full object-cover"
-            />
+      <div className="flex items-center justify-between gap-3.5 sm:gap-4">
+        <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
+          {headingArtwork && (
+            <div className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-xl border border-[#B6A5E0]/20 bg-[#181428] shadow-md shadow-black/40">
+              <img
+                src={headingArtwork}
+                alt={`${headingInfo.title} artwork`}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.src = '/artwork/art_full.jpg';
+                }}
+                className="h-full w-full object-cover"
+              />
+            </div>
+          )}
+          <div className="min-w-0">
+            <h2 className="font-display text-2xl font-semibold text-[#E4DFF0]">
+              {headingInfo.title}
+            </h2>
+            <p className="mt-1 text-xs sm:text-sm text-[#9D94B4]">{headingInfo.subtitle}</p>
           </div>
-        )}
-        <div className="min-w-0">
-          <h2 className="font-display text-2xl font-semibold text-[#E4DFF0]">
-            {headingInfo.title}
-          </h2>
-          <p className="mt-1 text-xs sm:text-sm text-[#9D94B4]">{headingInfo.subtitle}</p>
         </div>
+
+        {selectedSeriesObj && (
+          (() => {
+            const targetSeries = selectedSeriesObj.name;
+            const targetSub = selectedSubSeriesObj?.name ?? null;
+            const liked = Boolean(likedSeries[makeSeriesScopeKey(targetSeries, targetSub)]);
+            return (
+              <button
+                type="button"
+                onClick={() => onToggleLikeSeries(targetSeries, targetSub)}
+                aria-pressed={liked}
+                aria-label={liked ? `Unlike ${headingInfo.title}` : `Like ${headingInfo.title}`}
+                title={liked ? 'Liked · pinned on Continue tab' : 'Like series to pin on Continue tab'}
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                  liked
+                    ? 'border-[#E087A8]/45 bg-[#E087A8]/15 text-[#F2A7C3]'
+                    : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
+                }`}
+              >
+                <Heart className={`h-4 w-4 ${liked ? 'fill-current text-[#E087A8]' : ''}`} />
+                <span className="hidden sm:inline">{liked ? 'Liked' : 'Like'}</span>
+              </button>
+            );
+          })()
+        )}
       </div>
 
       {/* LEVEL 1: 2-Up Format Category Cards with Artwork Mosaic Preview */}
@@ -642,83 +673,103 @@ export function SeriesDirectory({
             const seasonCount = item.seasons.length >= 2 ? item.seasons.length : 0;
             const stats = listeningCounts.bySeries.get(item.name);
             const ratio = stats && item.count > 0 ? Math.min(1, stats.completed / item.count) : 0;
+            const liked = Boolean(likedSeries[makeSeriesScopeKey(item.name, null)]);
 
             return (
-              <button
+              <div
                 key={`${item.slug}-${idx}`}
-                type="button"
-                onClick={() =>
-                  navigate(
-                    {
-                      categoryId: selectedCategory!.id,
-                      seriesName: item.name,
-                      subSeriesName: null,
-                      seasonName: null,
-                      showAllEpisodes: false,
-                    },
-                    'chronological'
-                  )
-                }
-                className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/14 bg-[#100E1B] text-left transition-all hover:border-[#A288D9]/50 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/14 bg-[#100E1B] transition-all hover:border-[#A288D9]/50 hover:bg-[#161224]"
               >
-                {/* Illustrated Series Cover */}
-                <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
-                  <img
-                    src={item.sampleArtwork}
-                    alt={`${item.name} series artwork`}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.src = '/artwork/art_full.jpg';
-                    }}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-                  />
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
-                </div>
-
-                {/* Card Body */}
-                <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
-                  <div className="flex items-start justify-between gap-1.5">
-                    <h3 className="line-clamp-2 font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
-                      {item.name}
-                    </h3>
-                    <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      {
+                        categoryId: selectedCategory!.id,
+                        seriesName: item.name,
+                        subSeriesName: null,
+                        seasonName: null,
+                        showAllEpisodes: false,
+                      },
+                      'chronological'
+                    )
+                  }
+                  className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9]"
+                >
+                  {/* Illustrated Series Cover */}
+                  <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
+                    <img
+                      src={item.sampleArtwork}
+                      alt={`${item.name} series artwork`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.src = '/artwork/art_full.jpg';
+                      }}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
                   </div>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
-                    <span>
-                      {item.count} ep{item.count === 1 ? '' : 's'}
-                    </span>
-                    {subCount > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{subCount} shows</span>
-                      </>
-                    )}
-                    {subCount === 0 && seasonCount > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{seasonCount} seasons</span>
-                      </>
-                    )}
-                    {subCount === 0 && seasonCount === 0 && item.latestTimestamp > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-sans">{formatYearMonth(item.latestTimestamp)}</span>
-                      </>
-                    )}
+                  {/* Card Body */}
+                  <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <h3 className="line-clamp-2 font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
+                        {item.name}
+                      </h3>
+                      <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
+                      <span>
+                        {item.count} ep{item.count === 1 ? '' : 's'}
+                      </span>
+                      {subCount > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{subCount} shows</span>
+                        </>
+                      )}
+                      {subCount === 0 && seasonCount > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{seasonCount} seasons</span>
+                        </>
+                      )}
+                      {subCount === 0 && seasonCount === 0 && item.latestTimestamp > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-sans">{formatYearMonth(item.latestTimestamp)}</span>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleLikeSeries(item.name, null)}
+                  aria-pressed={liked}
+                  aria-label={liked ? `Unlike ${item.name}` : `Like ${item.name}`}
+                  title={liked ? 'Liked · pinned on Continue' : 'Like series'}
+                  className={`absolute right-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                    liked
+                      ? 'border-[#E087A8]/55 bg-[#120D1E]/85 text-[#E087A8]'
+                      : 'border-white/15 bg-[#090711]/65 text-[#E4DFF0]/80 hover:bg-[#120D1E]/85 hover:text-white'
+                  }`}
+                >
+                  <Heart className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} />
+                </button>
 
                 {stats && stats.touched > 0 && (
-                  <div className="absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
                     <div
                       className="h-full bg-[#A288D9]"
                       style={{ width: `${Math.max(8, Math.round(ratio * 100))}%` }}
                     />
                   </div>
                 )}
-              </button>
+              </div>
             );
           })}
         </div>
@@ -733,71 +784,93 @@ export function SeriesDirectory({
             );
             const ratio =
               subStats && sub.count > 0 ? Math.min(1, subStats.completed / sub.count) : 0;
+            const liked = Boolean(
+              likedSeries[makeSeriesScopeKey(selectedSeriesObj.name, sub.name)]
+            );
 
             return (
-              <button
+              <div
                 key={`${sub.slug}-${idx}`}
-                type="button"
-                onClick={() =>
-                  navigate(
-                    {
-                      categoryId: selectedCategory!.id,
-                      seriesName: selectedSeriesObj.name,
-                      subSeriesName: sub.name,
-                      seasonName: null,
-                      showAllEpisodes: false,
-                    },
-                    'chronological'
-                  )
-                }
-                className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/14 bg-[#100E1B] text-left transition-all hover:border-[#A288D9]/50 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/14 bg-[#100E1B] transition-all hover:border-[#A288D9]/50 hover:bg-[#161224]"
               >
-                {/* Illustrated Sub-Series Cover */}
-                <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
-                  <img
-                    src={sub.sampleArtwork}
-                    alt={`${sub.name} artwork`}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      e.currentTarget.src = selectedSeriesObj.sampleArtwork || '/artwork/art_full.jpg';
-                    }}
-                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
-                  />
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
-                </div>
-
-                {/* Card Body */}
-                <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
-                  <div className="flex items-start justify-between gap-1.5">
-                    <h3 className="line-clamp-2 font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
-                      {sub.name}
-                    </h3>
-                    <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigate(
+                      {
+                        categoryId: selectedCategory!.id,
+                        seriesName: selectedSeriesObj.name,
+                        subSeriesName: sub.name,
+                        seasonName: null,
+                        showAllEpisodes: false,
+                      },
+                      'chronological'
+                    )
+                  }
+                  className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9]"
+                >
+                  {/* Illustrated Sub-Series Cover */}
+                  <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
+                    <img
+                      src={sub.sampleArtwork}
+                      alt={`${sub.name} artwork`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.src = selectedSeriesObj.sampleArtwork || '/artwork/art_full.jpg';
+                      }}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                    />
+                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
                   </div>
 
-                  <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
-                    <span>
-                      {sub.count} ep{sub.count === 1 ? '' : 's'}
-                    </span>
-                    {sub.seasons.length >= 2 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{sub.seasons.length} seasons</span>
-                      </>
-                    )}
+                  {/* Card Body */}
+                  <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
+                    <div className="flex items-start justify-between gap-1.5">
+                      <h3 className="line-clamp-2 font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
+                        {sub.name}
+                      </h3>
+                      <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                    </div>
+
+                    <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
+                      <span>
+                        {sub.count} ep{sub.count === 1 ? '' : 's'}
+                      </span>
+                      {sub.seasons.length >= 2 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{sub.seasons.length} seasons</span>
+                        </>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleLikeSeries(selectedSeriesObj.name, sub.name)}
+                  aria-pressed={liked}
+                  aria-label={liked ? `Unlike ${sub.name}` : `Like ${sub.name}`}
+                  title={liked ? 'Liked · pinned on Continue' : 'Like series'}
+                  className={`absolute right-2 top-2 z-10 flex h-9 w-9 items-center justify-center rounded-full border backdrop-blur-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                    liked
+                      ? 'border-[#E087A8]/55 bg-[#120D1E]/85 text-[#E087A8]'
+                      : 'border-white/15 bg-[#090711]/65 text-[#E4DFF0]/80 hover:bg-[#120D1E]/85 hover:text-white'
+                  }`}
+                >
+                  <Heart className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} />
+                </button>
 
                 {subStats && subStats.touched > 0 && (
-                  <div className="absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
+                  <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
                     <div
                       className="h-full bg-[#A288D9]"
                       style={{ width: `${Math.max(8, Math.round(ratio * 100))}%` }}
                     />
                   </div>
                 )}
-              </button>
+              </div>
             );
           })}
         </div>

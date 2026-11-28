@@ -52,8 +52,12 @@ export function getPreferredCutForEpisode(ep: UnifiedEpisode, preferred: CutKind
   return 'original';
 }
 
+export function makeSeriesScopeKey(series: string, subSeries?: string | null): string {
+  return `${series}::${subSeries ?? ''}`;
+}
+
 export function getSeriesScopeKey(ep: UnifiedEpisode): string {
-  return `${ep.series}::${ep.subSeries ?? ''}`;
+  return makeSeriesScopeKey(ep.series, ep.subSeries);
 }
 
 export function sortSeriesEpisodesChronologically(episodes: UnifiedEpisode[]): UnifiedEpisode[] {
@@ -282,12 +286,17 @@ export function computeUpNextItems(
 
 export interface ContinueSeriesItem {
   scopeKey: string;
+  likeTargetSeries: string;
+  likeTargetSubSeries: string | null;
   series: string;
   subSeries: string | null;
   currentEpisode: UnifiedEpisode;
   currentCutKind: CutKind;
   currentProgress: ProgressEntry;
+  hasPlayHistory: boolean;
   isCurrentInProgress: boolean;
+  isLiked: boolean;
+  likedAt: number | null;
   nextEpisode: UnifiedEpisode | null;
   nextPreferredCut: CutKind | null;
   nextLabel: string | null;
@@ -295,9 +304,10 @@ export interface ContinueSeriesItem {
 }
 
 /**
- * Builds one entry per recently played series for the Continue tab,
+ * Builds one entry per recently played or liked series for the Continue tab,
  * showing the episode being played (if in progress) and/or the next chronological
  * episode in that season/series so listeners can resume or advance in one tap.
+ * Liked series always appear on Continue (even before the first listen or after finishing).
  */
 export function computeContinueSeriesItems(
   episodes: UnifiedEpisode[],
@@ -309,19 +319,80 @@ export function computeContinueSeriesItems(
     isPlaying: boolean;
     currentTime: number;
     duration: number;
-  }
+  },
+  likedSeries: Record<string, number> = {}
 ): ContinueSeriesItem[] {
   const scopes = new Map<string, UnifiedEpisode[]>();
+  const subScopesByParent = new Map<string, string[]>();
+
   for (const ep of episodes) {
     const key = getSeriesScopeKey(ep);
     const list = scopes.get(key);
     if (list) list.push(ep);
-    else scopes.set(key, [ep]);
+    else {
+      scopes.set(key, [ep]);
+      if (ep.subSeries) {
+        const parentKey = makeSeriesScopeKey(ep.series, null);
+        const subs = subScopesByParent.get(parentKey) ?? [];
+        subs.push(key);
+        subScopesByParent.set(parentKey, subs);
+      }
+    }
+  }
+
+  // If a parent series that has sub-series (e.g. "Star Trek::") is liked, map that
+  // parent like to its most-populated sub-series unless one of its sub-series is
+  // already liked or played.
+  const inheritedParentLike = new Map<string, { parentKey: string; likedAt: number }>();
+  for (const [parentKey, subKeys] of subScopesByParent.entries()) {
+    const parentLikedAt = likedSeries[parentKey];
+    if (!parentLikedAt) continue;
+    const anySubDirectlyLiked = subKeys.some((k) => Boolean(likedSeries[k]));
+    if (anySubDirectlyLiked) continue;
+
+    // Pick the sub-series with the most recent play activity, or the largest one (e.g. TNG)
+    let bestSubKey = subKeys[0];
+    let bestPlayedAt = -1;
+    let bestCount = -1;
+    for (const sk of subKeys) {
+      const subEps = scopes.get(sk) ?? [];
+      let subPlayed = -1;
+      for (const ep of subEps) {
+        if (liveState?.isPlaying && liveState.activeEpisodeId === ep.id) {
+          subPlayed = Number.MAX_SAFE_INTEGER;
+          break;
+        }
+        const latest = getLatestEntryForEpisode(ep, progressMap);
+        if (latest && latest.entry.updatedAt > subPlayed) {
+          subPlayed = latest.entry.updatedAt;
+        }
+      }
+      if (
+        subPlayed > bestPlayedAt ||
+        (subPlayed === bestPlayedAt && subEps.length > bestCount)
+      ) {
+        bestPlayedAt = subPlayed;
+        bestCount = subEps.length;
+        bestSubKey = sk;
+      }
+    }
+    inheritedParentLike.set(bestSubKey, { parentKey, likedAt: parentLikedAt });
   }
 
   const results: ContinueSeriesItem[] = [];
 
   for (const [scopeKey, scopeEpisodes] of scopes.entries()) {
+    const directLikedAt = likedSeries[scopeKey] ?? null;
+    const parentLike = inheritedParentLike.get(scopeKey) ?? null;
+    const isLiked = Boolean(directLikedAt || parentLike);
+    const likedAt = directLikedAt ?? parentLike?.likedAt ?? null;
+    const likeTargetSeries = scopeEpisodes[0].series;
+    const likeTargetSubSeries = directLikedAt
+      ? scopeEpisodes[0].subSeries
+      : parentLike
+      ? null
+      : scopeEpisodes[0].subSeries;
+
     let mostRecent: {
       ep: UnifiedEpisode;
       cutKind: CutKind;
@@ -360,7 +431,67 @@ export function computeContinueSeriesItems(
       }
     }
 
-    if (!mostRecent) continue;
+    if (!mostRecent && !isLiked) continue;
+
+    const nonAnnouncementScope = scopeEpisodes.filter(
+      (ep) => ep.category !== 'feed-meta' && ep.episodeType !== 'announcement'
+    );
+    const effectiveScope = nonAnnouncementScope.length > 0 ? nonAnnouncementScope : scopeEpisodes;
+    const sequentialCount = effectiveScope.filter(
+      (ep) => ep.episodeOrder != null || ep.seasonOrder != null
+    ).length;
+    const isNarrativeCategory =
+      effectiveScope.length > 0 &&
+      (effectiveScope[0].category === 'tv-film' ||
+        effectiveScope[0].category === 'original-fiction' ||
+        effectiveScope[0].category === 'read-along');
+    const isSequentialSeries =
+      effectiveScope.length >= 2 && (sequentialCount >= 2 || isNarrativeCategory);
+
+    // Case 1: Liked series with zero listening history yet
+    if (!mostRecent) {
+      const ordered = sortSeriesEpisodesChronologically(effectiveScope);
+      const starter = isSequentialSeries
+        ? ordered[0]
+        : [...effectiveScope].sort(
+            (a, b) =>
+              getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
+              b.timestamp - a.timestamp
+          )[0];
+      if (!starter) continue;
+
+      const starterCut = getPreferredCutForEpisode(starter, 'full');
+      const starterLabel = isSequentialSeries
+        ? starter.season
+          ? `Start · ${starter.season}`
+          : 'Start series'
+        : 'Latest episode';
+
+      results.push({
+        scopeKey,
+        likeTargetSeries,
+        likeTargetSubSeries,
+        series: starter.series,
+        subSeries: starter.subSeries,
+        currentEpisode: starter,
+        currentCutKind: starterCut,
+        currentProgress: {
+          positionSec: 0,
+          durationSec: getCutDurationSec(starter, starterCut),
+          updatedAt: 0,
+          completed: false,
+        },
+        hasPlayHistory: false,
+        isCurrentInProgress: false,
+        isLiked: true,
+        likedAt,
+        nextEpisode: starter,
+        nextPreferredCut: starterCut,
+        nextLabel: starterLabel,
+        lastPlayedAt: 0,
+      });
+      continue;
+    }
 
     const isCurrentInProgress =
       mostRecent.isLivePlaying ||
@@ -371,20 +502,12 @@ export function computeContinueSeriesItems(
     let nextPreferredCut: CutKind | null = null;
     let nextLabel: string | null = null;
 
-    const nonAnnouncementScope = scopeEpisodes.filter(
-      (ep) => ep.category !== 'feed-meta' && ep.episodeType !== 'announcement'
-    );
-    const sequentialCount = nonAnnouncementScope.filter(
-      (ep) => ep.episodeOrder !== null || ep.seasonOrder !== null
-    ).length;
-    const isNarrativeCategory =
-      nonAnnouncementScope.length > 0 &&
-      (nonAnnouncementScope[0].category === 'original-fiction' ||
-        nonAnnouncementScope[0].category === 'read-along');
-
     if (
       nonAnnouncementScope.length >= 2 &&
-      (sequentialCount >= 2 || isNarrativeCategory)
+      (sequentialCount >= 2 ||
+        (nonAnnouncementScope.length > 0 &&
+          (nonAnnouncementScope[0].category === 'original-fiction' ||
+            nonAnnouncementScope[0].category === 'read-along')))
     ) {
       const ordered = sortSeriesEpisodesChronologically(nonAnnouncementScope);
       const currentIdx = ordered.findIndex((e) => e.id === mostRecent!.ep.id);
@@ -406,19 +529,58 @@ export function computeContinueSeriesItems(
       }
     }
 
-    if (!isCurrentInProgress) {
+    // For liked series that finished the last episode (or a non-sequential series),
+    // keep them visible by offering the next unplayed episode or a replay option.
+    if (isLiked && !isCurrentInProgress && !nextEpisode) {
+      const ordered = sortSeriesEpisodesChronologically(effectiveScope);
+      const fallbackUnplayed = isSequentialSeries
+        ? ordered.find((e) => !isEpisodeCompleted(e, progressMap))
+        : [...effectiveScope]
+            .sort(
+              (a, b) =>
+                getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
+                b.timestamp - a.timestamp
+            )
+            .find((e) => !isEpisodeCompleted(e, progressMap));
+
+      if (fallbackUnplayed) {
+        nextEpisode = fallbackUnplayed;
+        nextPreferredCut = getPreferredCutForEpisode(fallbackUnplayed, mostRecent.cutKind);
+        nextLabel = isSequentialSeries ? 'Up next' : 'Latest unplayed';
+      } else {
+        const replayTarget = isSequentialSeries
+          ? ordered[0]
+          : [...effectiveScope].sort(
+              (a, b) =>
+                getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
+                b.timestamp - a.timestamp
+            )[0];
+        if (replayTarget) {
+          nextEpisode = replayTarget;
+          nextPreferredCut = getPreferredCutForEpisode(replayTarget, mostRecent.cutKind);
+          nextLabel = 'All caught up · Play again';
+        }
+      }
+    }
+
+    if (!isCurrentInProgress && !isLiked) {
       if (!nextEpisode) continue;
       if (dismissedUpNext[scopeKey] === nextEpisode.id) continue;
     }
 
     results.push({
       scopeKey,
+      likeTargetSeries,
+      likeTargetSubSeries,
       series: mostRecent.ep.series,
       subSeries: mostRecent.ep.subSeries,
       currentEpisode: mostRecent.ep,
       currentCutKind: mostRecent.cutKind,
       currentProgress: mostRecent.entry,
+      hasPlayHistory: true,
       isCurrentInProgress,
+      isLiked,
+      likedAt,
       nextEpisode,
       nextPreferredCut,
       nextLabel,
@@ -426,7 +588,11 @@ export function computeContinueSeriesItems(
     });
   }
 
-  results.sort((a, b) => b.lastPlayedAt - a.lastPlayedAt);
+  results.sort((a, b) => {
+    const scoreA = Math.max(a.lastPlayedAt, a.likedAt ?? 0);
+    const scoreB = Math.max(b.lastPlayedAt, b.likedAt ?? 0);
+    return scoreB - scoreA;
+  });
   return results;
 }
 
@@ -489,7 +655,7 @@ export function resolveNextAutoPlayTrack(
           episode: candidate,
           cutKind: desiredMode,
           source: 'recent',
-          contextLabel: 'Recent Episodes',
+          contextLabel: 'Latest',
         };
       }
       if (!fallback) fallback = candidate;
@@ -500,7 +666,7 @@ export function resolveNextAutoPlayTrack(
       episode: fallback,
       cutKind: getPreferredCutForEpisode(fallback, desiredMode),
       source: 'recent',
-      contextLabel: 'Recent Episodes',
+      contextLabel: 'Latest',
     };
   }
 

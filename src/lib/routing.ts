@@ -71,13 +71,8 @@ export function parseRouteFromLocation(loc: Location = window.location): AppRout
         : 'all'),
   };
 
-  if (parts[0] === 'continue' || parts[0] === 'in-progress') {
+  if (parts[0] === 'continue' || parts[0] === 'in-progress' || parts[0] === 'saved') {
     base.tab = 'continue';
-    return base;
-  }
-
-  if (parts[0] === 'saved') {
-    base.tab = 'saved';
     return base;
   }
 
@@ -91,7 +86,7 @@ export function parseRouteFromLocation(loc: Location = window.location): AppRout
     return base;
   }
 
-  if (parts[0] === 'series') {
+  if (parts[0] === 'catalog' || parts[0] === 'series') {
     base.tab = 'series';
     base.rawSeriesSegments = parts.slice(1);
     const maybeCat = parts[1];
@@ -202,11 +197,10 @@ export function buildUrlForState(state: {
   }
 
   if (state.tab === 'continue') return '/continue';
-  if (state.tab === 'saved') return '/saved';
 
   if (state.tab === 'series') {
     const p = state.seriesPath;
-    const segs = ['series'];
+    const segs = ['catalog'];
     if (p.categoryId) segs.push(p.categoryId);
     if (p.seriesName) segs.push(slugify(p.seriesName));
     if (p.subSeriesName) segs.push(slugify(p.subSeriesName));

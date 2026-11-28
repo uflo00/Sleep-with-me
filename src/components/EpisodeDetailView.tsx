@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-  Bookmark,
   Check,
   ChevronLeft,
+  Heart,
   History,
   Link2,
   Pause,
@@ -21,13 +21,13 @@ interface EpisodeDetailViewProps {
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
-  isFavorite: boolean;
+  isSeriesLiked: boolean;
   progressMap: Record<string, ProgressEntry>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onDismissProgress?: (episodeId: string, cut: CutKind) => void;
-  onToggleFavorite: (episodeId: string) => void;
+  onToggleLikeSeries: (seriesName: string, subSeriesName?: string | null) => void;
   onBack: () => void;
   onNavigateSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
 }
@@ -54,13 +54,13 @@ export function EpisodeDetailView({
   activeEpisodeId,
   activeCutKind,
   isPlaying,
-  isFavorite,
+  isSeriesLiked,
   progressMap,
   onPlayCut,
   onRestartCut,
   onMarkFinished,
   onDismissProgress,
-  onToggleFavorite,
+  onToggleLikeSeries,
   onBack,
   onNavigateSeries,
 }: EpisodeDetailViewProps) {
@@ -127,16 +127,16 @@ export function EpisodeDetailView({
 
           <button
             type="button"
-            onClick={() => onToggleFavorite(episode.id)}
-            aria-pressed={isFavorite}
+            onClick={() => onToggleLikeSeries(episode.series, episode.subSeries)}
+            aria-pressed={isSeriesLiked}
             className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-              isFavorite
-                ? 'border-[#E3C578]/45 bg-[#E3C578]/12 text-[#E3C578]'
+              isSeriesLiked
+                ? 'border-[#E087A8]/45 bg-[#E087A8]/15 text-[#F2A7C3]'
                 : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
             }`}
           >
-            <Bookmark className={`h-3.5 w-3.5 ${isFavorite ? 'fill-current' : ''}`} />
-            <span>{isFavorite ? 'Saved' : 'Save'}</span>
+            <Heart className={`h-3.5 w-3.5 ${isSeriesLiked ? 'fill-current text-[#E087A8]' : ''}`} />
+            <span>{isSeriesLiked ? 'Liked Series' : 'Like Series'}</span>
           </button>
         </div>
       </div>

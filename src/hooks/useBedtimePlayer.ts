@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AudioCut, CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
 import {
+  makeSeriesScopeKey,
   resolveNextAutoPlayTrack,
   type AutoPlayCandidate,
   type AutoPlaySource,
@@ -8,6 +9,7 @@ import {
 
 const STORAGE_PROGRESS_KEY = 'swm_progress_v1';
 const STORAGE_FAVORITES_KEY = 'swm_favorites_v1';
+const STORAGE_LIKED_SERIES_KEY = 'swm_liked_series_v1';
 const STORAGE_LAST_KEY = 'swm_last_played_v1';
 const STORAGE_RATE_KEY = 'swm_playback_rate_v1';
 const STORAGE_DISMISSED_UP_NEXT_KEY = 'swm_dismissed_up_next_v1';
@@ -83,6 +85,9 @@ export function useBedtimePlayer(
   );
   const [favorites, setFavorites] = useState<string[]>(() =>
     readJsonStorage<string[]>(STORAGE_FAVORITES_KEY, [])
+  );
+  const [likedSeries, setLikedSeries] = useState<Record<string, number>>(() =>
+    readJsonStorage<Record<string, number>>(STORAGE_LIKED_SERIES_KEY, {})
   );
   const [dismissedUpNext, setDismissedUpNext] = useState<Record<string, string>>(() =>
     readJsonStorage<Record<string, string>>(STORAGE_DISMISSED_UP_NEXT_KEY, {})
@@ -768,6 +773,36 @@ export function useBedtimePlayer(
     });
   }, []);
 
+  const toggleLikeSeries = useCallback((series: string, subSeries?: string | null) => {
+    const key = makeSeriesScopeKey(series, subSeries);
+    setLikedSeries((prev) => {
+      const next = { ...prev };
+      if (next[key]) {
+        delete next[key];
+      } else {
+        next[key] = Date.now();
+      }
+      try {
+        localStorage.setItem(STORAGE_LIKED_SERIES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    // Ensure a newly liked series is not hidden by a prior Up Next dismissal
+    setDismissedUpNext((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      try {
+        localStorage.setItem(STORAGE_DISMISSED_UP_NEXT_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
   // Media Session lockscreen / headphone integration
   useEffect(() => {
     if (!('mediaSession' in navigator) || !activeEpisode || !activeCut) return;
@@ -820,6 +855,7 @@ export function useBedtimePlayer(
     setPlaybackRate,
     progressMap,
     favorites,
+    likedSeries,
     dismissedUpNext,
     sleepTimerMode,
     setSleepTimerMode,
@@ -833,5 +869,6 @@ export function useBedtimePlayer(
     seekTo,
     skipBy,
     toggleFavorite,
+    toggleLikeSeries,
   };
 }

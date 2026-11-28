@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bookmark, Check, ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
 import { formatTimecode } from '../hooks/useBedtimePlayer';
 import { formatEpisodeOrderLabel } from '../lib/catalog';
@@ -10,13 +10,11 @@ interface EpisodeRowProps {
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
-  isFavorite: boolean;
   progressMap: Record<string, ProgressEntry>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onDismissProgress?: (episodeId: string, cut: CutKind) => void;
-  onToggleFavorite: (episodeId: string) => void;
   onSelectSeries: (series: string) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
 }
@@ -43,13 +41,11 @@ export function EpisodeRow({
   activeEpisodeId,
   activeCutKind,
   isPlaying,
-  isFavorite,
   progressMap,
   onPlayCut,
   onRestartCut,
   onMarkFinished,
   onDismissProgress,
-  onToggleFavorite,
   onSelectSeries,
   onOpenEpisode,
 }: EpisodeRowProps) {
@@ -199,17 +195,6 @@ export function EpisodeRow({
                   )}
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => onToggleFavorite(episode.id)}
-                aria-pressed={isFavorite}
-                className={`inline-flex min-h-[28px] items-center gap-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded ${
-                  isFavorite ? 'text-[#E3C578]' : 'hover:text-[#E4DFF0]'
-                }`}
-              >
-                <Bookmark className={`h-3.5 w-3.5 ${isFavorite ? 'fill-current' : ''}`} />
-                <span>{isFavorite ? 'Saved' : 'Save'}</span>
-              </button>
               {progressSummary?.inProgress && (
                 <>
                   <span className="font-mono-nums text-[#A288D9]">
