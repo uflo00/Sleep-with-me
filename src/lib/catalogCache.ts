@@ -3,7 +3,7 @@ import type { CatalogResponse } from '../types/podcast';
 const DB_NAME = 'swm_player_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'catalog_cache';
-const CACHE_KEY = 'latest_v9';
+const CACHE_KEY = 'latest_v10';
 
 export interface CachedCatalogRecord {
   signature: string;

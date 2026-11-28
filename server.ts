@@ -309,6 +309,65 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '512kb' }));
 
+  const PUBLIC_FEED_URLS: Record<string, string> = {
+    full: 'https://feed.sleepwithmepodcast.com/',
+    story: 'https://bedtimestories.feed.sleepwithmepodcast.com/',
+  };
+  const PUBLIC_FEED_CACHE_TTL_MS = 10 * 60 * 1000;
+  const publicFeedCache = new Map<string, { xml: string; fetchedAt: number }>();
+
+  app.get('/api/public-feed/:kind', async (req, res) => {
+    const kind = String(req.params.kind || '').toLowerCase();
+    const targetUrl = PUBLIC_FEED_URLS[kind];
+    if (!targetUrl) {
+      res.status(404).json({ error: 'Unknown public feed.' });
+      return;
+    }
+
+    const cached = publicFeedCache.get(kind);
+    if (cached && Date.now() - cached.fetchedAt < PUBLIC_FEED_CACHE_TTL_MS) {
+      res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(cached.xml);
+      return;
+    }
+
+    try {
+      const upstream = await fetch(targetUrl, {
+        redirect: 'follow',
+        headers: {
+          'User-Agent': 'SleepWithMePlayer/1.0 (+https://sleepwithmepodcast.com)',
+          Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+        },
+      });
+      if (!upstream.ok) {
+        if (cached) {
+          res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+          res.send(cached.xml);
+          return;
+        }
+        res.status(502).json({
+          error: `Upstream public feed returned HTTP ${upstream.status}`,
+        });
+        return;
+      }
+      const xml = await upstream.text();
+      publicFeedCache.set(kind, { xml, fetchedAt: Date.now() });
+      res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(xml);
+    } catch (err) {
+      if (cached) {
+        res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+        res.send(cached.xml);
+        return;
+      }
+      res.status(502).json({
+        error: err instanceof Error ? err.message : 'Unable to fetch public RSS feed.',
+      });
+    }
+  });
+
   app.get('/api/mapping', async (_req, res) => {
     try {
       const mapping = await readMappingFile();

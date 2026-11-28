@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoonStar, SunDim } from 'lucide-react';
+import { MoonStar, Rss, SunDim } from 'lucide-react';
 import { SleepBrandMark } from './SleepBrandMark';
 
 export type NavTab = 'home' | 'series' | 'continue' | 'saved';
@@ -9,6 +9,8 @@ interface TopNavProps {
   onSelectTab: (tab: NavTab) => void;
   bedsideDim: boolean;
   onToggleBedsideDim: () => void;
+  usingFreeFeeds?: boolean;
+  onOpenFeeds?: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
@@ -23,10 +25,12 @@ export function TopNav({
   onSelectTab,
   bedsideDim,
   onToggleBedsideDim,
+  usingFreeFeeds = true,
+  onOpenFeeds,
 }: TopNavProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-8 sm:px-6">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
           type="button"
@@ -69,20 +73,38 @@ export function TopNav({
           })}
         </nav>
 
-        {/* Zone 3: Single Primary Action */}
-        <div className="flex items-center shrink-0">
+        {/* Zone 3: Feeds & Bedside Dim Actions */}
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenFeeds && (
+            <button
+              type="button"
+              onClick={onOpenFeeds}
+              aria-label={usingFreeFeeds ? 'Set up paid Sleep With Me Plus feeds' : 'Manage podcast feeds'}
+              title={usingFreeFeeds ? 'Set up paid Sleep With Me Plus feeds' : 'Manage podcast feeds'}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                usingFreeFeeds
+                  ? 'border-[#A288D9]/35 bg-[#161226] text-[#D3CCE3] hover:border-[#A288D9]/60 hover:text-white'
+                  : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'
+              }`}
+            >
+              <Rss className="h-3.5 w-3.5 shrink-0 text-[#B8A3E3]" />
+              <span>{usingFreeFeeds ? 'SWM+' : 'Feeds'}</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={onToggleBedsideDim}
             aria-pressed={bedsideDim}
-            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+            aria-label={bedsideDim ? 'Disable Bedside Dim' : 'Enable Bedside Dim'}
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 sm:px-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
               bedsideDim
                 ? 'border-[#E3C578]/40 bg-[#E3C578]/12 text-[#E3C578]'
                 : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'
             }`}
           >
             {bedsideDim ? <SunDim className="h-3.5 w-3.5" /> : <MoonStar className="h-3.5 w-3.5" />}
-            <span>{bedsideDim ? 'Dim On' : 'Bedside Dim'}</span>
+            <span className="hidden sm:inline">{bedsideDim ? 'Dim On' : 'Bedside Dim'}</span>
           </button>
         </div>
       </div>

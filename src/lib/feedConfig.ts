@@ -4,6 +4,15 @@ export interface FeedConfig {
   storyUrl: string;
 }
 
+export const FREE_PUBLIC_FULL_URL = 'https://feed.sleepwithmepodcast.com/';
+export const FREE_PUBLIC_STORY_URL = 'https://bedtimestories.feed.sleepwithmepodcast.com/';
+
+export const FREE_PUBLIC_FEEDS: FeedConfig = {
+  fullUrl: FREE_PUBLIC_FULL_URL,
+  bonusUrl: '',
+  storyUrl: FREE_PUBLIC_STORY_URL,
+};
+
 const STORAGE_FEEDS_KEY = 'swm_feed_urls_v1';
 
 function isValidHttpUrl(value: string): boolean {
@@ -13,6 +22,32 @@ function isValidHttpUrl(value: string): boolean {
   } catch {
     return false;
   }
+}
+
+function normalizeComparableUrl(value: string): string {
+  return value.trim().replace(/\/+$/, '').toLowerCase();
+}
+
+export function getPublicFeedProxyPath(url: string): string | null {
+  const norm = normalizeComparableUrl(url);
+  if (norm === normalizeComparableUrl(FREE_PUBLIC_FULL_URL)) {
+    return '/api/public-feed/full';
+  }
+  if (norm === normalizeComparableUrl(FREE_PUBLIC_STORY_URL)) {
+    return '/api/public-feed/story';
+  }
+  return null;
+}
+
+export function isUsingFreeFeeds(config: FeedConfig): boolean {
+  const normFull = normalizeComparableUrl(config.fullUrl);
+  const normBonus = normalizeComparableUrl(config.bonusUrl);
+  const normStory = normalizeComparableUrl(config.storyUrl);
+  return (
+    normFull === normalizeComparableUrl(FREE_PUBLIC_FULL_URL) &&
+    normBonus === '' &&
+    (normStory === '' || normStory === normalizeComparableUrl(FREE_PUBLIC_STORY_URL))
+  );
 }
 
 export function normalizeFeedConfig(input: Partial<FeedConfig>): FeedConfig {
@@ -64,7 +99,7 @@ export function loadFeedConfig(): FeedConfig {
   const fromHash = readHashFeedConfig();
   if (fromHash) return fromHash;
 
-  // 2. Check browser localStorage
+  // 2. Check browser localStorage (saved paid/custom feeds)
   try {
     const raw = localStorage.getItem(STORAGE_FEEDS_KEY);
     if (raw) {
@@ -81,13 +116,18 @@ export function loadFeedConfig(): FeedConfig {
     if (hasAnyFeedConfigured(devFeeds)) return devFeeds;
   }
 
-  return { fullUrl: '', bonusUrl: '', storyUrl: '' };
+  // 4. Default to the free public Sleep With Me RSS feeds
+  return { ...FREE_PUBLIC_FEEDS };
 }
 
 export function saveFeedConfig(config: FeedConfig): void {
   const clean = normalizeFeedConfig(config);
   try {
-    localStorage.setItem(STORAGE_FEEDS_KEY, JSON.stringify(clean));
+    if (isUsingFreeFeeds(clean)) {
+      localStorage.removeItem(STORAGE_FEEDS_KEY);
+    } else {
+      localStorage.setItem(STORAGE_FEEDS_KEY, JSON.stringify(clean));
+    }
   } catch {
     // ignore
   }

@@ -13,7 +13,7 @@ import type {
   UnifiedEpisode,
   UnmappedFeedItem,
 } from '../types/podcast';
-import { getFeedSignature, type FeedConfig } from './feedConfig';
+import { getFeedSignature, getPublicFeedProxyPath, type FeedConfig } from './feedConfig';
 import { readCachedCatalog, writeCachedCatalog } from './catalogCache';
 
 const LOCAL_ARTWORK = {
@@ -117,7 +117,7 @@ export function parseRssFeed(xml: string, feed: 'full' | 'bonus' | 'story'): {
   channelArtwork: string;
   items: RawFeedItem[];
 } {
-  const chunks = xml.split('<item>');
+  const chunks = xml.split(/<item(?:\s[^>]*)?>/i);
   const header = chunks[0] || '';
   const channelArtwork =
     extractAttr(header, 'itunes:image', 'href') ||
@@ -1401,10 +1401,15 @@ export function classifyEpisode(
   const episodeNumber = extractLeadingEpisodeNumber(cleanTitle);
   const vaultNumber = extractVaultNumber(cleanTitle);
 
+  const isCrossPromo =
+    /^you\s+might\s+also\s+like\b/i.test(cleanTitle) ||
+    /^huge\s+deal\s+superlisteners\b/i.test(cleanTitle);
+
   const isAnnouncement =
+    isCrossPromo ||
     (item.durationSec > 0 &&
       item.durationSec < 540 &&
-      /welcome to sleep with me|audio news|content warning|calm updates from scoots|discount exchange|getting ads|thanks for supporting|mystery bard credits/i.test(
+      /welcome to sleep with me|audio news|content warning|calm updates from scoots|discount exchange|getting ads|thanks for supporting|mystery bard credits|apple friends subscription/i.test(
         cleanTitle
       )) ||
     /^content\s+warning\s+on\s+archives/i.test(cleanTitle);
@@ -1423,8 +1428,8 @@ export function classifyEpisode(
     .split('|')
     .map((s) => s.trim())
     .filter(Boolean);
-  let series = '';
-  let category: SeriesCategoryId = 'non-fiction';
+  let series = isCrossPromo ? 'Welcome & Subscription Notices' : '';
+  let category: SeriesCategoryId = isCrossPromo ? 'feed-meta' : 'non-fiction';
 
   // Match by canonical rule priority across pipe tags (segments[1..]) so e.g. "| Holiday | Read With Me" maps to Read With Me
   for (const rule of SERIES_RULES) {
@@ -1574,13 +1579,67 @@ export function buildCatalogFromParsedFeeds(
   const unmappedItems: UnmappedFeedItem[] = [];
   let mappedEpisodeCount = 0;
 
+  // Secondary title/number lookup so public PRX feed items (which lack Supercast IDs)
+  // still inherit curated displayTitle, series, season, and episodeOrder metadata.
+  const mappedByExactNorm = new Map<string, EpisodeMappingEntry>();
+  const mappedByEpNumPrim = new Map<string, EpisodeMappingEntry>();
+  const mappedByUniquePrim = new Map<string, EpisodeMappingEntry | null>();
+  for (const entry of Object.values(mappedEpisodes)) {
+    if (entry.feed === 'story' && entry.linkedToFullId) continue;
+    const rawT = entry.rawTitle || entry.displayTitle;
+    const exact = normalizeExact(rawT);
+    if (exact && !mappedByExactNorm.has(exact)) {
+      mappedByExactNorm.set(exact, entry);
+    }
+    const prim = primaryTitleSegment(rawT);
+    if (entry.episodeNumber && prim.length >= 4) {
+      const key = `${entry.episodeNumber}::${prim}`;
+      if (!mappedByEpNumPrim.has(key)) mappedByEpNumPrim.set(key, entry);
+    }
+    if (prim.length >= 8) {
+      if (!mappedByUniquePrim.has(prim)) {
+        mappedByUniquePrim.set(prim, entry);
+      } else {
+        const existing = mappedByUniquePrim.get(prim);
+        if (existing && existing.series !== entry.series) {
+          mappedByUniquePrim.set(prim, null); // ambiguous across series
+        }
+      }
+    }
+  }
+
+  const findMappedForRaw = (
+    raw: RawFeedItem
+  ): { entry: EpisodeMappingEntry | undefined; matchedById: boolean } => {
+    const byId = mappedEpisodes[raw.id];
+    if (byId) return { entry: byId, matchedById: true };
+
+    const exact = normalizeExact(raw.title);
+    const byExactEntry = exact ? mappedByExactNorm.get(exact) : undefined;
+    if (byExactEntry) return { entry: byExactEntry, matchedById: false };
+
+    const epNum = extractLeadingEpisodeNumber(stripStoryPrefix(raw.title));
+    const prim = primaryTitleSegment(raw.title);
+    if (epNum && prim.length >= 4) {
+      const byEpPrim = mappedByEpNumPrim.get(`${epNum}::${prim}`);
+      if (byEpPrim) return { entry: byEpPrim, matchedById: false };
+    }
+    if (prim.length >= 8) {
+      const byUnique = mappedByUniquePrim.get(prim);
+      if (byUnique && (!epNum || !byUnique.episodeNumber || epNum === byUnique.episodeNumber)) {
+        return { entry: byUnique, matchedById: false };
+      }
+    }
+    return { entry: undefined, matchedById: false };
+  };
+
   const unifiedList: UnifiedEpisode[] = [];
   const episodeById = new Map<string, UnifiedEpisode>();
   const targetItems: Array<{ episode: UnifiedEpisode; raw: RawFeedItem }> = [];
 
   for (const raw of [...fullParsed.items, ...bonusParsed.items]) {
     const origin = raw.feed === 'bonus' ? 'bonus' : 'full';
-    const mapped = mappedEpisodes[raw.id];
+    const { entry: mapped } = findMappedForRaw(raw);
     const heuristicMeta = classifyEpisode(raw, origin);
 
     if (mapped) {
@@ -1669,13 +1728,13 @@ export function buildCatalogFromParsedFeeds(
   let storyExclusiveCount = 0;
 
   for (const storyRaw of storyParsed.items) {
-    const mapped = mappedEpisodes[storyRaw.id];
+    const { entry: mapped, matchedById } = findMappedForRaw(storyRaw);
     let matchedTarget: UnifiedEpisode | null = null;
     let method: MatchMethod = 'standalone';
 
     if (mapped) {
       mappedEpisodeCount++;
-      if (mapped.linkedToFullId && episodeById.has(mapped.linkedToFullId)) {
+      if (matchedById && mapped.linkedToFullId && episodeById.has(mapped.linkedToFullId)) {
         matchedTarget = episodeById.get(mapped.linkedToFullId)!;
         method = 'exact_title';
       }
@@ -1690,8 +1749,8 @@ export function buildCatalogFromParsedFeeds(
       });
     }
 
-    // Only run heuristic matching if not explicitly unlinked in mapping
-    const explicitlyUnlinked = mapped && mapped.linkedToFullId === null;
+    // Only skip heuristic matching if explicitly unlinked by exact Supercast ID in mapping
+    const explicitlyUnlinked = matchedById && mapped && mapped.linkedToFullId === null;
 
     if (!matchedTarget && !explicitlyUnlinked) {
       const norm = normalizeExact(storyRaw.title);
@@ -1730,8 +1789,12 @@ export function buildCatalogFromParsedFeeds(
         const prim = primaryTitleSegment(storyRaw.title);
         if (prim.length >= 5 && byPrimary.has(prim)) {
           const storyMeta = classifyEpisode(storyRaw, 'story_exclusive');
-          const candidates = byPrimary.get(prim)!.filter((c) => {
-            if (c.series === storyMeta.series) return true;
+          const storySeries = mapped?.series ?? storyMeta.series;
+          const rawCandidates = byPrimary.get(prim)!;
+          const candidates = rawCandidates.filter((c) => {
+            if (c.series === storySeries) return true;
+            // Allow unique exact primary-title match for public Bedtime Stories feed items
+            if (prim.length >= 10 && rawCandidates.length === 1) return true;
             // Allow Vault/Listener Fav matches where series was unchanged or dates are within 7 days
             const days = Math.abs(c.timestamp - storyRaw.timestamp) / 86400000;
             return days <= 7 || Boolean(c.vaultNumber);
@@ -2307,10 +2370,27 @@ async function fetchFeedOrEmpty(
   url: string,
   feed: 'full' | 'bonus' | 'story'
 ): Promise<{ channelArtwork: string; items: RawFeedItem[] }> {
-  if (!url.trim()) {
+  const trimmed = url.trim();
+  if (!trimmed) {
     return { channelArtwork: LOCAL_ARTWORK[feed], items: [] };
   }
-  const res = await fetch(url.trim());
+
+  const proxyPath = getPublicFeedProxyPath(trimmed);
+  if (proxyPath) {
+    try {
+      const proxyRes = await fetch(proxyPath);
+      if (proxyRes.ok) {
+        const xml = await proxyRes.text();
+        if (xml.includes('<item')) {
+          return parseRssFeed(xml, feed);
+        }
+      }
+    } catch {
+      // Fall through to direct fetch if running without backend
+    }
+  }
+
+  const res = await fetch(trimmed);
   if (!res.ok) {
     throw new Error(`Failed to fetch ${feed} feed (HTTP ${res.status})`);
   }

@@ -87,6 +87,8 @@ jobs:
           curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
           curl -fsS -o /dev/null -w "GET /series -> HTTP %{http_code}\n" "$URL/series"
           curl -fsS -w "\nGET /api/mapping/meta -> HTTP %{http_code}\n" "$URL/api/mapping/meta"
+          curl -fsS "$URL/api/public-feed/full" | grep -q "<item" && echo "GET /api/public-feed/full -> RSS OK"
+          curl -fsS "$URL/api/public-feed/story" | grep -q "<item" && echo "GET /api/public-feed/story -> RSS OK"
           {
             echo "### Staging Deployment Ready"
             echo ""

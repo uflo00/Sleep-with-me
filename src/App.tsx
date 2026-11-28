@@ -15,7 +15,9 @@ import {
 import { clearCachedCatalog } from './lib/catalogCache';
 import {
   clearFeedConfig,
+  FREE_PUBLIC_FEEDS,
   hasAnyFeedConfigured,
+  isUsingFreeFeeds,
   loadFeedConfig,
   saveFeedConfig,
   type FeedConfig,
@@ -100,6 +102,7 @@ export default function App() {
   const autoMapInFlightRef = useRef(false);
 
   const configured = hasAnyFeedConfigured(feedConfig);
+  const usingFreeFeeds = isUsingFreeFeeds(feedConfig);
 
   const fetchCatalog = useCallback(
     async (config: FeedConfig, forceRefresh = false) => {
@@ -164,7 +167,7 @@ export default function App() {
 
   // Automatically classify any newly published unmapped episodes via server Gemini call
   useEffect(() => {
-    if (!catalog || !configured || autoMapInFlightRef.current) return;
+    if (!catalog || !configured || usingFreeFeeds || autoMapInFlightRef.current) return;
     const unmapped = catalog.unmappedItems.filter(
       (item) => !attemptedAutoMapIdsRef.current.has(item.id)
     );
@@ -216,7 +219,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [catalog, configured, feedConfig, fetchCatalog]);
+  }, [catalog, configured, usingFreeFeeds, feedConfig, fetchCatalog]);
 
   // Synchronize app navigation state -> browser URL (pushState / replaceState)
   useEffect(() => {
@@ -311,11 +314,11 @@ export default function App() {
     setFeedsModalOpen(false);
   };
 
-  const handleClearFeeds = async () => {
+  const handleUseFreeFeeds = async () => {
     clearFeedConfig();
     await clearCachedCatalog();
     setCatalog(null);
-    setFeedConfig({ fullUrl: '', bonusUrl: '', storyUrl: '' });
+    setFeedConfig({ ...FREE_PUBLIC_FEEDS });
     setFeedsModalOpen(false);
   };
 
@@ -492,7 +495,9 @@ export default function App() {
   }, []);
 
   const statsSummary = catalog
-    ? `${catalog.stats.totalUnified.toLocaleString()} episodes unified across Full, Bonus & Story-Only feeds (${catalog.stats.mergedRemasterCount} remasters paired under originals · ${catalog.stats.linkedStoryCount.toLocaleString()} story cuts linked)`
+    ? usingFreeFeeds
+      ? `Free public feeds · ${catalog.stats.totalUnified.toLocaleString()} episodes (${catalog.stats.linkedStoryCount.toLocaleString()} story cuts linked)`
+      : `${catalog.stats.totalUnified.toLocaleString()} episodes unified across Full, Bonus & Story-Only feeds (${catalog.stats.mergedRemasterCount} remasters paired under originals · ${catalog.stats.linkedStoryCount.toLocaleString()} story cuts linked)`
     : '';
 
   return (
@@ -513,6 +518,8 @@ export default function App() {
         }}
         bedsideDim={bedsideDim}
         onToggleBedsideDim={() => setBedsideDim((d) => !d)}
+        usingFreeFeeds={usingFreeFeeds}
+        onOpenFeeds={() => setFeedsModalOpen(true)}
       />
 
       <main className="mx-auto max-w-6xl space-y-8 px-4 pb-32 pt-6 sm:px-6">
@@ -523,7 +530,7 @@ export default function App() {
             canClose={false}
             onClose={() => {}}
             onSave={handleSaveFeeds}
-            onClearCacheAndFeeds={handleClearFeeds}
+            onUseFreeFeeds={handleUseFreeFeeds}
           />
         ) : (
           <>
@@ -747,11 +754,11 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setFeedsModalOpen(true)}
-                            aria-label="Manage RSS feeds"
+                            aria-label={usingFreeFeeds ? 'Set up paid RSS feeds' : 'Manage RSS feeds'}
                             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-3 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0] whitespace-nowrap"
                           >
                             <Rss className="h-3.5 w-3.5" />
-                            <span>Feeds</span>
+                            <span>{usingFreeFeeds ? 'Paid Feeds' : 'Feeds'}</span>
                           </button>
 
                           <button
@@ -1014,7 +1021,7 @@ export default function App() {
         canClose={true}
         onClose={() => setFeedsModalOpen(false)}
         onSave={handleSaveFeeds}
-        onClearCacheAndFeeds={handleClearFeeds}
+        onUseFreeFeeds={handleUseFreeFeeds}
       />
 
       <PlayerDock
