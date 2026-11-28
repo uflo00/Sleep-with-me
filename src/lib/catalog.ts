@@ -240,7 +240,7 @@ export const CATEGORY_META: Record<
     order: 1,
   },
   'original-fiction': {
-    label: 'Fiction',
+    label: 'Originals',
     description:
       'Original multi-part sagas like Nuns in Space, Big Farm P.I., Get Besos, and Otter Things.',
     order: 2,
