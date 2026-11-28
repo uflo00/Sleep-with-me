@@ -34,8 +34,7 @@ export function SeriesEpisodeItem({
   const isCompleted = Boolean(progressSummary?.entry.completed && !isInProgress);
   const progressRatio = progressSummary?.ratio ?? 0;
 
-  const epOrderLabel = formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd);
-  const episodeTag = epOrderLabel || (episode.episodeNumber ? `#${episode.episodeNumber}` : null);
+  const episodeTag = formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd);
 
   const fullActive =
     isCurrentEp && (activeCutKind === 'full' || activeCutKind === 'original');
@@ -52,7 +51,7 @@ export function SeriesEpisodeItem({
       <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
         {/* Episode label + Title (+ mobile Info button) */}
         <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
-          {episodeTag && (
+          {episodeTag ? (
             <span
               className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono-nums text-[11px] font-medium sm:mt-0 ${
                 isCompleted
@@ -63,7 +62,15 @@ export function SeriesEpisodeItem({
               {isCompleted && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
               <span>{episodeTag}</span>
             </span>
-          )}
+          ) : isCompleted ? (
+            <span
+              title="Finished"
+              aria-label="Finished"
+              className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#A288D9]/15 text-[#B8A3E3] sm:mt-0"
+            >
+              <Check className="h-3 w-3" aria-hidden="true" />
+            </span>
+          ) : null}
 
           <h4 className="min-w-0 flex-1 text-sm font-medium leading-snug text-[#E4DFF0] sm:text-[15px]">
             {onOpenEpisode ? (

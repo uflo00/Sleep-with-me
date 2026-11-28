@@ -784,7 +784,11 @@ export function useBedtimePlayer(
           : 'Full Episode'
       })`,
       artwork: [
-        { src: activeEpisode.fallbackArtwork, sizes: '512x512', type: 'image/png' },
+        {
+          src: activeEpisode.artworkUrl || activeEpisode.fallbackArtwork,
+          sizes: '512x512',
+          type: (activeEpisode.artworkUrl || '').endsWith('.webp') ? 'image/webp' : 'image/png',
+        },
       ],
     });
     navigator.mediaSession.setActionHandler('play', () => togglePlayPause());

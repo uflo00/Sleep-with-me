@@ -83,7 +83,7 @@ export function PlayerDock({
     ? formatEpisodeOrderLabel(
         nextAutoPlay.episode.episodeOrder,
         nextAutoPlay.episode.episodeOrderEnd
-      ) || (nextAutoPlay.episode.episodeNumber ? `#${nextAutoPlay.episode.episodeNumber}` : null)
+      )
     : null;
   const nextCutLabel = nextAutoPlay
     ? nextAutoPlay.cutKind === 'story'
@@ -124,9 +124,13 @@ export function PlayerDock({
             <div className="flex items-start justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
                 <img
-                  src={episode.fallbackArtwork}
+                  src={episode.artworkUrl || episode.fallbackArtwork}
                   alt={episode.displayTitle}
-                  className="h-14 w-14 shrink-0 rounded-xl object-cover"
+                  referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    e.currentTarget.src = episode.fallbackArtwork || '/artwork/art_full.jpg';
+                  }}
+                  className="h-14 w-14 shrink-0 rounded-xl bg-[#181428] object-cover"
                 />
                 <div className="min-w-0">
                   <p className="text-xs text-[#9D94B4]">
@@ -420,9 +424,13 @@ export function PlayerDock({
             className="flex min-w-0 flex-1 items-center gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] rounded-lg"
           >
             <img
-              src={episode.fallbackArtwork}
+              src={episode.artworkUrl || episode.fallbackArtwork}
               alt={episode.displayTitle}
-              className="h-10 w-10 shrink-0 rounded-lg object-cover"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.src = episode.fallbackArtwork || '/artwork/art_full.jpg';
+              }}
+              className="h-10 w-10 shrink-0 rounded-lg bg-[#181428] object-cover"
             />
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-[#E4DFF0]">{episode.displayTitle}</p>

@@ -39,10 +39,7 @@ function getCutLabel(ep: UnifiedEpisode, cutKind: CutKind): string {
 }
 
 function getEpisodeTag(ep: UnifiedEpisode): string | null {
-  const order = formatEpisodeOrderLabel(ep.episodeOrder, ep.episodeOrderEnd);
-  if (order) return order;
-  if (ep.episodeNumber) return `#${ep.episodeNumber}`;
-  return null;
+  return formatEpisodeOrderLabel(ep.episodeOrder, ep.episodeOrderEnd);
 }
 
 export function ContinueSeriesView({
