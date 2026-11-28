@@ -528,28 +528,6 @@ export function PlayerDock({
 
             <button
               type="button"
-              onClick={onToggleAutoPlay}
-              aria-pressed={autoPlay}
-              aria-label={autoPlay ? 'Auto Play is on. Tap to turn off.' : 'Auto Play is off. Tap to turn on.'}
-              title={
-                autoPlay
-                  ? nextAutoPlay
-                    ? `Auto Play on · Next: ${nextAutoPlay.episode.displayTitle}`
-                    : 'Auto Play on'
-                  : 'Turn on Auto Play'
-              }
-              className={`flex min-h-[42px] min-w-[42px] items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-medium transition-colors sm:px-2.5 ${
-                autoPlay
-                  ? 'bg-[#A288D9]/20 text-[#C8B7EE] hover:bg-[#A288D9]/28'
-                  : 'text-[#9D94B4] hover:bg-[#1B162D] hover:text-[#E4DFF0]'
-              }`}
-            >
-              <ListVideo className="h-4 w-4 shrink-0" />
-              <span className="hidden sm:inline">Auto</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open sleep timer and player controls"
               className={`flex min-h-[42px] min-w-[42px] items-center justify-center rounded-lg transition-colors ${
