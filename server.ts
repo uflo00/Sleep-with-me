@@ -141,7 +141,7 @@ async function classifyNewEpisodesWithGemini(
     'Classify each new episode into the existing canonical taxonomy whenever possible (do NOT invent slightly renamed duplicates of existing series). Only propose a brand-new series name if it is clearly a new recurring series not represented below.',
     '',
     'Rules:',
-    '1. displayTitle: Provide a clean, short human title WITHOUT redundant leading episode numbers ("1493 - "), WITHOUT "(Story Only)" prefixes, and WITHOUT trailing "| Series Name S# E#" / "| From the Vault #..." / "| Patreon Exclusive" boilerplate. Keep meaningful subtitles when needed so the title is never blank.',
+    '1. displayTitle: Provide a clean, short human title WITHOUT redundant leading episode numbers ("1493 - "), WITHOUT "(Story Only)" prefixes/suffixes, WITHOUT series names or episode numbers repeated in the title ("— Metastasnooze #61", "— Snore Trek TNG", "— Bored Game Unboxing", "— All Intros 996-999", "Super Deluxe #55", "Ep 6", "S5 E5"), and WITHOUT "From the Vault #..." / "Listener Favorite #..." / "Patreon Exclusive" boilerplate. Keep meaningful subtitles when needed so the title is never blank.',
     '2. category: Must be one of: tv-film, original-fiction, read-along, non-fiction, bonus-editions, feed-meta.',
     '3. series: Pick the matching canonical series name from the taxonomy list below.',
     '4. subSeries: Required for series that use sub-series (Star Trek -> "The Next Generation", "Discovery", "The Wrath of Khan", "Deep Space Nine", "Voyager", "The Original Series", etc.; Read With Me -> book name; Tale of the Tape / Theme Parks / On Location). Null otherwise.',

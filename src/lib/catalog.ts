@@ -1136,51 +1136,127 @@ export function extractHierarchyMeta(
   return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
 }
 
+function unwrapSurroundingQuotes(text: string): string {
+  const t = text.trim();
+  if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith('“') && t.endsWith('”'))) {
+    const inner = t.slice(1, -1).trim();
+    if (inner && !inner.includes('"')) return inner;
+  }
+  return t;
+}
+
 const REDUNDANT_SEGMENT_PATTERNS: RegExp[] = [
   /^(?:from\s+the\s+vault|vault|special\s+release\s+from\s+the\s+swm\+\s+vault)\b/i,
-  /^(?:sleep\s+with\s+me\s*#?\d*|listener\s+fav(?:orite)?|holiday\s+fav(?:orite)?)/i,
-  /^(?:patreon\s+exclusive|swm\+\s*(?:sneak\s+peek|exclusive)|sleep\s+with\s+me\s*(?:plus|\+)?\s*(?:sneak\s+peek)?|subscriber\s+summer.*|behind\s+the\s+scenes|extended\s+bonus\s+version|with\s+bonus\s+intro!?|bonus\s+fav.*|bonus\s+show)/i,
-  /^(?:trending\s+tuesday|trending\s+tales(?:\s+rarely\s+told)?|personal\s+story|boredom\s+institute(?:\s+seminar)?|bore\s+to\s+win|guided\s+meditation|holiday|autumnal|breaking\s+bad)/i,
-  /^(?:sleep(?:in['’]?|ing)?\s+(?:with|to)|snore|snoozing\s+to)\s+(?:star\s+trek\s+)?(?:tng|discovery|voyager|deep\s+space\s+nine|tos|do?c(?:tor)?\s*who)\b/i,
-  /^(?:star\s+trek|doctor\s+who|tng\s+s\d+)/i,
+  /^(?:sleep\s+with\s+me\s*#?\d*|(?:valentine[’']s\s+day\s+|holiday\s+)?listener\s+fav(?:orite)?(?:\s*#?\d+)?|holiday\s+fav(?:orite)?)/i,
+  /^(?:patreon\s+exclusive|swm\+\s*(?:sneak\s+peek|exclusive|bonus)|sleep\s+with\s+me\s*(?:plus|\+)?\s*(?:sneak\s+peek)?|subscriber\s+summer.*|behind\s+the\s+scenes\b.*|extended\s+bonus\s+version|with\s+bonus\s+intro!?|bonus\s+fav.*|bonus\s+show\b.*|extras?)$/i,
+  /^(?:trending\s+tuesdays?|trending\s+tales(?:\s+rarely\s+told)?|personal\s+story|boredom\s+institute(?:\s+seminar)?|bore\s+to\s+win|guided\s+meditation|holiday|autumnal|breaking\s+bad)\b/i,
+  /^(?:sleep(?:in[’']?|ing)?\s+(?:with|to)|sleepy|snore|snooz(?:e|ing)\s+to)\s+(?:star\s+)?trek\b/i,
+  /^(?:sleep(?:in[’']?|ing)?\s+(?:with|to)|snore|snooz(?:e|ing)\s+to)\s+(?:star\s+trek\s+)?(?:tng|discovery|voyager|deep\s+space\s+nine|tos|do?c(?:tor)?\s*who)\b/i,
+  /^(?:star\s+trek\b|doctor\s+who\b|tng(?:\s+s\d+.*)?$)/i,
   /^great\s+british\s+bak(?:e|ing)(?:\s+you)?\s+off/i,
   /^(?:the\s+)?good\s+place(?:\s+to\s+sleep)?\b/i,
-  /^(?:mandaborian|mandoborian|mandalorian)/i,
-  /^game\s+of\s+(?:thrones\s+)?drones/i,
-  /^dreaming\s+of\s+newhart/i,
-  /^lulling\s+with\s+lasso/i,
-  /^m[e]?st?astas(?:nooze|is)\b/i,
-  /^a\s+succ?ess?ion\s+of\s+restful\s+developments/i,
-  /^(?:the\s+)?guild\s+web\s*series\s+watch/i,
-  /^nuns\s+in\s+space|^stan\s+chronicles/i,
+  /^(?:mand[ao]?borian|mandalorian)\b/i,
+  /^game\s+of\s+(?:thrones\s+)?drones\b/i,
+  /^dreaming\s+of\s+newhart\b/i,
+  /^lulling\s+with\s+lasso\b/i,
+  /^m[ae]?s?t?as(?:t?as)?(?:nooze|is)\b/i,
+  /^a\s+succ?ess?ion\s+of\s+restful\s+developments\b/i,
+  /^(?:the\s+)?guild\s+web\s*series\s+watch\b/i,
+  /^nuns\s+in\s+space|^the\s+stan\s+chronicles|^stan\s+chronicles/i,
   /^big\s+farm(?:\s+in\s+the\s+sky)?(?:\s*p\.?i\.?)?(?:\s+s\d+.*)?$/i,
   /^get\s+besos(?:\s+in\s+the\s+sky(?:\s*p\.?i\.?)?)?/i,
   /^read\s+with\s+me\b|^pickwick\s+\d+|^frank\s+\d+/i,
-  /^(?:girl\s+from\s+the\s+themepark|content\s+multiplex|multiplex\s+ep|otter\s+things|journey\s+into\s+the\s+(?:world\s+of\s+friends|land\s+of\s+tomorrow)|tales\s+of\s+lady\s+witchbeard|make\s+great\s+pets|after\s+the\s+glass\s+slipper|spice\s+friends|as\s+the\s+north\s+pole\s+turns|nothing\s+works,?\s+everything\s+happens|checking\s+into\s+boredom|happiest\s+holi?day\s+shop|the\s+great\s+holiday\s+cookie\s+adventure|superdull(?:\s+stories)?)/i,
-  /^(?:the\s+)?adventures\s+of\s+(?:dr\.?\s*triangle|isoc?e?l?c?e?s)/i,
-  /^(?:tale\s+of\s+(?:the\s+)?tape|silent\s+films?\s+sleepers|watchalong|on\s+location|walk\s+with\s+me|scoots\s+on\s+a\s+balcony|brick\s+builder|rides\s+with\s+ray|ray|real\s+time(?:\s+recipes?)?|catalogs?|unboxing|bore\s*friends|bore\s*besties|posty\s+(?:voiced\s+)?(?:special\s+)?(?:editions?|super\s+deluxe|deluxe|total\s+request))(?:\b.*)?$/i,
-  /^(?:s\d+\s*e\d+|s\d+\s+series\s+review|season\s+\d+(?:\s+e\d+|\s+series\s+review)?|ep\.?\s*\d+)$/i,
+  /^(?:girl\s+from\s+the\s+themepark|(?:content\s+)?mu(?:lt|tl)iplex(?:\s+ep)?|otter\s+things|journey\s+into\s+the\s+(?:world\s+of\s+friends|land\s+of\s+tomorrow)|(?:tales\s+of\s+)?lady\s+witchbeard|make\s+great\s+pets|after\s+the\s+glass\s+slipper|spice\s+friends|as\s+the\s+north\s+pole\s+turns|nothing\s+works,?\s+everything\s+happens|checking\s+into\s+boredom|happiest\s+holi?day\s+shop|(?:the\s+)?great\s+holiday\s+cookie\s+adventure|superdull(?:\s+stories)?)/i,
+  /^(?:the\s+)?adventures\s+(?:of\s+)?(?:dr\.?\s*triangle|isoc?e?l?c?e?s)/i,
+  /^(?:tale\s+of\s+(?:the\s+)?tape|silent\s+films?\s+sleepers|watchalong|on\s+location|on\s+a\s+balcony|walk\s+with\s+me|scoots\s+on\s+a\s+balcony|scoots\s+with\s+a\s+view|brick\s+builder|rides\s+with\s+ray|ray|real\s*time(?:\s+recip(?:e|ie)s?)?|catalogs?|tj\s+fearless\s+flyer|(?:bored\s+game\s+|magic\s+)?unboxing|(?:recap\s+bonus\s+for\s+)?bore\s*friends|bore\s*besties|(?:#\d+!*\s*)?posty[’']?s?\s+(?:voiced\s+)?(?:special\s+)?(?:editions?|super\s*deluxe|deluxe|total\s+request)|super\s*deluxe(?:\s+(?:edition|version))?\s*#?\d*)(?:\b.*)?$/i,
+  /^(?:s\d+\s*e\d+(?:\s*[-–&/]\s*(?:s\d+\s*)?e?\d+)?|s\d+\s+series\s+review|season\s+\d+(?:\s+(?:e\d+|series\s+review|recap))?|ep\.?\s*\d+|episode\s+\d+)$/i,
   /^(?:nature\s+talks\s+back(?:\s+via\s+bernie\s+the\s+butterfly)?|bernie\s+(?:the\s+butterfly|nature\s+talks\s+back))$/i,
   /^alba\s+salix/i,
+  /^(?:anniversary\s+)?milestone$/i,
+  /^may\s+the\s+fourth(?:\s+be\s+with\s+you)?$/i,
   /^crossover$/i,
 ];
 
-function isRedundantSegment(seg: string): boolean {
+function isRedundantSegment(seg: string, index = 1, series?: string): boolean {
   const trimmed = seg.replace(/[()]/g, '').trim();
   if (!trimmed) return true;
+  if (
+    index === 0 &&
+    (series === 'Posty Super Deluxe' ||
+      series === 'Posty Special Editions' ||
+      series === 'Bonus Specials')
+  ) {
+    if (
+      /^(?:(?:#\d+!*\s*)?posty[’']?s?\s+(?:voiced\s+)?(?:special\s+)?(?:editions?|super\s*deluxe|deluxe|total\s+request)|super\s*deluxe(?:\s+(?:edition|version))?\s*#?\d*)$/i.test(
+        trimmed
+      )
+    ) {
+      return true;
+    }
+    return false;
+  }
+  if (series === 'All Intros Compilations' && index > 0 && /all\s+intros?/i.test(trimmed)) {
+    return true;
+  }
   return REDUNDANT_SEGMENT_PATTERNS.some((re) => re.test(trimmed));
 }
 
 function stripInlineSeriesTail(primary: string): string {
-  // Remove trailing " - <Series> S# E#" or " - <Series> Ep#" attached via hyphen inside segment 0
-  return primary
-    .replace(
-      /\s*[-–—]\s*(?:sleep(?:in['’]?|ing)?\s+with\s+.*|snore\s+trek.*|star\s+trek.*|good\s+place.*|great\s+british\s+bak.*|mandaborian.*|mandoborian.*|otter\s+things.*|journey\s+into\s+.*|get\s+besos.*|big\s+farm.*|nuns\s+in\s+space.*|stan\s+chronicles.*|posty\s+(?:voiced\s+)?(?:special|super).*|sleeping\s+with\s+doctor\s+who.*)$/i,
-      ''
-    )
-    .replace(/\s+\(from\s+the\s+vault\s*#?\d*\)\s*$/i, '')
-    .replace(/\s+(?:S\d+\s*(?:E|Ep\.?)\s*\d+|C\d+\/S\d+\s*E\d+)$/i, '')
-    .trim();
+  let s = primary.trim();
+
+  // Strip leading Vault / Throwback / Listener Favorite / Posty / Series prefixes
+  s = s.replace(
+    /^from\s+the\s+vault\s*(?:#?\d+)?\s*[-–—:]\s*(?:\d{2,4}\s*[-–—:]\s*)?/i,
+    ''
+  );
+  s = s.replace(
+    /^(?:(?:yet\s+another\s+)?lookback\s+classic|classic\s+comeback|(?:valentine[’']s\s+day\s+)?listener\s+fav(?:orite)?s?)(?:\s+from\s+#?\d+)?(?:\s*[-–—:]\s*|\s+(?=[A-Z]))/i,
+    ''
+  );
+  s = s.replace(
+    /^posty\s+voiced(?:\s*[-–—!]\s*|\s+)(?:(?:early\s+release|special\s+edition|super\s*deluxe|deluxe)(?:\s+(?:version|edition))?(?:\s+of)?\s*[-–—:]?\s*)*/i,
+    ''
+  );
+  s = s.replace(/^posty\s+(?:super\s*deluxe|special\s+edition)\s*[-–—:]\s*/i, '');
+  s = s.replace(
+    /^(?:dreaming\s+of\s+newhart|lulling\s+with\s+lasso|get\s+besos|great\s+british\s+bak(?:e|ing)(?:\s+you)?\s+off(?:\s+to\s+sleep)?)\s*[-–—:]\s*/i,
+    ''
+  );
+
+  // Strip trailing parentheticals and inline series/episode boilerplate
+  s = s.replace(
+    /\s*\(\s*(?:story\s+only|from\s+the\s+vault\s*#?\d*|vault\s*#?\d*|patreon\s+exclusive|swm\+[^)]*)\s*\)\s*$/i,
+    ''
+  );
+  s = s.replace(
+    /\s*[-–—]\s*(?:sleep(?:in[’']?|ing)?\s+with\s+.*|sleepy\s+star\s+trek.*|snore\s+trek.*|star\s+trek.*|good\s+place.*|great\s+british\s+bak.*|mand[ao]?borian.*|otter\s+things.*|journey\s+into\s+.*|get\s+besos.*|big\s+farm.*|nuns\s+in\s+space.*|stan\s+chronicles.*|sleeping\s+with\s+doctor\s+who.*|posty\s+(?:voiced\s+)?(?:special|super).*|posty$|patreon\s+exclusive|swm\+\s*(?:bonus|exclusive|sneak\s+peek)|listener\s+fav(?:orite)?(?:\s+from\s+the\s+archives)?(?:\s*#?\d+)?|throwback\s+to\s+episode\s+\d+|bonus\s+show\s*#?\d+|all\s+intros(?:\s+[\d\s\-–]+)?|happiest\s+holiday\s+shop\s+ep\.?\s*\d+|game\s+of\s+thrones\s+drones|tj\s+fearless\s+flyer(?:\s+from\s+the\s+vault\s*#?\d+)?)\s*$/i,
+    ''
+  );
+  s = s.replace(/\s+bored\s+game\s+unboxing\s*$/i, '');
+  s = s.replace(/\s+TNG\s*$/, '');
+  s = s.replace(
+    /\s*[-–—]?\s*(?:posty\s+voiced\s+)?(?:special\s+edition\s*[-–—]?\s*)?(?:super\s*deluxe(?:\s+version)?|special\s+edition)(?:\s*#?\d+)?\s*$/i,
+    ''
+  );
+  s = s.replace(
+    /\s*[-–—]?\s*(?:from\s+the\s+vault\s*#?\d+|listener\s+fav(?:orite)?\s*(?:from\s+the\s+archives\s*)?#?\d+|#?\d+\s+listener\s+fav(?:orite)?(?:\s+from\s+the\s+archives)?)\s*$/i,
+    ''
+  );
+  s = s.replace(/\s*[-–—]?\s*m[ae]?s?t?as(?:t?as)?(?:nooze|is)(?:\s*#?\d+)?\s*$/i, '');
+  s = s.replace(/\s+from\s+episode\s+\d+\s*$/i, '');
+
+  // Strip inline season/episode codes (e.g. TNG S5 E5, C6/S9 E1, C6S9 E1, S9/C6 E10)
+  s = s.replace(/\s+TNG\s+S\d+\s*E\d+\s+/gi, ' — ');
+  s = s.replace(/\s+(?:C\d+\/?S\d+|S\d+\/C\d+)\s*E\d+\b/gi, '');
+  s = s.replace(/\s+S\d+\s*(?:E|Ep\.?)\s*\d+\s*$/i, '');
+  s = s.replace(/^(.{3,}?)\s+(?:Ep\.?\s*\d+|E\d+)\s*$/i, '$1');
+  s = s.replace(/^(.{3,}?)\s+#\d+\s*$/i, (full, before: string) => {
+    if (/don\s+dankle|review$/i.test(before)) return full;
+    return before;
+  });
+
+  s = s.replace(/\s*[-–—:]\s*$/, '').replace(/\s{2,}/g, ' ').trim();
+  return unwrapSurroundingQuotes(s);
 }
 
 export function cleanDisplayTitle(
@@ -1189,6 +1265,7 @@ export function cleanDisplayTitle(
     episodeNumber: string | null;
     episodeOrder: number | null;
     episodeOrderEnd?: number | null;
+    series?: string;
   }
 ): string {
   let text = stripStoryPrefix(rawTitle);
@@ -1199,7 +1276,7 @@ export function cleanDisplayTitle(
     text = text.replace(new RegExp(`^${escaped}\\s*(?:[-–—:|]\\s*|\\s+)`, 'i'), '').trim();
   }
 
-  // Also strip trailing "(from the Vault #NNN)" before splitting pipes
+  // Strip "(from the Vault #NNN)" before splitting pipes
   text = text.replace(/\(\s*(?:from\s+the\s+vault|vault)\s*#?\d*\s*\)/gi, '').trim();
 
   const segments = text
@@ -1209,39 +1286,38 @@ export function cleanDisplayTitle(
 
   if (segments.length === 0) return rawTitle.trim();
 
-  // Keep segment 0 (cleaned of inline series tail) plus any non-redundant segments after it
-  const firstCleaned = stripInlineSeriesTail(segments[0]);
   const kept: string[] = [];
-
-  if (firstCleaned && !isRedundantSegment(firstCleaned)) {
-    kept.push(firstCleaned);
-  }
-
-  for (let i = 1; i < segments.length; i++) {
-    const segCleaned = stripInlineSeriesTail(segments[i]);
-    if (segCleaned && !isRedundantSegment(segCleaned)) {
-      kept.push(segCleaned);
-    }
+  for (let i = 0; i < segments.length; i++) {
+    const rawSeg = segments[i];
+    if (isRedundantSegment(rawSeg, i, meta.series)) continue;
+    const segCleaned = stripInlineSeriesTail(rawSeg);
+    if (!segCleaned || isRedundantSegment(segCleaned, i, meta.series)) continue;
+    kept.push(segCleaned);
   }
 
   if (kept.length > 0) {
-    // Strip leading series prefix if Drew wrote "Posty Super Deluxe - Title" or "The Good Place to Sleep Episodes 5/6"
-    let result = kept.join(' — ');
-    result = result
-      .replace(
-        /^(?:posty\s+(?:voiced\s+)?(?:super\s+)?(?:special\s+)?deluxe(?:\s+edition)?|dreaming\s+of\s+newhart|lulling\s+with\s+lasso|get\s+besos|great\s+british\s+bak(?:e|ing)(?:\s+you)?\s+off(?:\s+to\s+sleep)?)\s*[-–—:]\s*/i,
-        ''
+    const result = kept.join(' — ').trim();
+    if (
+      /^(?:the\s+)?good\s+place(?:\s+to\s+sleep)?\s+(?:episodes?\s*)?\d+\s*(?:\/|&|and)\s*\d+$/i.test(
+        result
       )
-      .trim();
-    if (/^(?:the\s+)?good\s+place(?:\s+to\s+sleep)?\s+(?:episodes?\s*)?\d+\s*(?:\/|&|and)\s*\d+$/i.test(result)) {
-      if (meta.episodeOrder !== null && meta.episodeOrderEnd && meta.episodeOrderEnd > meta.episodeOrder) {
+    ) {
+      if (
+        meta.episodeOrder !== null &&
+        meta.episodeOrderEnd &&
+        meta.episodeOrderEnd > meta.episodeOrder
+      ) {
         return `Episodes ${meta.episodeOrder}–${meta.episodeOrderEnd}`;
       }
     }
     if (result.length >= 2) return result;
   }
 
-  // Fallback when all segments were series/episode boilerplate (e.g. "A Succession of Restful Developments Ep 1", "The Good Place Ep 1/2")
+  if (meta.series === 'The Guild Webseries Watch' && /S1E7\s*-\s*S2E5/i.test(text)) {
+    return 'S1 E7 – S2 E5';
+  }
+
+  // Fallback when all segments were series/episode boilerplate
   if (meta.episodeOrder !== null) {
     if (/frank\s+\d+/i.test(text)) return `Frankenstein Part ${meta.episodeOrder}`;
     if (/pickwick\s+\d+/i.test(text)) return `Pickwick Part ${meta.episodeOrder}`;
@@ -1251,7 +1327,7 @@ export function cleanDisplayTitle(
     return `Episode ${meta.episodeOrder}`;
   }
 
-  return firstCleaned || segments[0] || rawTitle.trim();
+  return stripInlineSeriesTail(segments[0] || text) || rawTitle.trim();
 }
 
 export function classifyEpisode(
@@ -1359,6 +1435,7 @@ export function classifyEpisode(
     episodeNumber,
     episodeOrder: hierarchy.episodeOrder,
     episodeOrderEnd: hierarchy.episodeOrderEnd,
+    series,
   });
 
   return {
