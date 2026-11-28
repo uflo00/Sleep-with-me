@@ -1028,9 +1028,39 @@ export function extractHierarchyMeta(
       season = 'Season 2';
       seasonOrder = 2;
       if (/opener/i.test(cleanTitle) && episodeOrder === null) episodeOrder = 1;
+      else if (/finale/i.test(cleanTitle) && episodeOrder === null) episodeOrder = 23;
     } else {
       season = 'Season 1';
       seasonOrder = 1;
+    }
+    return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
+  }
+
+  if (series === 'Breaking Bad (Metastasnooze)') {
+    if (episodeOrder === null) {
+      if (epNum === 349) episodeOrder = 34;
+      else if (epNum === 352) episodeOrder = 35;
+    }
+    return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
+  }
+
+  if (series === 'Journey Into the World of Friends') {
+    if (episodeOrder === null && epNum === 1201) {
+      episodeOrder = 6;
+    }
+    return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
+  }
+
+  if (series === 'The Guild Webseries Watch') {
+    if (epNum === 1272) {
+      episodeOrder = 1;
+      episodeOrderEnd = null;
+    } else if (epNum === 1276) {
+      episodeOrder = 2;
+      episodeOrderEnd = null;
+    } else if (epNum === 1280) {
+      episodeOrder = 3;
+      episodeOrderEnd = null;
     }
     return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
   }
@@ -1747,6 +1777,15 @@ export function buildCatalogFromParsedFeeds(
         matchedTarget.secondaryStoryCuts = matchedTarget.secondaryStoryCuts || [];
         matchedTarget.secondaryStoryCuts.push(cut);
       }
+      if (matchedTarget.episodeOrder === null) {
+        const storyOrd = mapped?.episodeOrder ?? classifyEpisode(storyRaw, 'story_exclusive').episodeOrder;
+        if (storyOrd !== null) {
+          matchedTarget.episodeOrder = storyOrd;
+          if (matchedTarget.episodeOrderEnd === null) {
+            matchedTarget.episodeOrderEnd = mapped?.episodeOrderEnd ?? null;
+          }
+        }
+      }
       linkedStoryCount++;
     } else {
       const meta = classifyEpisode(storyRaw, 'story_exclusive');
@@ -1863,7 +1902,124 @@ export function buildCatalogFromParsedFeeds(
     mergedRemasterCount++;
   }
 
-  const finalEpisodes = unifiedList.filter((ep) => !mergedVaultIds.has(ep.id));
+  // Deduplicate identical same-episode uploads (e.g., duplicate Supercast story-only or full-feed uploads)
+  const dedupedIds = new Set<string>();
+  const dedupeBuckets = new Map<string, UnifiedEpisode[]>();
+  for (const ep of unifiedList) {
+    if (mergedVaultIds.has(ep.id)) continue;
+    if (!ep.episodeNumber || ep.vaultNumber !== null) continue;
+    const key = `${ep.series}::${ep.episodeNumber}`;
+    const list = dedupeBuckets.get(key) || [];
+    list.push(ep);
+    dedupeBuckets.set(key, list);
+  }
+
+  const isMisfiledStoryInFull = (ep: UnifiedEpisode): boolean =>
+    Boolean(ep.fullCut) && /^\(?\s*story\s*only\s*\)?/i.test(ep.title);
+
+  const scoreEpisodeForSurvival = (ep: UnifiedEpisode): number => {
+    let score = 0;
+    if (ep.fullCut && !isMisfiledStoryInFull(ep)) score += 100;
+    if (ep.remasterInfo || ep.originalCut) score += 50;
+    if (ep.episodeOrder !== null) score += 20;
+    if (ep.season !== null) score += 10;
+    if (ep.storyCut) score += 5;
+    return score;
+  };
+
+  for (const group of dedupeBuckets.values()) {
+    if (group.length < 2) continue;
+
+    // Cluster only genuinely identical episodes (matching primary title segment + non-conflicting season/subSeries)
+    const clusters: UnifiedEpisode[][] = [];
+    for (const ep of group) {
+      const epPrim = primaryTitleSegment(stripStoryPrefix(ep.title));
+      const epTokens = tokenize(epPrim);
+      let placed = false;
+
+      for (const cluster of clusters) {
+        const rep = cluster[0];
+        if (ep.subSeries && rep.subSeries && ep.subSeries !== rep.subSeries) continue;
+        if (ep.season && rep.season && ep.season !== rep.season) continue;
+
+        const repPrim = primaryTitleSegment(stripStoryPrefix(rep.title));
+        const sameTitle =
+          (epPrim.length >= 4 && epPrim === repPrim) ||
+          jaccardSimilarity(epTokens, tokenize(repPrim)) >= 0.7;
+
+        if (sameTitle) {
+          cluster.push(ep);
+          placed = true;
+          break;
+        }
+      }
+
+      if (!placed) {
+        clusters.push([ep]);
+      }
+    }
+
+    for (const cluster of clusters) {
+      if (cluster.length < 2) continue;
+      cluster.sort(
+        (a, b) =>
+          scoreEpisodeForSurvival(b) - scoreEpisodeForSurvival(a) ||
+          b.title.length - a.title.length ||
+          a.id.localeCompare(b.id)
+      );
+
+      const survivor = cluster[0];
+      for (let i = 1; i < cluster.length; i++) {
+        const dup = cluster[i];
+        dedupedIds.add(dup.id);
+        if (dup.feedOrigin === 'story_exclusive') {
+          storyExclusiveCount = Math.max(0, storyExclusiveCount - 1);
+        }
+
+        if (dup.fullCut && isMisfiledStoryInFull(dup)) {
+          const asStoryCut: AudioCut = { ...dup.fullCut, kind: 'story' };
+          if (!survivor.storyCut) {
+            survivor.storyCut = asStoryCut;
+          } else {
+            survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
+            survivor.secondaryStoryCuts.push(asStoryCut);
+          }
+        } else if (dup.fullCut && !survivor.fullCut) {
+          survivor.fullCut = dup.fullCut;
+          survivor.feedOrigin = dup.feedOrigin;
+        }
+
+        if (dup.storyCut) {
+          if (!survivor.storyCut) {
+            survivor.storyCut = dup.storyCut;
+          } else {
+            survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
+            survivor.secondaryStoryCuts.push(dup.storyCut);
+          }
+        }
+        if (dup.secondaryStoryCuts?.length) {
+          survivor.secondaryStoryCuts = survivor.secondaryStoryCuts || [];
+          survivor.secondaryStoryCuts.push(...dup.secondaryStoryCuts);
+        }
+
+        if (survivor.episodeOrder === null && dup.episodeOrder !== null) {
+          survivor.episodeOrder = dup.episodeOrder;
+          survivor.episodeOrderEnd = dup.episodeOrderEnd;
+        }
+        if (survivor.season === null && dup.season !== null) {
+          survivor.season = dup.season;
+          survivor.seasonOrder = dup.seasonOrder;
+        }
+        if (survivor.subSeries === null && dup.subSeries !== null) {
+          survivor.subSeries = dup.subSeries;
+        }
+      }
+    }
+  }
+
+  const finalEpisodes = unifiedList.filter(
+    (ep) => !mergedVaultIds.has(ep.id) && !dedupedIds.has(ep.id)
+  );
 
   const seenEpisodeIds = new Set<string>();
   for (const ep of finalEpisodes) {

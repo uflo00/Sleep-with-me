@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-28T17:03:44.634Z",
+  "updatedAt": "2026-11-28T17:47:44.434Z",
   "taxonomy": {
     "categories": [
       {
@@ -7342,13 +7342,13 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": 6,
+      "episodeOrder": 3,
       "episodeNumber": "1280",
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
       "updatedAt": "2026-11-28T06:52:55.504Z",
-      "episodeOrderEnd": 12
+      "episodeOrderEnd": null
     },
     "full-492563": {
       "id": "full-492563",
@@ -7450,7 +7450,7 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": 7,
+      "episodeOrder": 2,
       "episodeNumber": "1276",
       "vaultNumber": null,
       "episodeType": "main",
@@ -7582,7 +7582,7 @@
       "episodeType": "main",
       "source": "seed",
       "updatedAt": "2026-11-28T06:52:55.504Z",
-      "episodeOrderEnd": 6
+      "episodeOrderEnd": null
     },
     "full-481161": {
       "id": "full-481161",
@@ -9214,7 +9214,7 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": null,
+      "episodeOrder": 6,
       "episodeNumber": "1201",
       "vaultNumber": null,
       "episodeType": "main",
@@ -36693,14 +36693,14 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": 6,
+      "episodeOrder": 3,
       "episodeNumber": "1280",
       "vaultNumber": null,
       "episodeType": "story_exclusive",
       "linkedToFullId": "full-497892",
       "source": "seed",
       "updatedAt": "2026-11-28T06:52:55.504Z",
-      "episodeOrderEnd": 12
+      "episodeOrderEnd": null
     },
     "story-492562": {
       "id": "story-492562",
@@ -36807,7 +36807,7 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": 7,
+      "episodeOrder": 2,
       "episodeNumber": "1276",
       "vaultNumber": null,
       "episodeType": "story_exclusive",
@@ -36928,7 +36928,7 @@
       "linkedToFullId": "full-485584",
       "source": "seed",
       "updatedAt": "2026-11-28T06:52:55.504Z",
-      "episodeOrderEnd": 6
+      "episodeOrderEnd": null
     },
     "story-481160": {
       "id": "story-481160",
@@ -52767,7 +52767,7 @@
       "subSeries": null,
       "season": "Season 2",
       "seasonOrder": 2,
-      "episodeOrder": null,
+      "episodeOrder": 23,
       "episodeNumber": "408",
       "vaultNumber": null,
       "episodeType": "story_exclusive",
@@ -53831,7 +53831,7 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": null,
+      "episodeOrder": 35,
       "episodeNumber": "352",
       "vaultNumber": null,
       "episodeType": "story_exclusive",
@@ -53850,7 +53850,7 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": null,
+      "episodeOrder": 35,
       "episodeNumber": "352",
       "vaultNumber": null,
       "episodeType": "story_exclusive",
@@ -53926,7 +53926,7 @@
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
-      "episodeOrder": null,
+      "episodeOrder": 34,
       "episodeNumber": "349",
       "vaultNumber": null,
       "episodeType": "story_exclusive",
