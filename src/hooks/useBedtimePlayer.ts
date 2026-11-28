@@ -1,0 +1,452 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { AudioCut, CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
+
+const STORAGE_PROGRESS_KEY = 'swm_progress_v1';
+const STORAGE_FAVORITES_KEY = 'swm_favorites_v1';
+const STORAGE_LAST_KEY = 'swm_last_played_v1';
+const STORAGE_RATE_KEY = 'swm_playback_rate_v1';
+
+export type SleepTimerOption = 'off' | 15 | 30 | 45 | 60 | 'end';
+
+interface LastPlayedSaved {
+  episodeId: string;
+  cutKind: CutKind;
+}
+
+function readJsonStorage<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function formatTimecode(sec: number): string {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  }
+  return `${m}:${s.toString().padStart(2, '0')}`;
+}
+
+export function getProgressKey(episodeId: string, cutKind: CutKind): string {
+  return `${episodeId}::${cutKind}`;
+}
+
+export function useBedtimePlayer(episodes: UnifiedEpisode[]) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const [activeEpisodeId, setActiveEpisodeId] = useState<string | null>(() => {
+    const saved = readJsonStorage<LastPlayedSaved | null>(STORAGE_LAST_KEY, null);
+    return saved?.episodeId ?? null;
+  });
+  const [activeCutKind, setActiveCutKind] = useState<CutKind>(() => {
+    const saved = readJsonStorage<LastPlayedSaved | null>(STORAGE_LAST_KEY, null);
+    return saved?.cutKind ?? 'full';
+  });
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [playbackRate, setPlaybackRate] = useState<number>(() =>
+    readJsonStorage<number>(STORAGE_RATE_KEY, 1)
+  );
+
+  const [progressMap, setProgressMap] = useState<Record<string, ProgressEntry>>(() =>
+    readJsonStorage<Record<string, ProgressEntry>>(STORAGE_PROGRESS_KEY, {})
+  );
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    readJsonStorage<string[]>(STORAGE_FAVORITES_KEY, [])
+  );
+
+  const [sleepTimerMode, setSleepTimerMode] = useState<SleepTimerOption>('off');
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
+
+  const resolveCut = (ep: UnifiedEpisode, kind: CutKind): AudioCut | null => {
+    if (kind === 'story') return ep.storyCut || ep.fullCut || ep.originalCut;
+    if (kind === 'original') return ep.originalCut || ep.fullCut || ep.storyCut;
+    return ep.fullCut || ep.storyCut || ep.originalCut;
+  };
+
+  const activeEpisode = episodes.find((e) => e.id === activeEpisodeId) || null;
+  const activeCut: AudioCut | null = activeEpisode
+    ? resolveCut(activeEpisode, activeCutKind)
+    : null;
+
+  // Ensure audio element exists once
+  useEffect(() => {
+    if (!audioRef.current) {
+      const audio = new Audio();
+      audio.preload = 'metadata';
+      audioRef.current = audio;
+    }
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+    };
+  }, []);
+
+  const persistProgress = useCallback(
+    (epId: string, cut: CutKind, pos: number, dur: number, completed = false) => {
+      if (!epId || !Number.isFinite(pos)) return;
+      const key = getProgressKey(epId, cut);
+      setProgressMap((prev) => {
+        const next: Record<string, ProgressEntry> = {
+          ...prev,
+          [key]: {
+            positionSec: Math.max(0, Math.floor(pos)),
+            durationSec: Math.max(0, Math.floor(dur)),
+            updatedAt: Date.now(),
+            completed: completed || (dur > 60 && pos >= dur - 25),
+          },
+        };
+        try {
+          localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  // Sync audio playback rate
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+    try {
+      localStorage.setItem(STORAGE_RATE_KEY, JSON.stringify(playbackRate));
+    } catch {
+      // ignore
+    }
+  }, [playbackRate]);
+
+  // Bind audio element events
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+
+    let lastSavedTick = 0;
+
+    const onPlay = () => {
+      setIsPlaying(true);
+      setAudioError(null);
+    };
+    const onPause = () => {
+      setIsPlaying(false);
+      if (activeEpisodeId && activeCut) {
+        persistProgress(activeEpisodeId, activeCut.kind, audio.currentTime, audio.duration || activeCut.durationSec);
+      }
+    };
+    const onWaiting = () => setIsBuffering(true);
+    const onCanPlay = () => setIsBuffering(false);
+    const onLoadedMetadata = () => {
+      setIsBuffering(false);
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setDuration(audio.duration);
+      }
+    };
+    const onTimeUpdate = () => {
+      const t = audio.currentTime;
+      const d = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : activeCut?.durationSec || 0;
+      setCurrentTime(t);
+      if (d > 0) setDuration(d);
+      const now = Date.now();
+      if (activeEpisodeId && activeCut && now - lastSavedTick > 4000) {
+        lastSavedTick = now;
+        persistProgress(activeEpisodeId, activeCut.kind, t, d);
+      }
+    };
+    const onEnded = () => {
+      setIsPlaying(false);
+      if (activeEpisodeId && activeCut) {
+        const d = audio.duration || activeCut.durationSec;
+        persistProgress(activeEpisodeId, activeCut.kind, d, d, true);
+      }
+      if (sleepTimerMode === 'end') {
+        setSleepTimerMode('off');
+        setSleepRemainingSec(null);
+      }
+    };
+    const onError = () => {
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setAudioError('Audio stream could not be loaded. Try again or switch cuts.');
+    };
+
+    audio.addEventListener('play', onPlay);
+    audio.addEventListener('pause', onPause);
+    audio.addEventListener('waiting', onWaiting);
+    audio.addEventListener('canplay', onCanPlay);
+    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('timeupdate', onTimeUpdate);
+    audio.addEventListener('ended', onEnded);
+    audio.addEventListener('error', onError);
+
+    return () => {
+      audio.removeEventListener('play', onPlay);
+      audio.removeEventListener('pause', onPause);
+      audio.removeEventListener('waiting', onWaiting);
+      audio.removeEventListener('canplay', onCanPlay);
+      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('timeupdate', onTimeUpdate);
+      audio.removeEventListener('ended', onEnded);
+      audio.removeEventListener('error', onError);
+    };
+  }, [activeEpisodeId, activeCut, persistProgress, sleepTimerMode]);
+
+  // Restore saved last-played episode metadata when catalog loads (without auto-playing)
+  const initializedRef = useRef(false);
+  useEffect(() => {
+    if (initializedRef.current || !activeEpisode || !activeCut || !audioRef.current) return;
+    initializedRef.current = true;
+    const saved = progressMap[getProgressKey(activeEpisode.id, activeCut.kind)];
+    audioRef.current.src = activeCut.audioUrl;
+    audioRef.current.playbackRate = playbackRate;
+    const initialPos = saved && !saved.completed ? saved.positionSec : 0;
+    setCurrentTime(initialPos);
+    setDuration(activeCut.durationSec || saved?.durationSec || 0);
+    if (initialPos > 0) {
+      const seekOnReady = () => {
+        if (audioRef.current) {
+          audioRef.current.currentTime = initialPos;
+        }
+        audioRef.current?.removeEventListener('loadedmetadata', seekOnReady);
+      };
+      audioRef.current.addEventListener('loadedmetadata', seekOnReady);
+    }
+  }, [activeEpisode, activeCut, progressMap, playbackRate]);
+
+  // Gentle 15-second fade-out sleep timer
+  useEffect(() => {
+    if (sleepTimerMode === 'off') {
+      setSleepRemainingSec(null);
+      if (audioRef.current) audioRef.current.volume = 1;
+      return;
+    }
+    if (sleepTimerMode === 'end') {
+      setSleepRemainingSec(null);
+      return;
+    }
+
+    const totalSec = sleepTimerMode * 60;
+    setSleepRemainingSec(totalSec);
+
+    const interval = window.setInterval(() => {
+      setSleepRemainingSec((prev) => {
+        if (prev === null) return null;
+        if (!isPlaying) return prev; // count down while listening
+        const next = prev - 1;
+        const audio = audioRef.current;
+        if (audio) {
+          if (next <= 15 && next > 0) {
+            audio.volume = Math.max(0.05, next / 15);
+          } else if (next <= 0) {
+            audio.pause();
+            audio.volume = 1;
+            setSleepTimerMode('off');
+            return null;
+          } else if (audio.volume !== 1) {
+            audio.volume = 1;
+          }
+        }
+        return next;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [sleepTimerMode, isPlaying]);
+
+  const playEpisodeCut = useCallback(
+    async (episode: UnifiedEpisode, requestedCut: CutKind) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+
+      const resolvedCut = resolveCut(episode, requestedCut);
+      if (!resolvedCut) return;
+
+      const isSameTrack =
+        activeEpisodeId === episode.id && activeCut?.kind === resolvedCut.kind;
+
+      if (isSameTrack) {
+        if (audio.paused) {
+          audio.volume = 1;
+          try {
+            await audio.play();
+          } catch {
+            setAudioError('Playback was blocked by browser autoplay rules. Tap Play again.');
+          }
+        } else {
+          audio.pause();
+        }
+        return;
+      }
+
+      // Save progress of previous track before switching
+      if (activeEpisodeId && activeCut && audio.currentTime > 0) {
+        persistProgress(
+          activeEpisodeId,
+          activeCut.kind,
+          audio.currentTime,
+          audio.duration || activeCut.durationSec
+        );
+      }
+
+      setAudioError(null);
+      setIsBuffering(true);
+      setActiveEpisodeId(episode.id);
+      setActiveCutKind(resolvedCut.kind);
+      initializedRef.current = true;
+
+      try {
+        localStorage.setItem(
+          STORAGE_LAST_KEY,
+          JSON.stringify({ episodeId: episode.id, cutKind: resolvedCut.kind })
+        );
+      } catch {
+        // ignore
+      }
+
+      const saved = progressMap[getProgressKey(episode.id, resolvedCut.kind)];
+      const resumePos = saved && !saved.completed ? saved.positionSec : 0;
+
+      audio.volume = 1;
+      audio.src = resolvedCut.audioUrl;
+      audio.playbackRate = playbackRate;
+      setCurrentTime(resumePos);
+      setDuration(resolvedCut.durationSec || saved?.durationSec || 0);
+
+      const handleReadyToSeek = () => {
+        if (resumePos > 0 && audio.duration > resumePos) {
+          audio.currentTime = resumePos;
+        }
+        audio.removeEventListener('loadedmetadata', handleReadyToSeek);
+      };
+      if (resumePos > 0) {
+        audio.addEventListener('loadedmetadata', handleReadyToSeek);
+      }
+
+      try {
+        await audio.play();
+      } catch {
+        setIsBuffering(false);
+        setAudioError('Tap Play to begin audio stream.');
+      }
+    },
+    [activeEpisodeId, activeCut, persistProgress, progressMap, playbackRate]
+  );
+
+  const togglePlayPause = useCallback(async () => {
+    const audio = audioRef.current;
+    if (!audio || !activeEpisode || !activeCut) return;
+    if (!audio.src) {
+      await playEpisodeCut(activeEpisode, activeCut.kind);
+      return;
+    }
+    if (audio.paused) {
+      audio.volume = 1;
+      try {
+        await audio.play();
+      } catch {
+        setAudioError('Unable to resume playback.');
+      }
+    } else {
+      audio.pause();
+    }
+  }, [activeEpisode, activeCut, playEpisodeCut]);
+
+  const seekTo = useCallback(
+    (seconds: number) => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      const maxDur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : duration;
+      const clamped = Math.max(0, Math.min(seconds, maxDur || seconds));
+      audio.currentTime = clamped;
+      setCurrentTime(clamped);
+      if (activeEpisodeId && activeCut) {
+        persistProgress(activeEpisodeId, activeCut.kind, clamped, maxDur);
+      }
+    },
+    [duration, activeEpisodeId, activeCut, persistProgress]
+  );
+
+  const skipBy = useCallback(
+    (deltaSeconds: number) => {
+      const audio = audioRef.current;
+      const base = audio ? audio.currentTime : currentTime;
+      seekTo(base + deltaSeconds);
+    },
+    [currentTime, seekTo]
+  );
+
+  const toggleFavorite = useCallback((episodeId: string) => {
+    setFavorites((prev) => {
+      const exists = prev.includes(episodeId);
+      const next = exists ? prev.filter((id) => id !== episodeId) : [episodeId, ...prev];
+      try {
+        localStorage.setItem(STORAGE_FAVORITES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  // Media Session lockscreen / headphone integration
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !activeEpisode || !activeCut) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: activeEpisode.displayTitle,
+      artist: 'Drew Ackerman · Sleep With Me',
+      album: `${activeEpisode.series} (${
+        activeCut.kind === 'story'
+          ? 'Story Only'
+          : activeCut.kind === 'original'
+          ? 'Original'
+          : activeCut.isRemaster
+          ? 'Remastered'
+          : 'Full Episode'
+      })`,
+      artwork: [
+        { src: activeEpisode.fallbackArtwork, sizes: '512x512', type: 'image/png' },
+      ],
+    });
+    navigator.mediaSession.setActionHandler('play', () => togglePlayPause());
+    navigator.mediaSession.setActionHandler('pause', () => togglePlayPause());
+    navigator.mediaSession.setActionHandler('seekbackward', () => skipBy(-15));
+    navigator.mediaSession.setActionHandler('seekforward', () => skipBy(30));
+  }, [activeEpisode, activeCut, togglePlayPause, skipBy]);
+
+  return {
+    activeEpisode,
+    activeCut,
+    activeCutKind,
+    isPlaying,
+    isBuffering,
+    audioError,
+    currentTime,
+    duration,
+    playbackRate,
+    setPlaybackRate,
+    progressMap,
+    favorites,
+    sleepTimerMode,
+    setSleepTimerMode,
+    sleepRemainingSec,
+    playEpisodeCut,
+    togglePlayPause,
+    seekTo,
+    skipBy,
+    toggleFavorite,
+  };
+}

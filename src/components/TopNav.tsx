@@ -1,0 +1,115 @@
+import React from 'react';
+import { MoonStar, SunDim } from 'lucide-react';
+import { SleepBrandMark } from './SleepBrandMark';
+
+export type NavTab = 'home' | 'series' | 'in_progress' | 'saved';
+
+interface TopNavProps {
+  activeTab: NavTab;
+  onSelectTab: (tab: NavTab) => void;
+  bedsideDim: boolean;
+  onToggleBedsideDim: () => void;
+}
+
+const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
+  { id: 'home', label: 'Home' },
+  { id: 'series', label: 'Series' },
+  { id: 'in_progress', label: 'In Progress' },
+  { id: 'saved', label: 'Saved' },
+];
+
+export function TopNav({
+  activeTab,
+  onSelectTab,
+  bedsideDim,
+  onToggleBedsideDim,
+}: TopNavProps) {
+  return (
+    <header className="sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-8 px-4 py-3 sm:px-6">
+        {/* Zone 1: Single-line Brand Wordmark */}
+        <button
+          type="button"
+          onClick={() => onSelectTab('home')}
+          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] rounded-lg"
+        >
+          <SleepBrandMark className="h-8 w-8 shrink-0" />
+          <span className="font-display text-lg font-semibold tracking-tight text-[#E4DFF0] whitespace-nowrap shrink-0">
+            Sleep With Me
+          </span>
+        </button>
+
+        {/* Zone 2: 4 Clean Single-Line Nav Links */}
+        <nav
+          aria-label="Primary navigation"
+          className="hidden md:flex items-center gap-7 text-sm font-medium"
+        >
+          {NAV_ITEMS.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onSelectTab(item.id)}
+                className={`relative py-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] rounded ${
+                  isActive
+                    ? 'text-[#E4DFF0]'
+                    : 'text-[#9D94B4] hover:text-[#E4DFF0]'
+                }`}
+              >
+                {item.label}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 -bottom-[1px] h-[2px] rounded-full bg-[#A288D9]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: Single Primary Action */}
+        <div className="flex items-center shrink-0">
+          <button
+            type="button"
+            onClick={onToggleBedsideDim}
+            aria-pressed={bedsideDim}
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+              bedsideDim
+                ? 'border-[#E3C578]/40 bg-[#E3C578]/12 text-[#E3C578]'
+                : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'
+            }`}
+          >
+            {bedsideDim ? <SunDim className="h-3.5 w-3.5" /> : <MoonStar className="h-3.5 w-3.5" />}
+            <span>{bedsideDim ? 'Dim On' : 'Bedside Dim'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile compact secondary tab strip */}
+      <nav
+        aria-label="Mobile navigation"
+        className="flex md:hidden items-center justify-around border-t border-[#B6A5E0]/10 px-2"
+      >
+        {NAV_ITEMS.map((item) => {
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelectTab(item.id)}
+              className={`min-h-[44px] px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                isActive
+                  ? 'text-[#E4DFF0] border-b-2 border-[#A288D9]'
+                  : 'text-[#9D94B4]'
+              }`}
+            >
+              {item.label}
+            </button>
+          );
+        })}
+      </nav>
+    </header>
+  );
+}
