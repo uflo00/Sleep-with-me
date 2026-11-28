@@ -162,8 +162,18 @@ export function ContinueSeriesView({
                         currentEpisode.season ?? nextEpisode?.season ?? null
                       )
                     }
-                    className="group flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                    className="group flex min-w-0 flex-1 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
                   >
+                    <img
+                      src={currentEpisode.artworkUrl}
+                      alt={`${seriesTitle} artwork`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.src = currentEpisode.fallbackArtwork || '/artwork/art_full.jpg';
+                      }}
+                      className="h-9 w-9 shrink-0 rounded-lg border border-[#B6A5E0]/15 bg-[#181428] object-cover"
+                    />
                     <span className="truncate font-display text-sm font-semibold text-[#C4B3EB] group-hover:text-white">
                       {seriesTitle}
                     </span>

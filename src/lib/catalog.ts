@@ -15,6 +15,7 @@ import type {
 } from '../types/podcast';
 import { getFeedSignature, getPublicFeedProxyPath, type FeedConfig } from './feedConfig';
 import { readCachedCatalog, writeCachedCatalog } from './catalogCache';
+import { isGenericArtworkUrl, resolveSeriesArtwork } from './seriesArtwork';
 
 const LOCAL_ARTWORK = {
   full: '/artwork/art_full.jpg',
@@ -2200,6 +2201,38 @@ export function buildCatalogFromParsedFeeds(
   // Chronological order (oldest to newest)
   finalEpisodes.sort((a, b) => a.timestamp - b.timestamp);
 
+  const channelArtworks = [
+    fullParsed.channelArtwork,
+    bonusParsed.channelArtwork,
+    storyParsed.channelArtwork,
+  ].filter(Boolean);
+
+  // Preserve any non-generic episode artwork from live RSS feeds before normalizing
+  const liveArtworkBySeries = new Map<string, string>();
+  const liveArtworkBySubSeries = new Map<string, string>();
+
+  for (const ep of finalEpisodes) {
+    const rawArt = ep.artworkUrl;
+    if (rawArt && !isGenericArtworkUrl(rawArt, channelArtworks)) {
+      const sSlug = slugify(ep.series);
+      if (!liveArtworkBySeries.has(sSlug)) liveArtworkBySeries.set(sSlug, rawArt);
+      if (ep.subSeries) {
+        const subKey = `${sSlug}::${slugify(ep.subSeries)}`;
+        if (!liveArtworkBySubSeries.has(subKey)) liveArtworkBySubSeries.set(subKey, rawArt);
+      }
+    }
+  }
+
+  for (const ep of finalEpisodes) {
+    ep.artworkUrl = resolveSeriesArtwork(
+      ep.series,
+      ep.subSeries,
+      ep.artworkUrl,
+      ep.fallbackArtwork,
+      channelArtworks
+    );
+  }
+
   const seriesMap = new Map<
     string,
     SeriesSummary & {
@@ -2226,7 +2259,7 @@ export function buildCatalogFromParsedFeeds(
         count: 1,
         withStoryCutCount: ep.storyCut ? 1 : 0,
         latestTimestamp: ep.timestamp,
-        sampleArtwork: ep.fallbackArtwork,
+        sampleArtwork: ep.artworkUrl,
       });
     } else {
       existing.count++;
@@ -2251,7 +2284,13 @@ export function buildCatalogFromParsedFeeds(
         withStoryCutCount: ep.storyCut ? 1 : 0,
         latestTimestamp: ep.timestamp,
         types: [ep.episodeType],
-        sampleArtwork: ep.fallbackArtwork,
+        sampleArtwork: resolveSeriesArtwork(
+          ep.series,
+          null,
+          liveArtworkBySeries.get(slug),
+          ep.fallbackArtwork,
+          channelArtworks
+        ),
         subSeries: [],
         seasons: [],
         _subMap: new Map(),
@@ -2277,7 +2316,13 @@ export function buildCatalogFromParsedFeeds(
           count: 1,
           withStoryCutCount: ep.storyCut ? 1 : 0,
           latestTimestamp: ep.timestamp,
-          sampleArtwork: ep.fallbackArtwork,
+          sampleArtwork: resolveSeriesArtwork(
+            ep.series,
+            ep.subSeries,
+            liveArtworkBySubSeries.get(`${slug}::${subSlug}`) ?? liveArtworkBySeries.get(slug),
+            ep.fallbackArtwork,
+            channelArtworks
+          ),
           seasons: [],
           _seasonMap: new Map(),
         };

@@ -404,6 +404,22 @@ export function SeriesDirectory({
     return series.filter((s) => s.category === selectedCategory.id);
   }, [series, selectedCategory]);
 
+  const categoryArtPreviews = useMemo(() => {
+    const map = new Map<SeriesCategoryId, string[]>();
+    for (const s of series) {
+      if (!s.sampleArtwork) continue;
+      const list = map.get(s.category) ?? [];
+      if (list.length < 3 && !list.includes(s.sampleArtwork)) {
+        list.push(s.sampleArtwork);
+        map.set(s.category, list);
+      }
+    }
+    return map;
+  }, [series]);
+
+  const headingArtwork =
+    selectedSubSeriesObj?.sampleArtwork ?? selectedSeriesObj?.sampleArtwork ?? null;
+
   return (
     <section aria-label="Podcast series hierarchy" className="space-y-5">
       {/* Mobile-friendly top navigation bar (shown whenever deeper than root) */}
@@ -525,19 +541,35 @@ export function SeriesDirectory({
       )}
 
       {/* Section Heading */}
-      <div>
-        <h2 className="font-display text-2xl font-semibold text-[#E4DFF0]">
-          {headingInfo.title}
-        </h2>
-        <p className="mt-1 text-xs sm:text-sm text-[#9D94B4]">{headingInfo.subtitle}</p>
+      <div className="flex items-center gap-3.5 sm:gap-4">
+        {headingArtwork && (
+          <div className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 overflow-hidden rounded-xl border border-[#B6A5E0]/20 bg-[#181428] shadow-md shadow-black/40">
+            <img
+              src={headingArtwork}
+              alt={`${headingInfo.title} artwork`}
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                e.currentTarget.src = '/artwork/art_full.jpg';
+              }}
+              className="h-full w-full object-cover"
+            />
+          </div>
+        )}
+        <div className="min-w-0">
+          <h2 className="font-display text-2xl font-semibold text-[#E4DFF0]">
+            {headingInfo.title}
+          </h2>
+          <p className="mt-1 text-xs sm:text-sm text-[#9D94B4]">{headingInfo.subtitle}</p>
+        </div>
       </div>
 
-      {/* LEVEL 1: 2-Up Format Category Cards */}
+      {/* LEVEL 1: 2-Up Format Category Cards with Artwork Mosaic Preview */}
       {currentLevel === 'categories' && (
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-3">
           {categories.map((cat) => {
             const visual = CATEGORY_VISUALS[cat.id] ?? CATEGORY_VISUALS['non-fiction'];
             const Icon = visual.Icon;
+            const previews = categoryArtPreviews.get(cat.id) ?? [];
             return (
               <button
                 key={cat.id}
@@ -551,15 +583,35 @@ export function SeriesDirectory({
                     showAllEpisodes: false,
                   })
                 }
-                className="group flex flex-col justify-between rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-3.5 sm:p-5 text-left transition-colors hover:border-[#A288D9]/45 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-3.5 sm:p-5 text-left transition-colors hover:border-[#A288D9]/45 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-xl ${visual.accent}`}
-                    >
-                      <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
-                    </span>
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`inline-flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl ${visual.accent}`}
+                      >
+                        <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+                      </span>
+                      {previews.length > 0 && (
+                        <div className="flex items-center -space-x-2" aria-hidden="true">
+                          {previews.map((src, i) => (
+                            <img
+                              key={src}
+                              src={src}
+                              alt=""
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                              style={{ zIndex: previews.length - i }}
+                              className="h-7 w-7 sm:h-8 sm:w-8 rounded-lg border-2 border-[#100E1B] bg-[#181428] object-cover shadow-sm transition-transform duration-200 group-hover:scale-105"
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
                     <ChevronRight className="h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
                   </div>
 
@@ -582,9 +634,9 @@ export function SeriesDirectory({
         </div>
       )}
 
-      {/* LEVEL 2: 2-Up Series Cards within Selected Category */}
+      {/* LEVEL 2: 2-Up Illustrated Series Cards within Selected Category */}
       {currentLevel === 'series' && (
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
           {categorySeries.map((item, idx) => {
             const subCount = item.subSeries.length >= 2 ? item.subSeries.length : 0;
             const seasonCount = item.seasons.length >= 2 ? item.seasons.length : 0;
@@ -607,41 +659,59 @@ export function SeriesDirectory({
                     'chronological'
                   )
                 }
-                className="group relative flex min-h-[104px] flex-col justify-between overflow-hidden rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-3.5 sm:p-4 text-left transition-colors hover:border-[#A288D9]/45 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/14 bg-[#100E1B] text-left transition-all hover:border-[#A288D9]/50 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="line-clamp-2 font-display text-sm sm:text-base font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
-                    {item.name}
-                  </h3>
-                  <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                {/* Illustrated Series Cover */}
+                <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
+                  <img
+                    src={item.sampleArtwork}
+                    alt={`${item.name} series artwork`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.src = '/artwork/art_full.jpg';
+                    }}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
-                  <span>
-                    {item.count} ep{item.count === 1 ? '' : 's'}
-                  </span>
-                  {subCount > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{subCount} shows</span>
-                    </>
-                  )}
-                  {subCount === 0 && seasonCount > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{seasonCount} seasons</span>
-                    </>
-                  )}
-                  {subCount === 0 && seasonCount === 0 && item.latestTimestamp > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-sans">{formatYearMonth(item.latestTimestamp)}</span>
-                    </>
-                  )}
+                {/* Card Body */}
+                <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
+                  <div className="flex items-start justify-between gap-1.5">
+                    <h3 className="line-clamp-2 font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
+                      {item.name}
+                    </h3>
+                    <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
+                    <span>
+                      {item.count} ep{item.count === 1 ? '' : 's'}
+                    </span>
+                    {subCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{subCount} shows</span>
+                      </>
+                    )}
+                    {subCount === 0 && seasonCount > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{seasonCount} seasons</span>
+                      </>
+                    )}
+                    {subCount === 0 && seasonCount === 0 && item.latestTimestamp > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-sans">{formatYearMonth(item.latestTimestamp)}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {stats && stats.touched > 0 && (
-                  <div className="absolute inset-x-0 bottom-0 h-[2.5px] bg-[#1C1730]">
+                  <div className="absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
                     <div
                       className="h-full bg-[#A288D9]"
                       style={{ width: `${Math.max(8, Math.round(ratio * 100))}%` }}
@@ -654,9 +724,9 @@ export function SeriesDirectory({
         </div>
       )}
 
-      {/* LEVEL 3: 2-Up Sub-Series Cards (e.g. Star Trek shows, Read With Me books) */}
+      {/* LEVEL 3: 2-Up Illustrated Sub-Series Cards (e.g. Star Trek shows, Read With Me books) */}
       {currentLevel === 'subSeries' && selectedSeriesObj && (
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-3">
+        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
           {selectedSeriesObj.subSeries.map((sub, idx) => {
             const subStats = listeningCounts.bySubSeries.get(
               `${selectedSeriesObj.name}::${sub.name}`
@@ -680,29 +750,47 @@ export function SeriesDirectory({
                     'chronological'
                   )
                 }
-                className="group relative flex min-h-[104px] flex-col justify-between overflow-hidden rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-3.5 sm:p-4 text-left transition-colors hover:border-[#A288D9]/45 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/14 bg-[#100E1B] text-left transition-all hover:border-[#A288D9]/50 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="line-clamp-2 font-display text-sm sm:text-base font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
-                    {sub.name}
-                  </h3>
-                  <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                {/* Illustrated Sub-Series Cover */}
+                <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
+                  <img
+                    src={sub.sampleArtwork}
+                    alt={`${sub.name} artwork`}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.src = selectedSeriesObj.sampleArtwork || '/artwork/art_full.jpg';
+                    }}
+                    className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
+                  />
+                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
                 </div>
 
-                <div className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
-                  <span>
-                    {sub.count} ep{sub.count === 1 ? '' : 's'}
-                  </span>
-                  {sub.seasons.length >= 2 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{sub.seasons.length} seasons</span>
-                    </>
-                  )}
+                {/* Card Body */}
+                <div className="flex flex-1 flex-col justify-between p-3 sm:p-3.5">
+                  <div className="flex items-start justify-between gap-1.5">
+                    <h3 className="line-clamp-2 font-display text-sm sm:text-[15px] font-semibold leading-snug text-[#E4DFF0] group-hover:text-white">
+                      {sub.name}
+                    </h3>
+                    <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                  </div>
+
+                  <div className="mt-2 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono-nums text-[11px] sm:text-xs text-[#9D94B4]">
+                    <span>
+                      {sub.count} ep{sub.count === 1 ? '' : 's'}
+                    </span>
+                    {sub.seasons.length >= 2 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span>{sub.seasons.length} seasons</span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 {subStats && subStats.touched > 0 && (
-                  <div className="absolute inset-x-0 bottom-0 h-[2.5px] bg-[#1C1730]">
+                  <div className="absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
                     <div
                       className="h-full bg-[#A288D9]"
                       style={{ width: `${Math.max(8, Math.round(ratio * 100))}%` }}
