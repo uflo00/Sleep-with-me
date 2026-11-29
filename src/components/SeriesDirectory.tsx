@@ -794,7 +794,7 @@ export function SeriesDirectory({
                   className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9]"
                 >
                   {/* Illustrated Series Cover */}
-                  <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
+                  <div className="relative aspect-square w-full overflow-hidden bg-[#181428]">
                     <img
                       src={item.sampleArtwork}
                       alt={`${item.name} series artwork`}
@@ -805,7 +805,7 @@ export function SeriesDirectory({
                       }}
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                     />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#100E1B]/80 via-[#100E1B]/20 to-transparent" />
 
                     {stats && stats.hasActivity && (
                       <span
@@ -940,7 +940,7 @@ export function SeriesDirectory({
                   className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9]"
                 >
                   {/* Illustrated Sub-Series Cover */}
-                  <div className="relative aspect-[16/10] sm:aspect-[4/3] w-full overflow-hidden bg-[#181428]">
+                  <div className="relative aspect-square w-full overflow-hidden bg-[#181428]">
                     <img
                       src={sub.sampleArtwork}
                       alt={`${sub.name} artwork`}
@@ -951,7 +951,7 @@ export function SeriesDirectory({
                       }}
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                     />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#100E1B]/80 via-[#100E1B]/20 to-transparent" />
 
                     {subStats && subStats.hasActivity && (
                       <span
