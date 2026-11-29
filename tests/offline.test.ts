@@ -1,6 +1,5 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { extractEnclosureUrlsFromRss } from '../server/publicFeedProxy.ts';
 import { formatBytes } from '../src/lib/format.ts';
 import {
   computeOfflineScopeStats,
@@ -261,7 +260,7 @@ describe('Offline cut resolution & bulk planning', () => {
   });
 });
 
-describe('Offline routing, formatting & server enclosure allowlist', () => {
+describe('Offline routing & byte formatting', () => {
   it('routes /downloads and /offline to downloads tab and formats byte sizes', () => {
     assert.equal(parseRouteFromLocation({ pathname: '/downloads', search: '' }).tab, 'downloads');
     assert.equal(parseRouteFromLocation({ pathname: '/offline', search: '' }).tab, 'downloads');
@@ -282,19 +281,5 @@ describe('Offline routing, formatting & server enclosure allowlist', () => {
     assert.equal(formatBytes(512 * 1024), '512 KB');
     assert.equal(formatBytes(45 * 1024 * 1024), '45 MB');
     assert.equal(formatBytes(1.5 * 1024 * 1024 * 1024), '1.50 GB');
-  });
-
-  it('extracts valid HTTP(S) enclosure URLs from RSS XML and decodes entities', () => {
-    const sampleXml = `
-      <rss><channel>
-        <item><enclosure url="https://audio.example.com/ep1.mp3?a=1&amp;b=2" type="audio/mpeg" /></item>
-        <item><enclosure type="audio/mpeg" url='http://audio.example.com/ep2.mp3' /></item>
-        <item><enclosure url="javascript:alert(1)" type="audio/mpeg" /></item>
-      </channel></rss>
-    `;
-    assert.deepEqual(extractEnclosureUrlsFromRss(sampleXml), [
-      'https://audio.example.com/ep1.mp3?a=1&b=2',
-      'http://audio.example.com/ep2.mp3',
-    ]);
   });
 });

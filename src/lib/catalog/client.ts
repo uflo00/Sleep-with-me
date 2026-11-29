@@ -57,7 +57,7 @@ export async function fetchServerMapping(
   signal?: AbortSignal
 ): Promise<CatalogMappingFile | null> {
   try {
-    const res = await fetch('/api/mapping', { cache: 'no-store', signal });
+    const res = await fetch('/api/mapping', { cache: 'no-cache', signal });
     if (!res.ok) return null;
     return (await res.json()) as CatalogMappingFile;
   } catch {
@@ -69,7 +69,7 @@ export async function fetchServerMappingMeta(
   signal?: AbortSignal
 ): Promise<{ updatedAt: string } | null> {
   try {
-    const res = await fetch('/api/mapping/meta', { cache: 'no-store', signal });
+    const res = await fetch('/api/mapping/meta', { cache: 'no-cache', signal });
     if (!res.ok) return null;
     return (await res.json()) as { updatedAt: string };
   } catch {

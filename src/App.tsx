@@ -58,7 +58,7 @@ export default function App() {
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [offlineSheetTarget, setOfflineSheetTarget] = useState<OfflineSheetTarget | null>(null);
 
-  const offline = useOfflineLibrary(usingFreeFeeds);
+  const offline = useOfflineLibrary();
 
   const pwaInstall = usePwaInstall();
   const { promptInstall } = pwaInstall;

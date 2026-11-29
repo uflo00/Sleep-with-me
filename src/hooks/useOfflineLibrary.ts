@@ -27,7 +27,6 @@ interface QueuedTask {
   key: string;
   episode: UnifiedEpisode;
   cut: AudioCut;
-  useFreeProxy: boolean;
 }
 
 interface WakeLockSentinelLike {
@@ -40,7 +39,7 @@ function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
 
-function formatDownloadError(err: unknown, usingFreeFeeds: boolean): string {
+function formatDownloadError(err: unknown): string {
   if (err instanceof DOMException && err.name === 'QuotaExceededError') {
     return 'Device storage is full. Remove some downloads to free up space.';
   }
@@ -48,30 +47,15 @@ function formatDownloadError(err: unknown, usingFreeFeeds: boolean): string {
     return 'You appear to be offline.';
   }
   if (err instanceof TypeError) {
-    return usingFreeFeeds
-      ? 'Could not reach the audio server. Check your connection and try again.'
-      : 'Audio host blocked browser download (CORS) or network failed.';
+    return 'Audio host blocked browser download (CORS) or network failed.';
   }
   return err instanceof Error ? err.message : 'Download failed.';
 }
 
 async function fetchAudioForOffline(
   audioUrl: string,
-  useFreeProxy: boolean,
   signal: AbortSignal
 ): Promise<Response> {
-  if (useFreeProxy) {
-    try {
-      const proxyRes = await fetch(`/api/public-audio?url=${encodeURIComponent(audioUrl)}`, {
-        signal,
-      });
-      if (proxyRes.ok) return proxyRes;
-      // Fall through to direct fetch if running without backend or URL not in proxy allowlist
-    } catch (err) {
-      if (signal.aborted) throw err;
-    }
-  }
-
   const directRes = await fetch(audioUrl, {
     mode: 'cors',
     credentials: 'omit',
@@ -83,7 +67,7 @@ async function fetchAudioForOffline(
   return directRes;
 }
 
-export function useOfflineLibrary(usingFreeFeeds: boolean) {
+export function useOfflineLibrary() {
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine !== false : true
   );
@@ -98,8 +82,6 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
   const activeControllersRef = useRef<Map<string, AbortController>>(new Map());
   const downloadedMapRef = useRef(downloadedMap);
   downloadedMapRef.current = downloadedMap;
-  const usingFreeFeedsRef = useRef(usingFreeFeeds);
-  usingFreeFeedsRef.current = usingFreeFeeds;
   const persistRequestedRef = useRef(false);
   const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
   const mountedRef = useRef(true);
@@ -245,7 +227,6 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
       try {
         const response = await fetchAudioForOffline(
           task.cut.audioUrl,
-          task.useFreeProxy,
           controller.signal
         );
 
@@ -302,7 +283,7 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
             });
           }
         } else if (mountedRef.current) {
-          const message = formatDownloadError(err, task.useFreeProxy);
+          const message = formatDownloadError(err);
           setJobs((prev) => ({
             ...prev,
             [task.key]: {
@@ -361,7 +342,6 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
           key,
           episode,
           cut,
-          useFreeProxy: usingFreeFeedsRef.current,
         });
 
         queuedMapAdditions[key] = {

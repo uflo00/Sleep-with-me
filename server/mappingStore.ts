@@ -7,6 +7,10 @@ import type {
   UnmappedFeedItem,
 } from '../src/types/podcast.ts';
 import {
+  buildCompressedPayload,
+  type CompressedPayload,
+} from './httpCompression.ts';
+import {
   fetchRemoteUpdatesJsonl,
   getGitHubMappingSyncConfig,
 } from './githubMappingSync.ts';
@@ -40,7 +44,25 @@ interface BaseCache {
   baseIds: Set<string>;
 }
 
+export interface MappingHttpPayloads {
+  mappingPayload: CompressedPayload;
+  metaPayload: CompressedPayload;
+  updatedAt: string;
+  episodeCount: number;
+}
+
+interface HttpPayloadCache {
+  signature: string;
+  payloads: MappingHttpPayloads;
+}
+
 let baseCache: BaseCache | null = null;
+let httpPayloadCache: HttpPayloadCache | null = null;
+let httpPayloadBuildInFlight: Promise<MappingHttpPayloads> | null = null;
+
+export function invalidateMappingHttpCache(): void {
+  httpPayloadCache = null;
+}
 
 export function isValidFeedKind(value: string): value is FeedKind {
   return VALID_FEEDS.has(value as FeedKind);
@@ -78,6 +100,16 @@ async function readTextIfExists(filePath: string): Promise<string> {
     return await fs.readFile(filePath, 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return '';
+    throw err;
+  }
+}
+
+async function getUpdatesFileSignature(): Promise<string> {
+  try {
+    const stat = await fs.stat(UPDATES_EPISODES_PATH);
+    return `${stat.mtimeMs}:${stat.size}`;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return 'missing';
     throw err;
   }
 }
@@ -122,6 +154,7 @@ async function writeUpdatesAtomic(content: string): Promise<void> {
   );
   await fs.writeFile(tmp, content, 'utf8');
   await fs.rename(tmp, UPDATES_EPISODES_PATH);
+  invalidateMappingHttpCache();
 }
 
 async function ensureRemoteUpdatesSynced(): Promise<void> {
@@ -180,6 +213,63 @@ export async function readMappingFile(): Promise<CatalogMappingFile> {
 }
 
 /**
+ * Returns pre-serialized and pre-gzipped HTTP payloads for `/api/mapping` and
+ * `/api/mapping/meta`. In production (with remote GitHub sync disabled), the baked-in
+ * JSONL files are immutable per container revision, so this hits memory with zero disk
+ * I/O, JSON serialization, or gzip CPU after startup.
+ */
+export async function getCachedMappingHttpPayloads(): Promise<MappingHttpPayloads> {
+  const syncConfig = getGitHubMappingSyncConfig();
+  const isImmutableProd = process.env.NODE_ENV === 'production' && !syncConfig.readEnabled;
+
+  if (isImmutableProd && httpPayloadCache) {
+    return httpPayloadCache.payloads;
+  }
+
+  if (syncConfig.readEnabled) {
+    await ensureRemoteUpdatesSynced();
+  }
+
+  const signature = isImmutableProd ? 'prod-immutable' : await getUpdatesFileSignature();
+  if (httpPayloadCache && httpPayloadCache.signature === signature) {
+    return httpPayloadCache.payloads;
+  }
+
+  if (!httpPayloadBuildInFlight) {
+    httpPayloadBuildInFlight = (async () => {
+      try {
+        const [{ seed, baseEntries }, localUpdatesText] = await Promise.all([
+          loadBaseCatalog(),
+          readTextIfExists(UPDATES_EPISODES_PATH),
+        ]);
+        const updateEntries = parseEpisodeJsonl(localUpdatesText);
+        const mapping = buildCatalogMapping(seed, baseEntries, updateEntries);
+        const episodeCount = Object.keys(mapping.episodes).length;
+        const mappingPayload = buildCompressedPayload(JSON.stringify(mapping));
+        const metaPayload = buildCompressedPayload(
+          JSON.stringify({
+            updatedAt: mapping.updatedAt,
+            episodeCount,
+          })
+        );
+        const payloads: MappingHttpPayloads = {
+          mappingPayload,
+          metaPayload,
+          updatedAt: mapping.updatedAt,
+          episodeCount,
+        };
+        httpPayloadCache = { signature, payloads };
+        return payloads;
+      } finally {
+        httpPayloadBuildInFlight = null;
+      }
+    })();
+  }
+
+  return httpPayloadBuildInFlight;
+}
+
+/**
  * Appends newly classified episodes to the append-only `data/catalog-updates.jsonl` log
  * (serialized to prevent concurrent write races). Used by the scheduled GitHub Action
  * (`npm run sync-mapping`).
@@ -214,6 +304,7 @@ export function mergeMappingEntriesAtomic(
       localUpdatesText.length > 0 && !localUpdatesText.endsWith('\n');
     const chunk = `${needsLeadingNewline ? '\n' : ''}${serializeEpisodeJsonl(addedEntries)}`;
     await fs.appendFile(UPDATES_EPISODES_PATH, chunk, 'utf8');
+    invalidateMappingHttpCache();
 
     const finalUpdatesText = await readTextIfExists(UPDATES_EPISODES_PATH);
     const finalMapping = buildCatalogMapping(
