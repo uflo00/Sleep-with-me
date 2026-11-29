@@ -14,12 +14,7 @@ export function getGitHubMappingSyncConfig(): GitHubMappingSyncConfig {
   const branch = process.env.GITHUB_MAPPING_BRANCH?.trim() || DEFAULT_GITHUB_BRANCH;
   const explicitFlag = process.env.GITHUB_MAPPING_SYNC_ENABLED?.trim().toLowerCase();
 
-  const readEnabled =
-    explicitFlag === 'false' || explicitFlag === '0'
-      ? false
-      : explicitFlag === 'true' || explicitFlag === '1'
-        ? true
-        : process.env.NODE_ENV === 'production';
+  const readEnabled = explicitFlag === 'true' || explicitFlag === '1';
 
   return {
     repo,
