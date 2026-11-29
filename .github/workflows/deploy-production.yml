@@ -1,0 +1,89 @@
+name: Deploy Production to Cloud Run
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: 'Git ref or commit SHA to deploy'
+        required: false
+        type: string
+
+concurrency:
+  group: cloud-run-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy-production:
+    name: Deploy to Cloud Run (Production)
+    runs-on: ubuntu-latest
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+      GCP_REGION: ${{ vars.GCP_REGION || 'us-west1' }}
+      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_PROD_SERVICE || 'sleepwithme' }}
+    steps:
+      - name: Check Cloud Run configuration
+        id: check
+        env:
+          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          SA_KEY: ${{ secrets.GCP_SA_KEY }}
+        run: |
+          if [ -n "$GCP_PROJECT_ID" ] && [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SA" ]; then
+            echo "auth_mode=wif" >> "$GITHUB_OUTPUT"
+          elif [ -n "$GCP_PROJECT_ID" ] && [ -n "$SA_KEY" ]; then
+            echo "auth_mode=sa_key" >> "$GITHUB_OUTPUT"
+          else
+            echo "auth_mode=none" >> "$GITHUB_OUTPUT"
+            echo "::error::Cloud Run credentials (GCP_PROJECT_ID and GCP_SA_KEY or WIF) are not configured."
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        if: steps.check.outputs.auth_mode == 'wif'
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+
+      - name: Authenticate to Google Cloud (Service Account Key)
+        if: steps.check.outputs.auth_mode == 'sa_key'
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Deploy source to Cloud Run Production
+        id: deploy
+        uses: google-github-actions/deploy-cloudrun@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          region: ${{ env.GCP_REGION }}
+          service: ${{ env.CLOUD_RUN_SERVICE }}
+          source: .
+          env_vars: 'NODE_ENV=production'
+          flags: '--allow-unauthenticated'
+
+      - name: Verify live production endpoints
+        run: |
+          URL="${{ steps.deploy.outputs.url }}"
+          echo "PRODUCTION_CLOUD_RUN_URL=$URL"
+          curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
+          curl -fsS -o /dev/null -w "GET /series -> HTTP %{http_code}\n" "$URL/series"
+          curl -fsS -w "\nGET /api/mapping/meta -> HTTP %{http_code}\n" "$URL/api/mapping/meta"
+          curl -fsS "$URL/api/public-feed/full" | grep -q "<item" && echo "GET /api/public-feed/full -> RSS OK"
+          curl -fsS "$URL/api/public-feed/story" | grep -q "<item" && echo "GET /api/public-feed/story -> RSS OK"
+          {
+            echo "### Production Deployment Ready"
+            echo ""
+            echo "Live Production Domain: https://sleepwithme.ai.studio"
+            echo "Cloud Run Service URL: $URL"
+          } >> "$GITHUB_STEP_SUMMARY"
