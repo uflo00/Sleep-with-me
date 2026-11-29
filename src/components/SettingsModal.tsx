@@ -52,7 +52,7 @@ function FeedUrlField({ id, label, helperText, value, onChange }: FeedUrlFieldPr
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="https://feeds.supercast.com/feeds/..."
-        className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3.5 text-sm text-[#E4DFF0] placeholder:text-[#6C6384] focus:border-[#A288D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]/45"
+        className="mt-1 min-h-[40px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-sm text-[#E4DFF0] placeholder:text-[#6C6384] focus:border-[#A288D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]/45"
       />
     </div>
   );
@@ -84,7 +84,7 @@ function ExpandableTierSection({
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={id}
-        className="flex min-h-[48px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[#161226]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+        className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[#161226]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -242,197 +242,202 @@ export function SettingsModal({
   };
 
   const content = (
-    <div className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-[#B6A5E0]/15 bg-[#100E1B] p-6 shadow-2xl">
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 id="settings-modal-title" className="font-display text-xl font-semibold text-[#E4DFF0]">
-            Settings
-          </h2>
-          <p className="mt-1 text-sm leading-relaxed text-[#9D94B4]">
-            Manage your Sleep With Me feeds and preferences.
-          </p>
-        </div>
+    <div className="flex max-h-full min-h-0 w-full flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/15 bg-[#100E1B] shadow-2xl">
+      {/* Pinned Header */}
+      <div className="flex shrink-0 items-center justify-between gap-4 border-b border-[#B6A5E0]/10 px-5 py-3.5">
+        <h2 id="settings-modal-title" className="font-display text-lg font-semibold text-[#E4DFF0]">
+          Settings
+        </h2>
         {canClose && (
           <button
             type="button"
             onClick={onClose}
             aria-label="Close settings"
-            className="flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center rounded-xl text-[#9D94B4] hover:bg-[#1B162D] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+            className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-xl text-[#9D94B4] hover:bg-[#1B162D] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
           >
             <X className="h-5 w-5" />
           </button>
         )}
       </div>
 
-      {/* Podcast Feeds Section */}
-      <section aria-labelledby="settings-feeds-heading" className="mt-5 border-t border-[#B6A5E0]/10 pt-5">
-        <div className="flex items-center gap-2">
-          <Rss className="h-4 w-4 text-[#B8A3E3]" aria-hidden="true" />
-          <h3 id="settings-feeds-heading" className="text-sm font-semibold text-[#E4DFF0]">
-            Podcast Feeds
-          </h3>
-        </div>
-        <p className="mt-1 text-xs leading-relaxed text-[#9D94B4]">
-          The free public feeds work automatically. Add your{' '}
-          <span className="text-[#D3CCE3]">Sleep With Me Plus (Supercast)</span> private RSS URLs
-          below for the ad-free archive, bonus shows, Story-Only catalog, and higher-tier feeds.
-        </p>
+      {/* Form wrapping scrollable body + pinned footer */}
+      <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-5 py-4">
+          <section aria-labelledby="settings-feeds-heading" className="space-y-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <Rss className="h-4 w-4 text-[#B8A3E3]" aria-hidden="true" />
+                <h3 id="settings-feeds-heading" className="text-sm font-semibold text-[#E4DFF0]">
+                  Podcast Feeds
+                </h3>
+              </div>
+              <p className="mt-1 text-xs leading-relaxed text-[#9D94B4]">
+                Free public feeds work automatically. Connect your{' '}
+                <span className="text-[#D3CCE3]">Sleep With Me Plus (Supercast)</span> links below
+                for ad-free, bonus, and Story-Only archives.
+              </p>
+            </div>
 
-        {/* Current Feed Status & Non-Destructive Mode Switch */}
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#B6A5E0]/12 bg-[#07060D] px-3.5 py-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
-                usingFreeFeeds
-                  ? 'bg-[#A288D9]/15 text-[#C8B7EE]'
-                  : 'bg-[#E3C578]/15 text-[#E3C578]'
-              }`}
-            >
-              {!usingFreeFeeds && <Sparkles className="h-3 w-3" />}
-              <span>{usingFreeFeeds ? 'Free Public Feeds' : 'Sleep With Me Plus'}</span>
-            </span>
-            <span className="text-[#9D94B4]">
-              {usingFreeFeeds
-                ? hasSavedPaid
-                  ? 'Paid URLs stay saved'
-                  : 'Full + Story Only (ad-supported)'
-                : 'Custom private Supercast feeds'}
-            </span>
-          </div>
+            {/* Current Feed Status & Non-Destructive Mode Switch */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B6A5E0]/12 bg-[#07060D] px-3 py-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium ${
+                    usingFreeFeeds
+                      ? 'bg-[#A288D9]/15 text-[#C8B7EE]'
+                      : 'bg-[#E3C578]/15 text-[#E3C578]'
+                  }`}
+                >
+                  {!usingFreeFeeds && <Sparkles className="h-3 w-3" />}
+                  <span>{usingFreeFeeds ? 'Free Public Feeds' : 'Sleep With Me Plus'}</span>
+                </span>
+                <span className="text-[#9D94B4]">
+                  {usingFreeFeeds
+                    ? hasSavedPaid
+                      ? 'Paid URLs stay saved'
+                      : 'Full + Story Only'
+                    : 'Private Supercast feeds'}
+                </span>
+              </div>
 
-          {!usingFreeFeeds ? (
-            <button
-              type="button"
-              onClick={onSwitchToFree}
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#B6A5E0]/15 bg-[#100E1B] px-2.5 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
-            >
-              <RotateCcw className="h-3 w-3" />
-              <span>Switch to Free</span>
-            </button>
-          ) : hasSavedPaid ? (
-            <button
-              type="button"
-              onClick={onSwitchToPaid}
-              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#E3C578]/35 bg-[#E3C578]/10 px-2.5 text-xs font-medium text-[#E3C578] hover:border-[#E3C578]/60 hover:bg-[#E3C578]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578]"
-            >
-              <Sparkles className="h-3 w-3" />
-              <span>Switch to Paid</span>
-            </button>
-          ) : null}
-        </div>
+              {!usingFreeFeeds ? (
+                <button
+                  type="button"
+                  onClick={onSwitchToFree}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#B6A5E0]/15 bg-[#100E1B] px-2.5 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Switch to Free</span>
+                </button>
+              ) : hasSavedPaid ? (
+                <button
+                  type="button"
+                  onClick={onSwitchToPaid}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#E3C578]/35 bg-[#E3C578]/10 px-2.5 text-xs font-medium text-[#E3C578] hover:border-[#E3C578]/60 hover:bg-[#E3C578]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578]"
+                >
+                  <Sparkles className="h-3 w-3" />
+                  <span>Switch to Paid</span>
+                </button>
+              ) : null}
+            </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-2.5">
-          {/* Expandable Borebuds & above */}
-          <ExpandableTierSection
-            id="borebuds-feeds-panel"
-            title="Borebuds & above"
-            subtitle="Full Episodes, Bonus Episodes & Story Only feeds"
-            configuredCount={borebudsCount}
-            expanded={showBorebuds}
-            onToggle={() => setShowBorebuds((v) => !v)}
-          >
-            {BOREBUDS_FIELDS.map((field) => (
-              <FeedUrlField
-                key={field.key}
-                id={field.id}
-                label={field.label}
-                value={draft[field.key]}
-                onChange={(val) => updateField(field.key, val)}
-              />
-            ))}
-          </ExpandableTierSection>
+            <div className="space-y-2">
+              {/* Expandable Borebuds & above */}
+              <ExpandableTierSection
+                id="borebuds-feeds-panel"
+                title="Borebuds & above"
+                subtitle="Full Episodes, Bonus Episodes & Story Only feeds"
+                configuredCount={borebudsCount}
+                expanded={showBorebuds}
+                onToggle={() => setShowBorebuds((v) => !v)}
+              >
+                {BOREBUDS_FIELDS.map((field) => (
+                  <FeedUrlField
+                    key={field.key}
+                    id={field.id}
+                    label={field.label}
+                    value={draft[field.key]}
+                    onChange={(val) => updateField(field.key, val)}
+                  />
+                ))}
+              </ExpandableTierSection>
 
-          {/* Expandable Borefriends & higher tiers */}
-          <ExpandableTierSection
-            id="borefriends-feeds-panel"
-            title="Borefriends & higher tiers"
-            subtitle="All Intro / All Nights marathons (~380 episodes)"
-            configuredCount={borefriendsCount}
-            expanded={showBorefriends}
-            onToggle={() => setShowBorefriends((v) => !v)}
-          >
-            <FeedUrlField
-              id="swm-allnight-feed"
-              label="4. All Intro / All Nights Feed URL"
-              helperText="All-Intro compilations & multi-hour supersized All-Night marathons."
-              value={draft.allIntroAllNightUrl}
-              onChange={(val) => updateField('allIntroAllNightUrl', val)}
-            />
-          </ExpandableTierSection>
+              {/* Expandable Borefriends & higher tiers */}
+              <ExpandableTierSection
+                id="borefriends-feeds-panel"
+                title="Borefriends & higher tiers"
+                subtitle="All Intro / All Nights marathons (~380 episodes)"
+                configuredCount={borefriendsCount}
+                expanded={showBorefriends}
+                onToggle={() => setShowBorefriends((v) => !v)}
+              >
+                <FeedUrlField
+                  id="swm-allnight-feed"
+                  label="4. All Intro / All Nights Feed URL"
+                  helperText="All-Intro compilations & multi-hour supersized All-Night marathons."
+                  value={draft.allIntroAllNightUrl}
+                  onChange={(val) => updateField('allIntroAllNightUrl', val)}
+                />
+              </ExpandableTierSection>
 
-          {/* Expandable Borebesties / Standalone Curated Single-Series Feeds */}
-          <ExpandableTierSection
-            id="curated-series-feeds-panel"
-            title="Borebesties / Standalone series"
-            subtitle="Snore Trek TNG & Great British Bake Off to Sleep"
-            configuredCount={curatedCount}
-            expanded={showCuratedFeeds}
-            onToggle={() => setShowCuratedFeeds((v) => !v)}
-          >
+              {/* Expandable Borebesties / Standalone Curated Single-Series Feeds */}
+              <ExpandableTierSection
+                id="curated-series-feeds-panel"
+                title="Borebesties / Standalone series"
+                subtitle="Snore Trek TNG & Great British Bake Off to Sleep"
+                configuredCount={curatedCount}
+                expanded={showCuratedFeeds}
+                onToggle={() => setShowCuratedFeeds((v) => !v)}
+              >
+                <p className="text-[11px] leading-relaxed text-[#7D7496]">
+                  Optional single-series feeds included in Borebesties (or standalone Snore Trek).
+                  Episodes already in your Main/Story/All-Night feeds are automatically
+                  deduplicated, while exclusives like the{' '}
+                  <span className="text-[#C9C1DC]">Contact</span> watch-through are kept.
+                </p>
+
+                {CURATED_FIELDS.map((field) => (
+                  <FeedUrlField
+                    key={field.key}
+                    id={field.id}
+                    label={field.label}
+                    value={draft[field.key]}
+                    onChange={(val) => updateField(field.key, val)}
+                  />
+                ))}
+              </ExpandableTierSection>
+            </div>
+
             <p className="text-[11px] leading-relaxed text-[#7D7496]">
-              Optional single-series feeds included in Borebesties (or standalone Snore Trek).
-              Episodes already in your Main/Story/All-Night feeds are automatically deduplicated,
-              while exclusives like the <span className="text-[#C9C1DC]">Contact</span>{' '}
-              watch-through are kept.
+              Private Supercast URLs stay in your browser&apos;s local storage and are fetched
+              directly from Supercast—never stored on or proxied through our server.
             </p>
 
-            {CURATED_FIELDS.map((field) => (
-              <FeedUrlField
-                key={field.key}
-                id={field.id}
-                label={field.label}
-                value={draft[field.key]}
-                onChange={(val) => updateField(field.key, val)}
-              />
-            ))}
-          </ExpandableTierSection>
+            {validationError && (
+              <p role="alert" className="text-xs text-[#E3C578]">
+                {validationError}
+              </p>
+            )}
+          </section>
+        </div>
 
-          <p className="pt-1 text-[11px] leading-relaxed text-[#7D7496]">
-            Your private Supercast URLs stay strictly in your browser&apos;s local storage and are
-            fetched directly from Supercast—never stored on or proxied through our server.
-          </p>
+        {/* Pinned Footer */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-[#B6A5E0]/10 bg-[#100E1B] px-5 py-3">
+          <button
+            type="button"
+            onClick={handleCopyBookmark}
+            disabled={!hasDraftPaid}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 py-2 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[#E3C578]" />
+                <span>Copied Private Link</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="h-3.5 w-3.5" />
+                <span>Copy Private Bookmark</span>
+              </>
+            )}
+          </button>
 
-          {validationError && (
-            <p role="alert" className="text-xs text-[#E3C578]">
-              {validationError}
-            </p>
-          )}
-
-          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
-            <button
-              type="button"
-              onClick={handleCopyBookmark}
-              disabled={!hasDraftPaid}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 py-2 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
-            >
-              {copiedLink ? (
-                <>
-                  <Check className="h-3.5 w-3.5 text-[#E3C578]" />
-                  <span>Copied Private Link</span>
-                </>
-              ) : (
-                <>
-                  <Link2 className="h-3.5 w-3.5" />
-                  <span>Copy Private Bookmark</span>
-                </>
-              )}
-            </button>
-
-            <button
-              type="submit"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#A288D9] px-5 py-2.5 text-sm font-medium text-[#090711] hover:bg-[#B49EE0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0]"
-            >
-              <span>Save</span>
-            </button>
-          </div>
-        </form>
-      </section>
+          <button
+            type="submit"
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#A288D9] px-5 py-2 text-sm font-medium text-[#090711] hover:bg-[#B49EE0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0]"
+          >
+            <span>Save</span>
+          </button>
+        </div>
+      </form>
     </div>
   );
 
   if (!canClose) {
     return (
-      <div className="mx-auto flex min-h-[60vh] items-center justify-center py-8">{content}</div>
+      <div className="mx-auto flex min-h-[60vh] max-w-xl items-center justify-center py-6">
+        {content}
+      </div>
     );
   }
 
@@ -441,8 +446,8 @@ export function SettingsModal({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="settings-modal-title"
-      backdropClassName="fixed inset-0 z-50 flex items-center justify-center bg-[#040308]/80 p-4 backdrop-blur-sm"
-      containerClassName="w-full max-w-xl"
+      backdropClassName="fixed inset-0 z-50 flex h-dvh items-center justify-center overflow-hidden bg-[#040308]/80 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:p-4"
+      containerClassName="flex max-h-full min-h-0 w-full max-w-xl flex-col"
     >
       {content}
     </ModalDialog>
