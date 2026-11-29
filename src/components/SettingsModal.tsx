@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import {
-  Check,
   ChevronDown,
   ChevronRight,
-  Link2,
   RotateCcw,
   Rss,
   Sparkles,
   X,
 } from 'lucide-react';
 import {
-  buildBookmarkHashUrl,
   hasAnyFeedConfigured,
   isValidHttpUrl,
   normalizeFeedConfig,
@@ -157,9 +154,7 @@ export function SettingsModal({
   const [showBorebuds, setShowBorebuds] = useState(false);
   const [showBorefriends, setShowBorefriends] = useState(false);
   const [showCuratedFeeds, setShowCuratedFeeds] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -168,14 +163,7 @@ export function SettingsModal({
       setShowBorefriends(false);
       setShowCuratedFeeds(false);
       setValidationError(null);
-      setCopiedLink(false);
     }
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
   }, [isOpen, savedPaidFeeds]);
 
   if (!isOpen) return null;
@@ -224,21 +212,6 @@ export function SettingsModal({
       onClearPaidFeeds();
     }
     onClose();
-  };
-
-  const handleCopyBookmark = async () => {
-    if (!hasDraftPaid) return;
-    try {
-      await navigator.clipboard.writeText(buildBookmarkHashUrl(normalizedDraft));
-      setCopiedLink(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedLink(false);
-        copyTimerRef.current = null;
-      }, 2500);
-    } catch {
-      // ignore clipboard denial
-    }
   };
 
   const content = (
@@ -402,26 +375,7 @@ export function SettingsModal({
         </div>
 
         {/* Pinned Footer */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-[#B6A5E0]/10 bg-[#100E1B] px-5 py-3">
-          <button
-            type="button"
-            onClick={handleCopyBookmark}
-            disabled={!hasDraftPaid}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 py-2 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
-          >
-            {copiedLink ? (
-              <>
-                <Check className="h-3.5 w-3.5 text-[#E3C578]" />
-                <span>Copied Private Link</span>
-              </>
-            ) : (
-              <>
-                <Link2 className="h-3.5 w-3.5" />
-                <span>Copy Private Bookmark</span>
-              </>
-            )}
-          </button>
-
+        <div className="flex shrink-0 items-center justify-end border-t border-[#B6A5E0]/10 bg-[#100E1B] px-5 py-3">
           <button
             type="submit"
             className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#A288D9] px-5 py-2 text-sm font-medium text-[#090711] hover:bg-[#B49EE0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0]"

@@ -1,10 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Link2, PlusSquare, Share, ShieldCheck, X } from 'lucide-react';
-import {
-  buildBookmarkHashUrl,
-  hasAnyFeedConfigured,
-  type FeedConfig,
-} from '../lib/feedConfig';
+import { PlusSquare, Share, ShieldCheck, X } from 'lucide-react';
+import { hasAnyFeedConfigured, type FeedConfig } from '../lib/feedConfig';
 import { ModalDialog } from './ModalDialog';
 import { SleepBrandMark } from './SleepBrandMark';
 
@@ -21,43 +16,15 @@ export function InstallAppModal({
   isIosNonSafari = false,
   savedPaidFeeds,
 }: InstallAppModalProps) {
-  const [copiedBookmark, setCopiedBookmark] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (isOpen) setCopiedBookmark(false);
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-    };
-  }, [isOpen]);
-
   const hasSavedPaid = Boolean(savedPaidFeeds && hasAnyFeedConfigured(savedPaidFeeds));
-
-  const handleCopyBookmark = async () => {
-    if (!savedPaidFeeds || !hasSavedPaid) return;
-    try {
-      await navigator.clipboard.writeText(buildBookmarkHashUrl(savedPaidFeeds));
-      setCopiedBookmark(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedBookmark(false);
-        copyTimerRef.current = null;
-      }, 2500);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
 
   return (
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="install-app-title"
-      backdropClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      containerClassName="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#B6A5E0]/20 bg-[#100E1B] p-6 shadow-2xl"
+      backdropClassName="fixed inset-0 z-50 flex h-dvh items-center justify-center overflow-hidden bg-black/75 p-4 backdrop-blur-sm"
+      containerClassName="max-h-full w-full max-w-md overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-[#B6A5E0]/20 bg-[#100E1B] p-6 shadow-2xl"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -128,29 +95,13 @@ export function InstallAppModal({
       </div>
 
       {hasSavedPaid && (
-        <div className="mt-3 space-y-2.5 rounded-xl border border-[#E3C578]/25 bg-[#171322] p-3.5 text-xs">
+        <div className="mt-3 rounded-xl border border-[#E3C578]/25 bg-[#171322] p-3.5 text-xs">
           <p className="leading-relaxed text-[#D8CDE8]">
-            <strong className="text-[#E3C578]">Already set up Sleep With Me Plus?</strong> iOS gives
-            Home Screen apps separate storage from Safari. Copy your Private Bookmark first—or open
-            it once inside the installed app—to carry over your paid feeds in one tap.
+            <strong className="text-[#E3C578]">Using Sleep With Me Plus?</strong> iOS gives Home
+            Screen apps separate storage from Safari—after installing, open{' '}
+            <strong className="text-[#EAE6F3]">Settings</strong> in the installed app to connect
+            your Supercast RSS feeds.
           </p>
-          <button
-            type="button"
-            onClick={handleCopyBookmark}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E3C578]/35 bg-[#0A0813] px-3 py-1.5 text-xs font-medium text-[#E3C578] hover:border-[#E3C578]/65 hover:bg-[#1E1833] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578]"
-          >
-            {copiedBookmark ? (
-              <>
-                <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Copied Private Bookmark</span>
-              </>
-            ) : (
-              <>
-                <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Copy Private Bookmark</span>
-              </>
-            )}
-          </button>
         </div>
       )}
 

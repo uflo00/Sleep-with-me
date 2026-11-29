@@ -28,7 +28,6 @@ import {
   getCutDurationLabel,
   getCutLabel,
 } from '../lib/format';
-import type { FeedConfig } from '../lib/feedConfig';
 import { getFinishedDownloadKeys, groupOfflineDownloads } from '../lib/offlinePlanner';
 import { ArtworkImage } from './ArtworkImage';
 import { EpisodeLink } from './EpisodeLink';
@@ -51,7 +50,6 @@ interface DownloadsViewProps {
   isPlaying: boolean;
   canInstallApp?: boolean;
   isIos?: boolean;
-  savedPaidFeeds?: FeedConfig;
   onInstallApp?: () => void;
   onUpdatePreferences: (patch: Partial<OfflinePreferences>) => void;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
@@ -85,7 +83,6 @@ export function DownloadsView({
   isPlaying,
   canInstallApp = false,
   isIos = false,
-  savedPaidFeeds,
   onInstallApp,
   onUpdatePreferences,
   onPlayCut,
@@ -148,7 +145,6 @@ export function DownloadsView({
         <InstallPromoBanner
           variant="downloads"
           isIos={isIos}
-          savedPaidFeeds={savedPaidFeeds}
           downloadedEpisodeCount={downloadedEpisodeCount}
           onInstall={onInstallApp}
         />

@@ -1,15 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, Download, Link2, ShieldCheck, Smartphone, X } from 'lucide-react';
-import {
-  buildBookmarkHashUrl,
-  hasAnyFeedConfigured,
-  type FeedConfig,
-} from '../lib/feedConfig';
+import { Download, ShieldCheck, Smartphone, X } from 'lucide-react';
 
 interface InstallPromoBannerProps {
   variant: 'global' | 'downloads';
   isIos: boolean;
-  savedPaidFeeds?: FeedConfig;
   downloadedEpisodeCount?: number;
   onInstall: () => void;
   onDismiss?: () => void;
@@ -18,39 +11,10 @@ interface InstallPromoBannerProps {
 export function InstallPromoBanner({
   variant,
   isIos,
-  savedPaidFeeds,
   downloadedEpisodeCount = 0,
   onInstall,
   onDismiss,
 }: InstallPromoBannerProps) {
-  const [copiedBookmark, setCopiedBookmark] = useState(false);
-  const copyTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (copyTimerRef.current !== null) {
-        window.clearTimeout(copyTimerRef.current);
-      }
-    };
-  }, []);
-
-  const hasSavedPaid = Boolean(savedPaidFeeds && hasAnyFeedConfigured(savedPaidFeeds));
-
-  const handleCopyBookmark = async () => {
-    if (!savedPaidFeeds || !hasSavedPaid) return;
-    try {
-      await navigator.clipboard.writeText(buildBookmarkHashUrl(savedPaidFeeds));
-      setCopiedBookmark(true);
-      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = window.setTimeout(() => {
-        setCopiedBookmark(false);
-        copyTimerRef.current = null;
-      }, 2500);
-    } catch {
-      // ignore clipboard errors
-    }
-  };
-
   if (variant === 'downloads') {
     return (
       <div
@@ -93,26 +57,6 @@ export function InstallPromoBanner({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
-            {isIos && hasSavedPaid && (
-              <button
-                type="button"
-                onClick={handleCopyBookmark}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/20 bg-[#0A0813] px-3 py-1.5 text-xs font-medium text-[#D3CCE3] transition-colors hover:border-[#A288D9]/55 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
-              >
-                {copiedBookmark ? (
-                  <>
-                    <Check className="h-3.5 w-3.5 text-[#E3C578]" aria-hidden="true" />
-                    <span>Copied SWM+ Link</span>
-                  </>
-                ) : (
-                  <>
-                    <Link2 className="h-3.5 w-3.5 text-[#B8A3E3]" aria-hidden="true" />
-                    <span>Copy SWM+ Link</span>
-                  </>
-                )}
-              </button>
-            )}
-
             <button
               type="button"
               onClick={onInstall}

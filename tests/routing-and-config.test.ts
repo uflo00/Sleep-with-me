@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeUnmappedItems } from '../server/mappingStore.ts';
-import { parseHashFeedConfig, isUsingFreeFeeds, FREE_PUBLIC_FEEDS } from '../src/lib/feedConfig.ts';
+import { sanitizeFeedConfigUrls, isUsingFreeFeeds, FREE_PUBLIC_FEEDS } from '../src/lib/feedConfig.ts';
 import {
   buildUrlForState,
   parseRouteFromLocation,
@@ -68,13 +68,13 @@ describe('Routing', () => {
 });
 
 describe('Feed config, artwork & server validation', () => {
-  it('sanitizes non-HTTP URLs out of hash feed configs', () => {
-    const parsed = parseHashFeedConfig(
-      '#full=https://feeds.supercast.com/feeds/abc&bonus=javascript:alert(1)'
-    );
-    assert.ok(parsed);
-    assert.equal(parsed.fullUrl, 'https://feeds.supercast.com/feeds/abc');
-    assert.equal(parsed.bonusUrl, '');
+  it('sanitizes non-HTTP URLs out of feed configs', () => {
+    const cleaned = sanitizeFeedConfigUrls({
+      fullUrl: 'https://feeds.supercast.com/feeds/abc',
+      bonusUrl: 'javascript:alert(1)',
+    });
+    assert.equal(cleaned.fullUrl, 'https://feeds.supercast.com/feeds/abc');
+    assert.equal(cleaned.bonusUrl, '');
     assert.equal(isUsingFreeFeeds(FREE_PUBLIC_FEEDS), true);
   });
 

@@ -37,7 +37,7 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 │   │   ├── episodeProgress.ts # Progress keys, lap stats, chronological sorting
 │   │   ├── continueSeries.ts  # Continue-tab series & up-next recommendations
 │   │   ├── autoPlay.ts        # Series & Latest auto-play track resolution
-│   │   ├── feedConfig.ts      # Feed URL config, storage, and private #hash bookmark links
+│   │   ├── feedConfig.ts      # Feed URL config and local browser storage
 │   │   ├── format.ts          # Shared date, duration, timecode, and cut-label formatters
 │   │   ├── routing.ts         # URL parsing, serialization, and deep-link resolution
 │   │   └── seriesArtwork.ts   # Curated local WebP series/sub-series artwork registry

@@ -371,7 +371,6 @@ export default function App() {
           <InstallPromoBanner
             variant="global"
             isIos={pwaInstall.isIos}
-            savedPaidFeeds={savedPaidFeeds}
             downloadedEpisodeCount={offline.downloadedEpisodeCount}
             onInstall={handleInstallApp}
             onDismiss={pwaInstall.dismissBanner}
@@ -396,7 +395,6 @@ export default function App() {
             isPlaying={player.isPlaying}
             canInstallApp={pwaInstall.showInstallAction}
             isIos={pwaInstall.isIos}
-            savedPaidFeeds={savedPaidFeeds}
             onInstallApp={handleInstallApp}
             onUpdatePreferences={offline.updatePreferences}
             onPlayCut={handlePlayFromSeries}

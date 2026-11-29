@@ -9,7 +9,6 @@ import {
   isUsingFreeFeeds,
   loadFeedState,
   savePaidFeeds,
-  scrubFeedHashFromLocation,
   setFeedMode,
   type FeedConfig,
 } from '../lib/feedConfig';
@@ -43,18 +42,6 @@ export function useCatalog() {
 
   const configured = hasAnyFeedConfigured(feedConfig);
   const usingFreeFeeds = isUsingFreeFeeds(feedConfig);
-
-  // Persist and scrub bookmark hash feeds outside render (React StrictMode safe)
-  useEffect(() => {
-    const imported = initialFeedState.importedFromHash;
-    if (!imported) return;
-    if (!isUsingFreeFeeds(imported)) {
-      savePaidFeeds(imported, true);
-    } else {
-      setFeedMode('free');
-    }
-    scrubFeedHashFromLocation();
-  }, [initialFeedState]);
 
   const fetchCatalog = useCallback(async (config: FeedConfig, forceRefresh = false) => {
     fetchControllerRef.current?.abort();

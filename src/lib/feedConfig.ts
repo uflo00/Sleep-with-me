@@ -11,18 +11,13 @@ export interface FeedConfig {
 
 export type FeedConfigKey = keyof FeedConfig;
 
-interface FeedFieldDescriptor {
-  key: FeedConfigKey;
-  hashParam: string;
-}
-
-export const FEED_FIELD_DESCRIPTORS: readonly FeedFieldDescriptor[] = [
-  { key: 'fullUrl', hashParam: 'full' },
-  { key: 'bonusUrl', hashParam: 'bonus' },
-  { key: 'storyUrl', hashParam: 'story' },
-  { key: 'allIntroAllNightUrl', hashParam: 'allnight' },
-  { key: 'snoreTrekUrl', hashParam: 'tng' },
-  { key: 'gbboUrl', hashParam: 'gbbo' },
+export const FEED_CONFIG_KEYS: readonly FeedConfigKey[] = [
+  'fullUrl',
+  'bonusUrl',
+  'storyUrl',
+  'allIntroAllNightUrl',
+  'snoreTrekUrl',
+  'gbboUrl',
 ] as const;
 
 export const EMPTY_FEED_CONFIG: FeedConfig = {
@@ -86,7 +81,7 @@ export function isUsingFreeFeeds(config: FeedConfig): boolean {
 export function normalizeFeedConfig(input: Partial<FeedConfig> | null | undefined): FeedConfig {
   const source = input && typeof input === 'object' ? input : {};
   const result = { ...EMPTY_FEED_CONFIG };
-  for (const { key } of FEED_FIELD_DESCRIPTORS) {
+  for (const key of FEED_CONFIG_KEYS) {
     const val = source[key];
     result[key] = typeof val === 'string' ? val.trim() : '';
   }
@@ -98,7 +93,7 @@ export function sanitizeFeedConfigUrls(
   config: Partial<FeedConfig> | null | undefined
 ): FeedConfig {
   const clean = normalizeFeedConfig(config);
-  for (const { key } of FEED_FIELD_DESCRIPTORS) {
+  for (const key of FEED_CONFIG_KEYS) {
     if (clean[key] && !isValidHttpUrl(clean[key])) {
       clean[key] = '';
     }
@@ -107,11 +102,11 @@ export function sanitizeFeedConfigUrls(
 }
 
 export function hasAnyFeedConfigured(config: FeedConfig): boolean {
-  return FEED_FIELD_DESCRIPTORS.some(({ key }) => isValidHttpUrl(config[key]));
+  return FEED_CONFIG_KEYS.some((key) => isValidHttpUrl(config[key]));
 }
 
 export function getFeedSignature(config: FeedConfig): string {
-  return FEED_FIELD_DESCRIPTORS.map(({ key }) => encodeURIComponent(config[key].trim())).join('|');
+  return FEED_CONFIG_KEYS.map((key) => encodeURIComponent(config[key].trim())).join('|');
 }
 
 export function loadSavedPaidFeeds(): FeedConfig {
@@ -168,69 +163,11 @@ export function clearSavedPaidFeeds(): void {
   }
 }
 
-/**
- * Purely parses a `#full=...&bonus=...` bookmark hash without mutating browser history or storage.
- * Call `scrubFeedHashFromLocation()` inside a `useEffect` after reading.
- */
-export function parseHashFeedConfig(hash?: string): FeedConfig | null {
-  const raw =
-    hash !== undefined
-      ? hash
-      : typeof window !== 'undefined'
-        ? window.location.hash
-        : '';
-  if (!raw) return null;
-
-  const trimmed = raw.replace(/^#/, '');
-  const hasKnownParam = FEED_FIELD_DESCRIPTORS.some(({ hashParam }) =>
-    trimmed.includes(`${hashParam}=`)
-  );
-  if (!hasKnownParam) return null;
-
-  const params = new URLSearchParams(trimmed);
-  const candidate: Partial<FeedConfig> = {};
-  for (const { key, hashParam } of FEED_FIELD_DESCRIPTORS) {
-    candidate[key] = params.get(hashParam) ?? '';
-  }
-
-  const sanitized = sanitizeFeedConfigUrls(normalizeFeedConfig(candidate));
-  return hasAnyFeedConfigured(sanitized) ? sanitized : null;
-}
-
-export function scrubFeedHashFromLocation(): void {
-  if (typeof window === 'undefined' || !window.location.hash) return;
-  try {
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
-  } catch {
-    // ignore
-  }
-}
-
 export function loadFeedState(): {
   mode: FeedMode;
   paidFeeds: FeedConfig;
   activeConfig: FeedConfig;
-  importedFromHash: FeedConfig | null;
 } {
-  const fromHash = parseHashFeedConfig();
-  if (fromHash) {
-    if (isUsingFreeFeeds(fromHash)) {
-      const savedPaid = loadSavedPaidFeeds();
-      return {
-        mode: 'free',
-        paidFeeds: savedPaid,
-        activeConfig: { ...FREE_PUBLIC_FEEDS },
-        importedFromHash: fromHash,
-      };
-    }
-    return {
-      mode: 'paid',
-      paidFeeds: fromHash,
-      activeConfig: fromHash,
-      importedFromHash: fromHash,
-    };
-  }
-
   const savedPaid = loadSavedPaidFeeds();
   const hasPaid = hasAnyFeedConfigured(savedPaid);
 
@@ -258,19 +195,5 @@ export function loadFeedState(): {
     mode,
     paidFeeds: savedPaid,
     activeConfig: mode === 'paid' && hasPaid ? savedPaid : { ...FREE_PUBLIC_FEEDS },
-    importedFromHash: null,
   };
-}
-
-export function buildBookmarkHashUrl(config: FeedConfig): string {
-  const params = new URLSearchParams();
-  for (const { key, hashParam } of FEED_FIELD_DESCRIPTORS) {
-    const trimmed = config[key].trim();
-    if (trimmed) params.set(hashParam, trimmed);
-  }
-  const base =
-    typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}`
-      : '';
-  return `${base}#${params.toString()}`;
 }
