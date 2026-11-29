@@ -1,6 +1,0 @@
-{
-  "name": "Sleep With Me Player",
-  "description": "A calm dark-mode bedtime player for the Sleep With Me podcast, linking Full, Bonus, and Story-Only Supercast feeds by series and episode cut.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}
