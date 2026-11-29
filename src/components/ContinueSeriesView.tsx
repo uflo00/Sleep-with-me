@@ -70,16 +70,23 @@ export function ContinueSeriesView({
 
   return (
     <section aria-label="Continue listening by series" className="space-y-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-baseline gap-2.5">
-          <h1 className="font-display text-2xl font-semibold text-[#E4DFF0]">Continue</h1>
-          {items.length > 0 && (
-            <span className="font-mono-nums text-xs text-[#7D7496]">
-              {items.length} series
-            </span>
-          )}
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex items-baseline gap-2.5">
+            <h1 className="font-display text-2xl font-semibold text-[#E4DFF0]">Continue</h1>
+            {items.length > 0 && (
+              <span className="font-mono-nums text-xs text-[#7D7496]">
+                {items.length} series
+              </span>
+            )}
+          </div>
+          <span className="text-xs text-[#9D94B4]">Last played → Up next</span>
         </div>
-        <span className="text-xs text-[#9D94B4]">Up next &amp; last played</span>
+        {items.length > 0 && (
+          <p className="text-xs text-[#7D7496]">
+            Play the next episode in one tap, resume or restart your last one, or jump to the series.
+          </p>
+        )}
       </div>
 
       {items.length === 0 ? (
