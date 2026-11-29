@@ -75,3 +75,15 @@ jobs:
     with:
       ref: ${{ needs.sync-mapping.outputs.sha }}
     secrets: inherit
+
+  deploy-production:
+    name: Deploy Updated Catalog to Production
+    needs: sync-mapping
+    if: needs.sync-mapping.outputs.changed == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-production.yml
+    with:
+      ref: ${{ needs.sync-mapping.outputs.sha }}
+    secrets: inherit
