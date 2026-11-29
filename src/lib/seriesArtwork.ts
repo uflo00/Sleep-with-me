@@ -95,7 +95,8 @@ const SERIES_ARTWORK: Record<string, string> = {
   'other-read-with-me': '/artwork/series/read-with-me.webp',
 
   // Non-Fiction & Ramble
-  'trending-tuesday-and-improv-stories': '/artwork/series/trending-tuesday.webp',
+  'trending-tuesday': '/artwork/series/trending-tuesday.webp',
+  'standalone-stories-and-specials': '/artwork/series/standalone-stories.webp',
   'all-intros-compilations': '/artwork/series/all-intros.webp',
   'all-night-marathons': '/artwork/series/all-night-marathons.webp',
   napcasts: '/artwork/series/napcasts.webp',

@@ -574,12 +574,13 @@ export const SERIES_RULES: Array<{
     category: 'non-fiction',
   },
   {
-    pattern: /bored\s+game.*unboxing|magic\s+unboxing|bored\s+game\s+builders/i,
+    pattern: /\bunboxing\b|bored\s+game\s+builders/i,
     canonical: 'Bored Game & Magic Unboxing',
     category: 'non-fiction',
   },
   {
-    pattern: /real\s+time(\s+recipe)?|tj'?s?\s+(?:shopping\s+list|shop\s*&\s*cook)|ikea\s+build|wall\s+bed/i,
+    pattern:
+      /real\s+time(\s+recipe)?|tj'?s?\s+(?:shopping\s+list|shop\s*&\s*cook)|ikea\s+(?:[a-z]+\s+){0,2}build|wall\s+bed/i,
     canonical: 'Real Time (Recipes, Builds & Shopping)',
     category: 'non-fiction',
   },
@@ -605,9 +606,8 @@ export const SERIES_RULES: Array<{
     category: 'non-fiction',
   },
   {
-    pattern:
-      /trending\s+tuesday|trending\s+tales|personal\s+story|boredom\s+institute|guided\s+meditation|redditation|carole\s+king|cloud\s+tower|bore\s+to\s+win|lady\s+marple|tales\s+(never|rarely|barely)\s+told|forgettable\s+tales|legally\s+blonde|heathers\s+(?:the\s+musical|act)/i,
-    canonical: 'Trending Tuesday & Improv Stories',
+    pattern: /trending(?:\s+(?:tea|transcript))?\s+tuesdays?|trendmo\s+tuesday/i,
+    canonical: 'Trending Tuesday',
     category: 'non-fiction',
   },
   {
@@ -1416,7 +1416,14 @@ export function classifyEpisode(
 
   const isCrossPromo =
     /^you\s+might\s+also\s+like\b/i.test(cleanTitle) ||
-    /^huge\s+deal\s+superlisteners\b/i.test(cleanTitle);
+    /^huge\s+deal\s+superlisteners\b/i.test(cleanTitle) ||
+    /^superlisten(?:er)?s\b/i.test(cleanTitle) ||
+    /duerme\s+conmigo/i.test(cleanTitle) ||
+    /^introducing:\s+chasing\s+sleep\b/i.test(cleanTitle) ||
+    /^sleep\s+with\s+me\s+(?:podcast\s+trailer|plus\s+as\s+the\s+ultimate\s+gift)\b/i.test(cleanTitle) ||
+    /^(?:vote\s+now\s+on\s+the\s+future|were\s+you\s+one\s+of\s+the\s+\d+\s+superlisten|you[’']re\s+not\s+alone\s+in\s+the\s+deep|we[’']re\s+rooting\s+for\s+you|if\s+you\s+have\s+been\s+listening\s+longer|this\s+is\s+for\s+you\s+if\s+you\s+have\s+been\s+listening|let\s+one\s+person\s+know\s+about\s+the\s+show)/i.test(
+      cleanTitle
+    );
 
   const isAnnouncement =
     isCrossPromo ||
@@ -1502,7 +1509,7 @@ export function classifyEpisode(
       series = 'Bonus Specials';
       category = 'bonus-editions';
     } else {
-      series = 'Trending Tuesday & Improv Stories';
+      series = 'Standalone Stories & Specials';
       category = 'non-fiction';
     }
   }

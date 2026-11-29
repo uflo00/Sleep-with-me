@@ -252,7 +252,7 @@ async function classifyNewEpisodesWithGemini(
     const series =
       typeof raw.series === 'string' && raw.series.trim()
         ? raw.series.trim().slice(0, 120)
-        : 'Trending Tuesday & Improv Stories';
+        : 'Standalone Stories & Specials';
 
     const displayTitle =
       typeof raw.displayTitle === 'string' && raw.displayTitle.trim()
