@@ -145,4 +145,52 @@ describe('Continue series & Auto Play resolution', () => {
     assert.equal(next?.episode.id, 'ep-2');
     assert.equal(next?.cutKind, 'full');
   });
+
+  it('resolves nextStoryEpisode when nextEpisode has no Story-Only cut and omits it when nextEpisode has one', () => {
+    const storyCut = (id: string) => ({
+      kind: 'story' as const,
+      feed: 'story' as const,
+      title: `${id} story`,
+      audioUrl: `https://cdn.example.com/${id}-story.mp3`,
+      durationSec: 2400,
+      durationLabel: '40m',
+      pubDate: '2024-01-01T00:00:00.000Z',
+      guid: `${id}-story`,
+    });
+
+    const ep1 = makeEpisode({ id: 'ep-1', episodeOrder: 1, timestamp: 1000, storyCut: storyCut('ep-1') });
+    const ep2 = makeEpisode({ id: 'ep-2', episodeOrder: 2, timestamp: 2000, storyCut: null });
+    const ep3 = makeEpisode({ id: 'ep-3', episodeOrder: 3, timestamp: 3000, storyCut: storyCut('ep-3') });
+
+    // After finishing ep-1, nextEpisode is ep-2 (Full only), so nextStoryEpisode should be ep-3
+    const progressAfterEp1: Record<string, ProgressEntry> = {
+      [getProgressKey('ep-1', 'story')]: {
+        positionSec: 2400,
+        durationSec: 2400,
+        updatedAt: 5000,
+        completed: true,
+        playCount: 1,
+      },
+    };
+    const itemsAfterEp1 = computeContinueSeriesItems([ep1, ep2, ep3], progressAfterEp1, {});
+    assert.equal(itemsAfterEp1.length, 1);
+    assert.equal(itemsAfterEp1[0].nextEpisode?.id, 'ep-2');
+    assert.equal(itemsAfterEp1[0].nextStoryEpisode?.id, 'ep-3');
+
+    // After finishing ep-2, nextEpisode is ep-3 (which HAS a Story cut), so nextStoryEpisode should be null
+    const progressAfterEp2: Record<string, ProgressEntry> = {
+      ...progressAfterEp1,
+      [getProgressKey('ep-2', 'full')]: {
+        positionSec: 3600,
+        durationSec: 3600,
+        updatedAt: 6000,
+        completed: true,
+        playCount: 1,
+      },
+    };
+    const itemsAfterEp2 = computeContinueSeriesItems([ep1, ep2, ep3], progressAfterEp2, {});
+    assert.equal(itemsAfterEp2.length, 1);
+    assert.equal(itemsAfterEp2[0].nextEpisode?.id, 'ep-3');
+    assert.equal(itemsAfterEp2[0].nextStoryEpisode, null);
+  });
 });

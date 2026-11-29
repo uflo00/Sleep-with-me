@@ -98,6 +98,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
     nextEpisode,
     nextPreferredCut,
     nextLabel,
+    nextStoryEpisode,
     lapStats,
   } = item;
 
@@ -156,6 +157,23 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
   const nextPrimaryDuration = nextEpisode ? getCutDurationLabel(nextEpisode, primaryNextCut) : '';
   const nextAltDuration =
     nextEpisode && alternateNextCut ? getCutDurationLabel(nextEpisode, alternateNextCut) : '';
+
+  const nextStoryTag = nextStoryEpisode
+    ? formatEpisodeOrderLabel(nextStoryEpisode.episodeOrder, nextStoryEpisode.episodeOrderEnd)
+    : null;
+  const nextStoryDuration = nextStoryEpisode
+    ? getCutDurationLabel(nextStoryEpisode, 'story')
+    : '';
+  const isNextStoryPlaying = Boolean(
+    nextStoryEpisode &&
+      activeEpisodeId === nextStoryEpisode.id &&
+      activeCutKind === 'story' &&
+      isPlaying
+  );
+  const nextStoryOffline = Boolean(
+    nextStoryEpisode && downloadedMap[makeOfflineKey(nextStoryEpisode.id, 'story')]
+  );
+  const prefersStoryStyle = hasPlayHistory && currentCutKind === 'story';
 
   const seriesProgressSummary =
     lapStats.total > 0
@@ -636,6 +654,105 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                   )}
                 </div>
               </div>
+
+              {/* Companion "Next Story Only" row when the immediate next episode has no Story cut */}
+              {nextStoryEpisode && (
+                <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[#B6A5E0]/12 pt-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+                      <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#E3C578]">
+                        <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>Next Story Only</span>
+                      </span>
+                      {nextStoryDuration && (
+                        <>
+                          <span aria-hidden="true" className="text-[#564E6B]">
+                            ·
+                          </span>
+                          <span className="font-mono-nums text-[#9D94B4]">
+                            {nextStoryDuration}
+                          </span>
+                        </>
+                      )}
+                      {nextStoryEpisode.season && (
+                        <>
+                          <span aria-hidden="true" className="text-[#564E6B]">
+                            ·
+                          </span>
+                          <span className="text-[#857B9E]">{nextStoryEpisode.season}</span>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="mt-1 flex items-center gap-2">
+                      {nextStoryTag && (
+                        <span className="shrink-0 rounded-md bg-[#231D13] px-1.5 py-0.5 font-mono-nums text-[10px] font-medium text-[#EAD39C]">
+                          {nextStoryTag}
+                        </span>
+                      )}
+                      <h4 className="min-w-0 flex-1 truncate text-sm font-medium text-[#EFE7D4]">
+                        <EpisodeLink
+                          episode={nextStoryEpisode}
+                          onOpenEpisode={onOpenEpisode}
+                          className="rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E3C578]"
+                        >
+                          {nextStoryEpisode.displayTitle}
+                        </EpisodeLink>
+                      </h4>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onPlayCut(nextStoryEpisode, 'story')}
+                      aria-label={`${
+                        isNextStoryPlaying ? 'Pause' : 'Play next story only'
+                      } ${nextStoryEpisode.displayTitle}${nextStoryOffline ? ' (saved offline)' : ''}`}
+                      className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578] sm:flex-initial ${
+                        isNextStoryPlaying || prefersStoryStyle
+                          ? 'bg-[#E3C578] text-[#0B0914] hover:bg-[#EDD493]'
+                          : 'border border-[#E3C578]/35 bg-[#0B0914] text-[#EAD39C] hover:border-[#E3C578]/65 hover:bg-[#1E1910]'
+                      }`}
+                    >
+                      {isNextStoryPlaying ? (
+                        <>
+                          <Pause className="h-3.5 w-3.5 fill-current" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>Play Story</span>
+                        </>
+                      )}
+                      {nextStoryOffline && (
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            isNextStoryPlaying || prefersStoryStyle
+                              ? 'bg-[#0B0914]/75'
+                              : 'bg-[#7FB3D5]'
+                          }`}
+                        />
+                      )}
+                    </button>
+
+                    {onRequestEpisodeDownload && onManageEpisodeDownloads && onCancelDownload && (
+                      <OfflineDownloadButton
+                        episode={nextStoryEpisode}
+                        downloadedMap={downloadedMap}
+                        jobs={jobs}
+                        size="md"
+                        className="rounded-xl"
+                        onRequestEpisodeDownload={onRequestEpisodeDownload}
+                        onManageEpisodeDownloads={onManageEpisodeDownloads}
+                        onCancelDownload={onCancelDownload}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

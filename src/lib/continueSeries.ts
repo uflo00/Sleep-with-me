@@ -32,6 +32,8 @@ export interface ContinueSeriesItem {
   nextEpisode: UnifiedEpisode | null;
   nextPreferredCut: CutKind | null;
   nextLabel: string | null;
+  /** When `nextEpisode` has no Story-Only cut, the next unplayed episode in this series that does. */
+  nextStoryEpisode: UnifiedEpisode | null;
   lapStats: ScopeLapStats;
   lastPlayedAt: number;
 }
@@ -241,6 +243,59 @@ function resolveNextEpisodeForScope(
   return { nextEpisode: null, nextPreferredCut: null, nextLabel: null };
 }
 
+function resolveNextStoryEpisodeForScope(
+  effectiveScope: UnifiedEpisode[],
+  isSequential: boolean,
+  recent: RecentScopeActivity | null,
+  nextEpisode: UnifiedEpisode | null,
+  activeLap: number,
+  progressMap: Record<string, ProgressEntry>
+): UnifiedEpisode | null {
+  // If the primary Up Next episode already has a Story-Only cut, no separate Next Story is needed
+  if (!nextEpisode || nextEpisode.storyCut) return null;
+
+  const currentId = recent?.ep.id ?? null;
+
+  if (isSequential) {
+    const ordered = sortSeriesEpisodesChronologically(effectiveScope);
+    const currentIdx = currentId ? ordered.findIndex((e) => e.id === currentId) : -1;
+
+    // 1. Prefer the next chronological unplayed episode with a Story-Only cut after the last played one
+    if (currentIdx >= 0 && currentIdx < ordered.length - 1) {
+      for (let i = currentIdx + 1; i < ordered.length; i++) {
+        const candidate = ordered[i];
+        if (!candidate.storyCut) continue;
+        if (getEpisodeListenCount(candidate, progressMap) >= activeLap) continue;
+        return candidate;
+      }
+    }
+
+    // 2. Wrap to any unplayed episode on this lap with a Story-Only cut (excluding current)
+    const unplayedStory = ordered.find(
+      (e) =>
+        e.id !== currentId &&
+        Boolean(e.storyCut) &&
+        getEpisodeListenCount(e, progressMap) < activeLap
+    );
+    if (unplayedStory) return unplayedStory;
+
+    // 3. Fallback: first other episode with a Story-Only cut for a new lap
+    return ordered.find((e) => e.id !== currentId && Boolean(e.storyCut)) ?? null;
+  }
+
+  // Non-sequential series: newest-first unplayed episode with a Story-Only cut
+  const newestFirst = sortEpisodesNewestFirst(effectiveScope);
+  const nextUnplayedStory = newestFirst.find(
+    (e) =>
+      e.id !== currentId &&
+      Boolean(e.storyCut) &&
+      getEpisodeListenCount(e, progressMap) < activeLap
+  );
+  if (nextUnplayedStory) return nextUnplayedStory;
+
+  return newestFirst.find((e) => e.id !== currentId && Boolean(e.storyCut)) ?? null;
+}
+
 /**
  * Builds one entry per recently played or liked series for the Continue tab,
  * showing the next episode to play by default alongside the last-played episode
@@ -324,6 +379,15 @@ export function computeContinueSeriesItems(
           : 'Start series'
         : 'Latest episode';
 
+      const nextStoryEpisode = resolveNextStoryEpisodeForScope(
+        effectiveScope,
+        isSequential,
+        null,
+        starter,
+        1,
+        progressMap
+      );
+
       results.push({
         scopeKey,
         likeTargetSeries,
@@ -347,6 +411,7 @@ export function computeContinueSeriesItems(
         nextEpisode: starter,
         nextPreferredCut: starterCut,
         nextLabel: starterLabel,
+        nextStoryEpisode,
         lapStats,
         lastPlayedAt: 0,
       });
@@ -368,6 +433,15 @@ export function computeContinueSeriesItems(
       mostRecent,
       activeLap,
       isCurrentInProgress,
+      progressMap
+    );
+
+    const nextStoryEpisode = resolveNextStoryEpisodeForScope(
+      effectiveScope,
+      isSequential,
+      mostRecent,
+      nextEpisode,
+      activeLap,
       progressMap
     );
 
@@ -394,6 +468,7 @@ export function computeContinueSeriesItems(
       nextEpisode,
       nextPreferredCut,
       nextLabel,
+      nextStoryEpisode,
       lapStats,
       lastPlayedAt: mostRecent.entry.updatedAt,
     });
