@@ -68,23 +68,33 @@ jobs:
         id: migrate
         run: |
           set -euo pipefail
-          if ! gcloud run services describe "$CLOUD_RUN_SERVICE" \
-            --region "$GCP_REGION" \
-            --project "$GCP_PROJECT_ID" \
-            --format=export > service.yaml 2>/dev/null; then
+          TOKEN=$(gcloud auth print-access-token)
+          API_BASE="https://${GCP_REGION}-run.googleapis.com/apis/serving.knative.dev/v1"
+
+          HTTP_CODE=$(curl -sS -o service.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${TOKEN}" \
+            "${API_BASE}/namespaces/${GCP_PROJECT_ID}/services/${CLOUD_RUN_SERVICE}")
+
+          if [ "$HTTP_CODE" = "404" ]; then
             echo "Service does not exist yet; using standard source deploy."
             echo "replaced=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          HAS_SOURCES=$(yq '.spec.template.metadata.annotations."run.googleapis.com/sources" != null' service.yaml)
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            echo "Unexpected HTTP ${HTTP_CODE} describing service:"
+            cat service.json
+            exit 1
+          fi
+
+          HAS_SOURCES=$(jq -r '(.spec.template.metadata.annotations // {}) | has("run.googleapis.com/sources")' service.json)
           if [ "$HAS_SOURCES" != "true" ]; then
             echo "No legacy AI Studio run.googleapis.com/sources annotation found."
             echo "replaced=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          echo "Detected legacy AI Studio run.googleapis.com/sources annotation; performing atomic service replace."
+          echo "Detected legacy AI Studio run.googleapis.com/sources annotation; performing atomic Cloud Run API replace."
 
           # Ensure Artifact Registry repo exists in target region
           if ! gcloud artifacts repositories describe cloud-run-source-deploy \
@@ -96,40 +106,73 @@ jobs:
               --project "$GCP_PROJECT_ID"
           fi
 
-          export IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/cloud-run-source-deploy/${CLOUD_RUN_SERVICE}:${GITHUB_SHA}"
+          IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/cloud-run-source-deploy/${CLOUD_RUN_SERVICE}:${GITHUB_SHA}"
           gcloud builds submit \
             --project "$GCP_PROJECT_ID" \
             --tag "$IMAGE" \
             .
 
-          yq -i 'del(.spec.template.metadata.annotations."run.googleapis.com/sources")' service.yaml
-          yq -i 'del(.spec.template.metadata.name)' service.yaml
+          NAMESPACE=$(jq -r '.metadata.namespace' service.json)
+          jq --arg image "$IMAGE" '
+            del(.status)
+            | del(.spec.template.metadata.name)
+            | del(.spec.template.metadata.annotations."run.googleapis.com/sources")
+            | (.spec.template.spec.containers) |= (
+                if any(.[]; .image == "scratch") then
+                  map(if .image == "scratch" then
+                    .image = $image
+                    | .env = ((.env // []) | map(select(.name != "NODE_ENV")) + [{"name": "NODE_ENV", "value": "production"}])
+                  else . end)
+                else
+                  .[0] |= (
+                    .image = $image
+                    | .env = ((.env // []) | map(select(.name != "NODE_ENV")) + [{"name": "NODE_ENV", "value": "production"}])
+                  )
+                end
+              )
+            | .spec.traffic = [{"percent": 100, "latestRevision": true}]
+          ' service.json > service-updated.json
 
-          HAS_SCRATCH=$(yq '[.spec.template.spec.containers[] | select(.image == "scratch")] | length' service.yaml)
-          if [ "$HAS_SCRATCH" -gt 0 ]; then
-            yq -i '(.spec.template.spec.containers[] | select(.image == "scratch")).image = env(IMAGE)' service.yaml
-          else
-            yq -i '.spec.template.spec.containers[0].image = env(IMAGE)' service.yaml
+          # Refresh token in case build took several minutes
+          TOKEN=$(gcloud auth print-access-token)
+          PUT_CODE=$(curl -sS -o put-response.json -w "%{http_code}" \
+            -X PUT \
+            -H "Authorization: Bearer ${TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data-binary @service-updated.json \
+            "${API_BASE}/namespaces/${NAMESPACE}/services/${CLOUD_RUN_SERVICE}")
+
+          if [ "$PUT_CODE" -lt 200 ] || [ "$PUT_CODE" -ge 300 ]; then
+            echo "Cloud Run API PUT failed with HTTP ${PUT_CODE}:"
+            cat put-response.json
+            exit 1
           fi
 
-          # Ensure NODE_ENV=production on the deployed container and route 100% traffic to latest revision
-          yq -i '
-            .spec.template.spec.containers[0].env = (
-              (.spec.template.spec.containers[0].env // [])
-              | map(select(.name != "NODE_ENV"))
-              + [{"name": "NODE_ENV", "value": "production"}]
-            )
-          ' service.yaml
-          yq -i '.spec.traffic = [{"percent": 100, "latestRevision": true}]' service.yaml
+          # Wait for the new revision to become Ready
+          TARGET_GEN=$(jq -r '.metadata.generation' put-response.json)
+          echo "Waiting for generation ${TARGET_GEN} to become Ready..."
+          for i in $(seq 1 40); do
+            sleep 3
+            curl -fsS -H "Authorization: Bearer ${TOKEN}" \
+              "${API_BASE}/namespaces/${NAMESPACE}/services/${CLOUD_RUN_SERVICE}" > poll.json
+            OBS_GEN=$(jq -r '.status.observedGeneration // 0' poll.json)
+            READY_STATUS=$(jq -r '(.status.conditions // [] | map(select(.type == "Ready")) | .[0].status) // "Unknown"' poll.json)
+            READY_MSG=$(jq -r '(.status.conditions // [] | map(select(.type == "Ready")) | .[0].message) // ""' poll.json)
+            if [ "$OBS_GEN" = "$TARGET_GEN" ] && [ "$READY_STATUS" = "True" ]; then
+              echo "Revision ready!"
+              break
+            fi
+            if [ "$OBS_GEN" = "$TARGET_GEN" ] && [ "$READY_STATUS" = "False" ]; then
+              echo "Revision failed to become ready: ${READY_MSG}"
+              exit 1
+            fi
+            if [ "$i" -eq 40 ]; then
+              echo "Timed out waiting for revision readiness (status=${READY_STATUS}, msg=${READY_MSG})"
+              exit 1
+            fi
+          done
 
-          gcloud run services replace service.yaml \
-            --region "$GCP_REGION" \
-            --project "$GCP_PROJECT_ID"
-
-          URL=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
-            --region "$GCP_REGION" \
-            --project "$GCP_PROJECT_ID" \
-            --format='value(status.url)')
+          URL=$(jq -r '.status.url' poll.json)
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "replaced=true" >> "$GITHUB_OUTPUT"
 
