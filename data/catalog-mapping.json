@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-29T07:38:54.000Z",
+  "updatedAt": "2026-11-29T07:46:17.744Z",
   "taxonomy": {
     "categories": [
       {
@@ -923,7 +923,7 @@
       "rawTitle": "1480 - Case of Too Many Giggles | Trending Tales Rarely Told | Lady Marple Mystery",
       "displayTitle": "Case of Too Many Giggles — Lady Marple Mystery",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -932,7 +932,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-3904233": {
@@ -1565,7 +1565,7 @@
       "rawTitle": "1460 - Silliest Gingerbread Surprise | Trending Tales Rarely Told",
       "displayTitle": "Silliest Gingerbread Surprise",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -1574,7 +1574,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-1056162": {
@@ -2609,7 +2609,7 @@
       "rawTitle": "1427 - Leafing Through Guides | New York State",
       "displayTitle": "Leafing Through Guides — New York State",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Catalogs & Flyers",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -2618,7 +2618,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-950443": {
@@ -2847,7 +2847,7 @@
       "rawTitle": "1417 - Sea Noodle",
       "displayTitle": "Sea Noodle",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -2856,7 +2856,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-911346": {
@@ -2975,7 +2975,7 @@
       "rawTitle": "1414 - Bore Bunny Method | Bore to Win",
       "displayTitle": "Bore Bunny Method",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -2984,7 +2984,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-901533": {
@@ -4329,7 +4329,7 @@
       "rawTitle": "1375 - Heathers the Musical | Act 1",
       "displayTitle": "Heathers the Musical — Act 1",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -4338,7 +4338,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-670644": {
@@ -5552,8 +5552,8 @@
       "rawTitle": "La Brea Tar Pits Mall Walking Tour | From the Vault #534",
       "displayTitle": "La Brea Tar Pits Mall Walking Tour",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
-      "subSeries": null,
+      "series": "On Location, Walk With Me & Scoots on a Balcony",
+      "subSeries": "On Location",
       "season": null,
       "seasonOrder": null,
       "episodeOrder": null,
@@ -5562,7 +5562,7 @@
       "episodeType": "main",
       "remasterOfId": "full-379107",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-702260": {
@@ -6500,7 +6500,7 @@
       "rawTitle": "Great Bores In History | From the Vault #347",
       "displayTitle": "Great Bores In History",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -6509,7 +6509,7 @@
       "vaultNumber": "347",
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-578171": {
@@ -10119,7 +10119,7 @@
       "rawTitle": "Imaginary Friend Reunion | Listener Favorite 377",
       "displayTitle": "Imaginary Friend Reunion",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -10128,7 +10128,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-373530": {
@@ -14786,7 +14786,7 @@
       "rawTitle": "916 - Creaky Dulcet Memories Collection | Carole King Journey",
       "displayTitle": "Creaky Dulcet Memories Collection — Carole King Journey",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -14795,7 +14795,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-375560": {
@@ -17433,7 +17433,7 @@
       "rawTitle": "267 - Regarding Algorithmic and story from 270 Pluto Catfish Vengeance Foiled by Kiwi Shavers",
       "displayTitle": "Regarding Algorithmic and story from 270 Pluto Catfish Vengeance Foiled by Kiwi Shavers",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -17442,7 +17442,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-376939": {
@@ -19684,7 +19684,7 @@
       "rawTitle": "From the Vault- Bathroom Locks, Boys Tap and a Dance Contest | Sleep With Me #184",
       "displayTitle": "Bathroom Locks, Boys Tap and a Dance Contest",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -19693,7 +19693,7 @@
       "vaultNumber": null,
       "episodeType": "main",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "full-378094": {
@@ -30931,7 +30931,7 @@
       "rawTitle": "(Story Only) from 1480 - Case of Too Many Giggles | Trending Tales Rarely Told | Lady Marple Mystery",
       "displayTitle": "Case of Too Many Giggles — Lady Marple Mystery",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -30941,7 +30941,7 @@
       "episodeType": "story_exclusive",
       "linkedToFullId": "full-3832685",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "story-3904234": {
@@ -31520,7 +31520,7 @@
       "rawTitle": "(Story Only) from 1460 - Silliest Gingerbread Surprise | Trending Tales Rarely Told",
       "displayTitle": "Silliest Gingerbread Surprise",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -31530,7 +31530,7 @@
       "episodeType": "story_exclusive",
       "linkedToFullId": "full-1216056",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "story-1056163": {
@@ -32451,7 +32451,7 @@
       "rawTitle": "(Story Only) from 1427 - Leafing Through Guides | New York State",
       "displayTitle": "Leafing Through Guides — New York State",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Catalogs & Flyers",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -32461,7 +32461,7 @@
       "episodeType": "story_exclusive",
       "linkedToFullId": "full-910866",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "story-950444": {
@@ -32698,7 +32698,7 @@
       "rawTitle": "(Story Only) from 1417 - Sea Noodle",
       "displayTitle": "Sea Noodle",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -32708,7 +32708,7 @@
       "episodeType": "story_exclusive",
       "linkedToFullId": "full-913616",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "story-916208": {
@@ -32812,7 +32812,7 @@
       "rawTitle": "(Story Only) from 1414 - Bore Bunny Method | Bore to Win",
       "displayTitle": "Bore Bunny Method",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -32822,7 +32822,7 @@
       "episodeType": "story_exclusive",
       "linkedToFullId": "full-928030",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "story-901535": {
@@ -34142,7 +34142,7 @@
       "rawTitle": "(Story Only) from 1375 - Heathers the Musical | Act 1",
       "displayTitle": "Heathers the Musical — Act 1",
       "category": "non-fiction",
-      "series": "Standalone Stories & Specials",
+      "series": "Trending Tuesday",
       "subSeries": null,
       "season": null,
       "seasonOrder": null,
@@ -34152,7 +34152,7 @@
       "episodeType": "story_exclusive",
       "linkedToFullId": "full-692155",
       "source": "seed",
-      "updatedAt": "2026-11-28T06:52:55.504Z",
+      "updatedAt": "2026-11-29T07:46:17.744Z",
       "episodeOrderEnd": null
     },
     "story-670645": {

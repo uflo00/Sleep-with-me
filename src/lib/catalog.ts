@@ -552,7 +552,7 @@ export const SERIES_RULES: Array<{
   },
   {
     pattern:
-      /\bray\b|macy'?s.*parade|disney\s+parade|brick\s+builder|universal\s+hollywood|knott'?s|theme\s*park/i,
+      /\bray\b|macy['’]?s.*parade|disney\s+parade|brick\s+builder|universal\s+hollywood|knott['’]?s|theme\s*park/i,
     canonical: 'Theme Parks, Parades & Brick Builder (incl. Ray)',
     category: 'non-fiction',
   },
@@ -569,7 +569,7 @@ export const SERIES_RULES: Array<{
   },
   {
     pattern:
-      /fearless\s+flyer|\bcatalogs?\b|toys\s+r\s+us|jcpenney|radio\s+shack|sharper\s+image|archie\s+mcphee/i,
+      /fearless\s+flyer|\bcatalogs?\b|leafing\s+through\s+guides|toys\s+r\s+us|jcpenney|radio\s+shack|sharper\s+image|archie\s+mcphee/i,
     canonical: 'Catalogs & Flyers',
     category: 'non-fiction',
   },
@@ -606,13 +606,14 @@ export const SERIES_RULES: Array<{
     category: 'non-fiction',
   },
   {
-    pattern: /trending(?:\s+(?:tea|transcript))?\s+tuesdays?|trendmo\s+tuesday/i,
+    pattern:
+      /trending(?:\s+(?:tea|transcript))?\s+tuesdays?|trendmo\s+tuesday|trending\s+tales\s+rarely\s+told|bore\s+to\s+win|carole\s+king/i,
     canonical: 'Trending Tuesday',
     category: 'non-fiction',
   },
   {
     pattern:
-      /holiday|christmas|thanksgiving|x-mas|hannukah|new\s+year|autumnal|state\s+fair|dickens\s+fair/i,
+      /holiday|christmas|thanksgiving|x-mas|hannukah|new\s+year|autumnal|state\s+fair|dickens\s+fair|great\s+pumpkin|halloween/i,
     canonical: 'Seasonal, Holiday & State Fair Specials',
     category: 'non-fiction',
   },
@@ -1417,7 +1418,7 @@ export function classifyEpisode(
   const isCrossPromo =
     /^you\s+might\s+also\s+like\b/i.test(cleanTitle) ||
     /^huge\s+deal\s+superlisteners\b/i.test(cleanTitle) ||
-    /^superlisten(?:er)?s\b/i.test(cleanTitle) ||
+    /^superliste?n(?:er)?s\b/i.test(cleanTitle) ||
     /duerme\s+conmigo/i.test(cleanTitle) ||
     /^introducing:\s+chasing\s+sleep\b/i.test(cleanTitle) ||
     /^sleep\s+with\s+me\s+(?:podcast\s+trailer|plus\s+as\s+the\s+ultimate\s+gift)\b/i.test(cleanTitle) ||
