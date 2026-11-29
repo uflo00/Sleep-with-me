@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { CloudOff, RefreshCw, Rss } from 'lucide-react';
+import { CloudOff, RefreshCw, Settings } from 'lucide-react';
 import {
   EMPTY_SERIES_PATH,
   type CutKind,
@@ -24,7 +24,6 @@ import {
 import { ContinueSeriesView } from './components/ContinueSeriesView';
 import { DownloadsView } from './components/DownloadsView';
 import { EpisodeDetailView } from './components/EpisodeDetailView';
-import { FeedSetupModal } from './components/FeedSetupModal';
 import { InstallAppModal } from './components/InstallAppModal';
 import { InstallPromoBanner } from './components/InstallPromoBanner';
 import { LatestEpisodesView } from './components/LatestEpisodesView';
@@ -34,6 +33,7 @@ import {
 } from './components/OfflineDownloadSheet';
 import { PlayerDock } from './components/PlayerDock';
 import { SeriesDirectory } from './components/SeriesDirectory';
+import { SettingsModal } from './components/SettingsModal';
 import { TopNav } from './components/TopNav';
 
 export default function App() {
@@ -53,7 +53,7 @@ export default function App() {
     clearPaidFeedsConfig,
   } = useCatalog();
 
-  const [feedsModalOpen, setFeedsModalOpen] = useState(false);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [bedsideDim, setBedsideDim] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [offlineSheetTarget, setOfflineSheetTarget] = useState<OfflineSheetTarget | null>(null);
@@ -286,30 +286,30 @@ export default function App() {
     setBedsideDim((d) => !d);
   }, []);
 
-  const handleOpenFeedsModal = useCallback(() => {
-    setFeedsModalOpen(true);
+  const handleOpenSettingsModal = useCallback(() => {
+    setSettingsModalOpen(true);
   }, []);
 
-  const handleCloseFeedsModal = useCallback(() => {
-    setFeedsModalOpen(false);
+  const handleCloseSettingsModal = useCallback(() => {
+    setSettingsModalOpen(false);
   }, []);
 
   const handleSavePaidFeeds = useCallback(
     (next: FeedConfig) => {
       savePaidFeedsConfig(next);
-      setFeedsModalOpen(false);
+      setSettingsModalOpen(false);
     },
     [savePaidFeedsConfig]
   );
 
   const handleSwitchToFree = useCallback(() => {
     switchToFreeFeeds();
-    setFeedsModalOpen(false);
+    setSettingsModalOpen(false);
   }, [switchToFreeFeeds]);
 
   const handleSwitchToPaid = useCallback(() => {
     switchToPaidFeeds();
-    setFeedsModalOpen(false);
+    setSettingsModalOpen(false);
   }, [switchToPaidFeeds]);
 
   const handleBrowseSeries = useCallback(() => {
@@ -333,8 +333,7 @@ export default function App() {
         onSelectTab={handleSelectNavTab}
         bedsideDim={bedsideDim}
         onToggleBedsideDim={handleToggleBedsideDim}
-        usingFreeFeeds={usingFreeFeeds}
-        onOpenFeeds={handleOpenFeedsModal}
+        onOpenSettings={handleOpenSettingsModal}
         canInstallApp={pwaInstall.showInstallAction}
         onInstallApp={handleInstallApp}
         downloadedEpisodeCount={offline.downloadedEpisodeCount}
@@ -439,12 +438,12 @@ export default function App() {
             onNavigateSeries={handleSelectSeries}
           />
         ) : !configured ? (
-          <FeedSetupModal
+          <SettingsModal
             isOpen={true}
             usingFreeFeeds={usingFreeFeeds}
             savedPaidFeeds={savedPaidFeeds}
             canClose={false}
-            onClose={handleCloseFeedsModal}
+            onClose={handleCloseSettingsModal}
             onSavePaidFeeds={handleSavePaidFeeds}
             onSwitchToFree={handleSwitchToFree}
             onSwitchToPaid={handleSwitchToPaid}
@@ -498,11 +497,11 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    onClick={handleOpenFeedsModal}
+                    onClick={handleOpenSettingsModal}
                     className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-4 py-2.5 text-sm font-medium text-[#E4DFF0] hover:border-[#A288D9]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
                   >
-                    <Rss className="h-4 w-4" />
-                    <span>Edit Feed URLs</span>
+                    <Settings className="h-4 w-4" />
+                    <span>Settings</span>
                   </button>
                 </div>
               </div>
@@ -576,7 +575,6 @@ export default function App() {
                     onSeriesChange={setSelectedSeries}
                     onTypeFilterChange={setTypeFilter}
                     onCutFilterChange={setCutFilter}
-                    onOpenFeeds={handleOpenFeedsModal}
                     onRefresh={refreshCatalog}
                     onPlayCut={handlePlayFromHome}
                     onRestartCut={handleRestartFromHome}
@@ -596,12 +594,12 @@ export default function App() {
       </main>
 
       {configured && (
-        <FeedSetupModal
-          isOpen={feedsModalOpen}
+        <SettingsModal
+          isOpen={settingsModalOpen}
           usingFreeFeeds={usingFreeFeeds}
           savedPaidFeeds={savedPaidFeeds}
           canClose={true}
-          onClose={handleCloseFeedsModal}
+          onClose={handleCloseSettingsModal}
           onSavePaidFeeds={handleSavePaidFeeds}
           onSwitchToFree={handleSwitchToFree}
           onSwitchToPaid={handleSwitchToPaid}

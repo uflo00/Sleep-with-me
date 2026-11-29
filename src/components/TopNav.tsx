@@ -1,4 +1,4 @@
-import { Download, Loader2, MoonStar, Rss, SunDim } from 'lucide-react';
+import { Download, Loader2, MoonStar, Settings, SunDim } from 'lucide-react';
 import type { NavTab } from '../types/podcast';
 import { SleepBrandMark } from './SleepBrandMark';
 
@@ -7,8 +7,7 @@ interface TopNavProps {
   onSelectTab: (tab: NavTab) => void;
   bedsideDim: boolean;
   onToggleBedsideDim: () => void;
-  usingFreeFeeds?: boolean;
-  onOpenFeeds?: () => void;
+  onOpenSettings?: () => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
   downloadedEpisodeCount?: number;
@@ -27,8 +26,7 @@ export function TopNav({
   onSelectTab,
   bedsideDim,
   onToggleBedsideDim,
-  usingFreeFeeds = true,
-  onOpenFeeds,
+  onOpenSettings,
   canInstallApp = false,
   onInstallApp,
   downloadedEpisodeCount = 0,
@@ -99,7 +97,7 @@ export function TopNav({
           })}
         </nav>
 
-        {/* Zone 3: Install, Feeds & Bedside Dim Actions */}
+        {/* Zone 3: Install, Settings & Bedside Dim Actions */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {canInstallApp && onInstallApp && (
             <button
@@ -114,24 +112,16 @@ export function TopNav({
             </button>
           )}
 
-          {onOpenFeeds && (
+          {onOpenSettings && (
             <button
               type="button"
-              onClick={onOpenFeeds}
-              aria-label={
-                usingFreeFeeds ? 'Set up paid Sleep With Me Plus feeds' : 'Manage podcast feeds'
-              }
-              title={
-                usingFreeFeeds ? 'Set up paid Sleep With Me Plus feeds' : 'Manage podcast feeds'
-              }
-              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3 sm:text-xs ${
-                usingFreeFeeds
-                  ? 'border-[#A288D9]/35 bg-[#161226] text-[#D3CCE3] hover:border-[#A288D9]/60 hover:text-white'
-                  : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'
-              }`}
+              onClick={onOpenSettings}
+              aria-label="Settings"
+              title="Settings"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#B6A5E0]/15 bg-[#100E1B] px-2.5 py-2 text-xs font-medium text-[#C9C1DC] transition-colors hover:border-[#A288D9]/40 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3"
             >
-              <Rss className="h-3.5 w-3.5 shrink-0 text-[#B8A3E3]" />
-              <span>{usingFreeFeeds ? 'SWM+' : 'Feeds'}</span>
+              <Settings className="h-3.5 w-3.5 shrink-0 text-[#B8A3E3]" />
+              <span className="hidden sm:inline">Settings</span>
             </button>
           )}
 

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { RefreshCw, Rss, Search, SlidersHorizontal, X } from 'lucide-react';
+import { RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import type {
   CatalogResponse,
   CutFilter,
@@ -49,7 +49,6 @@ interface LatestEpisodesViewProps {
   onSeriesChange: (series: string | null) => void;
   onTypeFilterChange: (tf: TypeFilter) => void;
   onCutFilterChange: (cf: CutFilter) => void;
-  onOpenFeeds: () => void;
   onRefresh: () => void;
   onPlayCut: (ep: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut: (ep: UnifiedEpisode, cut: CutKind) => void;
@@ -83,7 +82,6 @@ export function LatestEpisodesView({
   onSeriesChange,
   onTypeFilterChange,
   onCutFilterChange,
-  onOpenFeeds,
   onRefresh,
   onPlayCut,
   onRestartCut,
@@ -213,16 +211,6 @@ export function LatestEpisodesView({
                   {activeFilterCount}
                 </span>
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={onOpenFeeds}
-              aria-label={usingFreeFeeds ? 'Set up paid RSS feeds' : 'Manage RSS feeds'}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-3 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
-            >
-              <Rss className="h-3.5 w-3.5" />
-              <span>{usingFreeFeeds ? 'Paid Feeds' : 'Feeds'}</span>
             </button>
 
             <button
