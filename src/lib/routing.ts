@@ -62,7 +62,9 @@ export function parseRouteFromLocation(loc: Location = window.location): AppRout
         : 'all',
     selectedSeries: params.get('series') || null,
     typeFilter:
-      (['main', 'bonus', 'story_exclusive', 'announcement'].includes(params.get('type') ?? '')
+      (['main', 'bonus', 'story_exclusive', 'all_night', 'announcement'].includes(
+        params.get('type') ?? ''
+      )
         ? (params.get('type') as TypeFilter)
         : 'all'),
     cutFilter:

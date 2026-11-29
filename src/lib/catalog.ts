@@ -21,11 +21,12 @@ const LOCAL_ARTWORK = {
   full: '/artwork/art_full.jpg',
   bonus: '/artwork/art_bonus.png',
   story: '/artwork/art_story.png',
+  all_night: '/artwork/series/all-night-marathons.webp',
 } as const;
 
 export interface RawFeedItem {
   id: string;
-  feed: 'full' | 'bonus' | 'story';
+  feed: 'full' | 'bonus' | 'story' | 'all_night';
   title: string;
   pubDate: string;
   timestamp: number;
@@ -36,6 +37,7 @@ export interface RawFeedItem {
   audioUrl: string;
   imageUrl: string;
   description: string;
+  seriesHint?: string;
 }
 
 export function slugify(value: string): string {
@@ -114,7 +116,10 @@ function formatDurationLabel(sec: number): string {
   return `${m}m`;
 }
 
-export function parseRssFeed(xml: string, feed: 'full' | 'bonus' | 'story'): {
+export function parseRssFeed(
+  xml: string,
+  feed: 'full' | 'bonus' | 'story' | 'all_night'
+): {
   channelArtwork: string;
   items: RawFeedItem[];
 } {
@@ -273,7 +278,7 @@ export const CATEGORY_META: Record<
   'non-fiction': {
     label: 'Improv & More',
     description:
-      'Trending Tuesday, All Intros, Ray & Theme Parks, On Location, Catalogs, and Real Time.',
+      'Trending Tuesday, All Intros, All-Night Marathons, Ray & Theme Parks, On Location, Catalogs, and Real Time.',
     order: 4,
   },
   'bonus-editions': {
@@ -528,6 +533,11 @@ export const SERIES_RULES: Array<{
   {
     pattern: /all[-\s]+intros?/i,
     canonical: 'All Intros Compilations',
+    category: 'non-fiction',
+  },
+  {
+    pattern: /\bnap\s*casts?\b|tommen\s+(?:&|and)\s+pounce|ser\s+pounce/i,
+    canonical: 'Napcasts',
     category: 'non-fiction',
   },
   {
@@ -1328,6 +1338,13 @@ export function cleanDisplayTitle(
   // Strip "(from the Vault #NNN)" before splitting pipes
   text = text.replace(/\(\s*(?:from\s+the\s+vault|vault)\s*#?\d*\s*\)/gi, '').trim();
 
+  // For All-Night Marathons, the referenced series/volume (e.g. "Sleep With TNG - All Night Vol. 2",
+  // "All Night Frank Vol 1 - Letters and Chapters 1 - 9") IS the title—do not strip series names.
+  if (meta.series === 'All-Night Marathons') {
+    const cleaned = text.replace(/\s{2,}/g, ' ').trim();
+    return unwrapSurroundingQuotes(cleaned) || rawTitle.trim();
+  }
+
   const segments = text
     .split('|')
     .map((s) => s.trim())
@@ -1380,8 +1397,8 @@ export function cleanDisplayTitle(
 }
 
 export function classifyEpisode(
-  item: Pick<RawFeedItem, 'title' | 'durationSec'>,
-  origin: 'full' | 'bonus' | 'story_exclusive'
+  item: Pick<RawFeedItem, 'title' | 'durationSec' | 'seriesHint'>,
+  origin: 'full' | 'bonus' | 'story_exclusive' | 'all_night'
 ): {
   category: SeriesCategoryId;
   categoryLabel: string;
@@ -1415,14 +1432,21 @@ export function classifyEpisode(
       )) ||
     /^content\s+warning\s+on\s+archives/i.test(cleanTitle);
 
+  const isAllIntroTitle = /\ball[-\s]+intros?\b/i.test(cleanTitle);
+  const isAllNightTitle = /\ball[-\s]+nights?\b|\ball[-\s]+nighters?\b/i.test(cleanTitle);
+
   let episodeType: EpisodeType =
     origin === 'bonus'
       ? 'bonus'
       : origin === 'story_exclusive'
       ? 'story_exclusive'
+      : origin === 'all_night'
+      ? 'all_night'
       : 'main';
   if (isAnnouncement) {
     episodeType = 'announcement';
+  } else if (isAllNightTitle && origin !== 'story_exclusive') {
+    episodeType = 'all_night';
   }
 
   const segments = cleanTitle
@@ -1432,16 +1456,30 @@ export function classifyEpisode(
   let series = isCrossPromo ? 'Welcome & Subscription Notices' : '';
   let category: SeriesCategoryId = isCrossPromo ? 'feed-meta' : 'non-fiction';
 
-  // Match by canonical rule priority across pipe tags (segments[1..]) so e.g. "| Holiday | Read With Me" maps to Read With Me
-  for (const rule of SERIES_RULES) {
-    for (let i = 1; i < segments.length; i++) {
-      if (rule.pattern.test(segments[i])) {
-        series = rule.canonical;
-        category = rule.category;
-        break;
-      }
+  // Keep All-Night marathons & All Intro / All Nights feed compilations cleanly grouped
+  // so multi-hour marathons (e.g. "Sleep With TNG - All Night Vol. 2") don't mix into sequential seasons.
+  if (!series && !isAnnouncement) {
+    if (isAllNightTitle) {
+      series = 'All-Night Marathons';
+      category = 'non-fiction';
+    } else if (origin === 'all_night') {
+      series = isAllIntroTitle ? 'All Intros Compilations' : 'All-Night Marathons';
+      category = 'non-fiction';
     }
-    if (series) break;
+  }
+
+  // Match by canonical rule priority across pipe tags (segments[1..]) so e.g. "| Holiday | Read With Me" maps to Read With Me
+  if (!series) {
+    for (const rule of SERIES_RULES) {
+      for (let i = 1; i < segments.length; i++) {
+        if (rule.pattern.test(segments[i])) {
+          series = rule.canonical;
+          category = rule.category;
+          break;
+        }
+      }
+      if (series) break;
+    }
   }
 
   if (!series) {
@@ -1458,6 +1496,10 @@ export function classifyEpisode(
     if (isAnnouncement) {
       series = 'Welcome & Subscription Notices';
       category = 'feed-meta';
+    } else if (item.seriesHint) {
+      series = item.seriesHint;
+      const matchedRule = SERIES_RULES.find((r) => r.canonical === item.seriesHint);
+      category = matchedRule?.category ?? 'tv-film';
     } else if (origin === 'bonus') {
       series = 'Bonus Specials';
       category = 'bonus-editions';
@@ -1469,6 +1511,11 @@ export function classifyEpisode(
 
   const tags: string[] = [];
   if (vaultNumber) tags.push(`Vault #${vaultNumber}`);
+  if (series === 'All-Night Marathons') {
+    tags.push('All-Night');
+  } else if (origin === 'all_night' && series === 'All Intros Compilations') {
+    tags.push('All Intros');
+  }
   for (const seg of segments.slice(1)) {
     for (const pat of SECONDARY_TAG_PATTERNS) {
       if (pat.test(seg)) {
@@ -1574,7 +1621,11 @@ export function buildCatalogFromParsedFeeds(
   fullParsed: { channelArtwork: string; items: RawFeedItem[] },
   bonusParsed: { channelArtwork: string; items: RawFeedItem[] },
   storyParsed: { channelArtwork: string; items: RawFeedItem[] },
-  mapping?: CatalogMappingFile | null
+  mapping?: CatalogMappingFile | null,
+  allNightParsed: { channelArtwork: string; items: RawFeedItem[] } = {
+    channelArtwork: LOCAL_ARTWORK.all_night,
+    items: [],
+  }
 ): CatalogResponse {
   const mappedEpisodes = mapping?.episodes ?? {};
   const unmappedItems: UnmappedFeedItem[] = [];
@@ -1638,8 +1689,9 @@ export function buildCatalogFromParsedFeeds(
   const episodeById = new Map<string, UnifiedEpisode>();
   const targetItems: Array<{ episode: UnifiedEpisode; raw: RawFeedItem }> = [];
 
-  for (const raw of [...fullParsed.items, ...bonusParsed.items]) {
-    const origin = raw.feed === 'bonus' ? 'bonus' : 'full';
+  for (const raw of [...fullParsed.items, ...bonusParsed.items, ...allNightParsed.items]) {
+    const origin =
+      raw.feed === 'bonus' ? 'bonus' : raw.feed === 'all_night' ? 'all_night' : 'full';
     const { entry: mapped } = findMappedForRaw(raw);
     const heuristicMeta = classifyEpisode(raw, origin);
 
@@ -2205,6 +2257,7 @@ export function buildCatalogFromParsedFeeds(
     fullParsed.channelArtwork,
     bonusParsed.channelArtwork,
     storyParsed.channelArtwork,
+    allNightParsed.channelArtwork,
   ].filter(Boolean);
 
   // Preserve any non-generic episode artwork from live RSS feeds before normalizing
@@ -2393,6 +2446,7 @@ export function buildCatalogFromParsedFeeds(
       fullFeedCount: fullParsed.items.length,
       bonusFeedCount: bonusParsed.items.length,
       storyFeedCount,
+      allNightFeedCount: allNightParsed.items.length,
       linkedStoryCount,
       storyExclusiveCount,
       mergedRemasterCount,
@@ -2406,14 +2460,95 @@ export function buildCatalogFromParsedFeeds(
       full: fullParsed.channelArtwork,
       bonus: bonusParsed.channelArtwork,
       story: storyParsed.channelArtwork,
+      all_night: allNightParsed.channelArtwork,
     },
     unmappedItems,
   };
 }
 
+export function mergeCuratedSeriesFeed(
+  curatedItems: RawFeedItem[],
+  defaultSeries: string,
+  targets: {
+    full: RawFeedItem[];
+    bonus: RawFeedItem[];
+    story: RawFeedItem[];
+    allNight: RawFeedItem[];
+  }
+): void {
+  if (curatedItems.length === 0) return;
+
+  const seenSupercastIds = new Set<string>();
+  const seenFullNorm = new Set<string>();
+  const seenStoryNorm = new Set<string>();
+  const seenAllNightNorm = new Set<string>();
+
+  for (const it of [...targets.full, ...targets.bonus]) {
+    if (it.supercastId) seenSupercastIds.add(it.supercastId);
+    const n = normalizeExact(it.title);
+    if (n) {
+      seenFullNorm.add(n);
+      seenAllNightNorm.add(n);
+    }
+  }
+  for (const it of targets.story) {
+    if (it.supercastId) seenSupercastIds.add(it.supercastId);
+    const n = normalizeExact(it.title);
+    if (n) seenStoryNorm.add(n);
+  }
+  for (const it of targets.allNight) {
+    if (it.supercastId) seenSupercastIds.add(it.supercastId);
+    const n = normalizeExact(it.title);
+    if (n) seenAllNightNorm.add(n);
+  }
+
+  for (const item of curatedItems) {
+    if (item.supercastId && seenSupercastIds.has(item.supercastId)) continue;
+
+    const trimmedTitle = item.title.trim();
+    const isStory =
+      /^\(\s*story\s+only(?:\s+from)?\s*\)|^story\s+only\s*[:\-–—]/i.test(trimmedTitle);
+    const isAllNightOrIntro =
+      !isStory && /\ball[-\s]+(?:nights?|nighters?|intros?)\b/i.test(trimmedTitle);
+    const norm = normalizeExact(trimmedTitle);
+
+    if (isStory) {
+      if (norm && seenStoryNorm.has(norm)) continue;
+      if (norm) seenStoryNorm.add(norm);
+      if (item.supercastId) seenSupercastIds.add(item.supercastId);
+      targets.story.push({
+        ...item,
+        feed: 'story',
+        id: item.id.replace(/^(?:full|bonus|all_night)-/, 'story-'),
+        seriesHint: defaultSeries,
+      });
+    } else if (isAllNightOrIntro) {
+      if (norm && seenAllNightNorm.has(norm)) continue;
+      if (norm) seenAllNightNorm.add(norm);
+      if (item.supercastId) seenSupercastIds.add(item.supercastId);
+      targets.allNight.push({
+        ...item,
+        feed: 'all_night',
+        id: item.id.replace(/^(?:full|bonus|story)-/, 'all_night-'),
+        seriesHint: defaultSeries,
+      });
+    } else {
+      if (norm && seenFullNorm.has(norm)) continue;
+      if (norm) seenFullNorm.add(norm);
+      if (item.supercastId) seenSupercastIds.add(item.supercastId);
+      targets.full.push({
+        ...item,
+        feed: 'full',
+        id: item.id.replace(/^(?:bonus|story|all_night)-/, 'full-'),
+        seriesHint: defaultSeries,
+      });
+    }
+  }
+}
+
 async function fetchFeedOrEmpty(
   url: string,
-  feed: 'full' | 'bonus' | 'story'
+  feed: 'full' | 'bonus' | 'story' | 'all_night'
 ): Promise<{ channelArtwork: string; items: RawFeedItem[] }> {
   const trimmed = url.trim();
   if (!trimmed) {
@@ -2516,18 +2651,38 @@ export async function loadClientCatalog(
   let fullParsed: { channelArtwork: string; items: RawFeedItem[] };
   let bonusParsed: { channelArtwork: string; items: RawFeedItem[] };
   let storyParsed: { channelArtwork: string; items: RawFeedItem[] };
+  let allNightParsed: { channelArtwork: string; items: RawFeedItem[] };
   let serverMapping: CatalogMappingFile | null = options?.mappingOverride ?? null;
 
   try {
-    const [fullRes, bonusRes, storyRes, mapRes] = await Promise.all([
-      fetchFeedOrEmpty(config.fullUrl, 'full'),
-      fetchFeedOrEmpty(config.bonusUrl, 'bonus'),
-      fetchFeedOrEmpty(config.storyUrl, 'story'),
-      serverMapping ? Promise.resolve(serverMapping) : fetchServerMapping(),
-    ]);
-    fullParsed = fullRes;
-    bonusParsed = bonusRes;
-    storyParsed = storyRes;
+    const [fullRes, bonusRes, storyRes, allNightRes, snoreTrekRes, gbboRes, mapRes] =
+      await Promise.all([
+        fetchFeedOrEmpty(config.fullUrl, 'full'),
+        fetchFeedOrEmpty(config.bonusUrl, 'bonus'),
+        fetchFeedOrEmpty(config.storyUrl, 'story'),
+        fetchFeedOrEmpty(config.allIntroAllNightUrl, 'all_night'),
+        fetchFeedOrEmpty(config.snoreTrekUrl, 'full'),
+        fetchFeedOrEmpty(config.gbboUrl, 'full'),
+        serverMapping ? Promise.resolve(serverMapping) : fetchServerMapping(),
+      ]);
+
+    fullParsed = { channelArtwork: fullRes.channelArtwork, items: [...fullRes.items] };
+    bonusParsed = { channelArtwork: bonusRes.channelArtwork, items: [...bonusRes.items] };
+    storyParsed = { channelArtwork: storyRes.channelArtwork, items: [...storyRes.items] };
+    allNightParsed = {
+      channelArtwork: allNightRes.channelArtwork,
+      items: [...allNightRes.items],
+    };
+
+    const mergeTargets = {
+      full: fullParsed.items,
+      bonus: bonusParsed.items,
+      story: storyParsed.items,
+      allNight: allNightParsed.items,
+    };
+    mergeCuratedSeriesFeed(snoreTrekRes.items, 'Star Trek', mergeTargets);
+    mergeCuratedSeriesFeed(gbboRes.items, 'Great British Bake Off to Sleep', mergeTargets);
+
     serverMapping = mapRes;
   } catch (err) {
     const fallback = await readCachedCatalog(signature);
@@ -2541,7 +2696,8 @@ export async function loadClientCatalog(
     fullParsed,
     bonusParsed,
     storyParsed,
-    serverMapping
+    serverMapping,
+    allNightParsed
   );
 
   await writeCachedCatalog(signature, catalog);

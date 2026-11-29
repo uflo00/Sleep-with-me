@@ -3,7 +3,7 @@ import type { CatalogResponse } from '../types/podcast';
 const DB_NAME = 'swm_player_db';
 const DB_VERSION = 1;
 const STORE_NAME = 'catalog_cache';
-const CACHE_KEY = 'latest_v11';
+const CACHE_PREFIX = 'latest_v12::';
 
 export interface CachedCatalogRecord {
   signature: string;
@@ -37,7 +37,7 @@ export async function readCachedCatalog(
     return await new Promise<CachedCatalogRecord | null>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
-      const req = store.get(CACHE_KEY);
+      const req = store.get(`${CACHE_PREFIX}${signature}`);
       req.onsuccess = () => {
         const record = req.result as CachedCatalogRecord | undefined;
         if (record && record.signature === signature && record.catalog) {
@@ -68,7 +68,7 @@ export async function writeCachedCatalog(
           cachedAt: Date.now(),
           catalog,
         } satisfies CachedCatalogRecord,
-        CACHE_KEY
+        `${CACHE_PREFIX}${signature}`
       );
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
@@ -83,7 +83,7 @@ export async function clearCachedCatalog(): Promise<void> {
     const db = await openDb();
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
-      tx.objectStore(STORE_NAME).delete(CACHE_KEY);
+      tx.objectStore(STORE_NAME).clear();
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });

@@ -13,14 +13,15 @@ import {
   getEffectiveReleaseTimestamp,
   makeSeriesScopeKey,
 } from './lib/continuing';
-import { clearCachedCatalog } from './lib/catalogCache';
 import {
-  clearFeedConfig,
+  clearSavedPaidFeeds,
+  EMPTY_FEED_CONFIG,
   FREE_PUBLIC_FEEDS,
   hasAnyFeedConfigured,
   isUsingFreeFeeds,
-  loadFeedConfig,
-  saveFeedConfig,
+  loadFeedState,
+  savePaidFeeds,
+  setFeedMode,
   type FeedConfig,
 } from './lib/feedConfig';
 import {
@@ -48,6 +49,7 @@ const TYPE_FILTERS: Array<{ id: TypeFilter; label: string }> = [
   { id: 'main', label: 'Main Feed' },
   { id: 'bonus', label: 'Bonus' },
   { id: 'story_exclusive', label: 'Story Exclusive' },
+  { id: 'all_night', label: 'All-Night' },
   { id: 'announcement', label: 'Updates' },
 ];
 
@@ -55,12 +57,18 @@ const PAGE_SIZE = 45;
 
 export default function App() {
   const initialRoute = useMemo(() => parseRouteFromLocation(), []);
+  const initialFeedState = useMemo(() => loadFeedState(), []);
 
-  const [feedConfig, setFeedConfig] = useState<FeedConfig>(() => loadFeedConfig());
+  const [savedPaidFeeds, setSavedPaidFeeds] = useState<FeedConfig>(
+    () => initialFeedState.paidFeeds
+  );
+  const [feedConfig, setFeedConfig] = useState<FeedConfig>(() => initialFeedState.activeConfig);
   const [feedsModalOpen, setFeedsModalOpen] = useState(false);
 
   const [catalog, setCatalog] = useState<CatalogResponse | null>(null);
-  const [loading, setLoading] = useState(() => hasAnyFeedConfigured(loadFeedConfig()));
+  const [loading, setLoading] = useState(() =>
+    hasAnyFeedConfigured(initialFeedState.activeConfig)
+  );
   const [loadingStatus, setLoadingStatus] = useState('Loading episodes...');
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -308,18 +316,30 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [catalog]);
 
-  const handleSaveFeeds = (next: FeedConfig) => {
-    saveFeedConfig(next);
+  const handleSavePaidFeeds = (next: FeedConfig) => {
+    savePaidFeeds(next, true);
+    setSavedPaidFeeds(next);
     setFeedConfig(next);
     setFeedsModalOpen(false);
   };
 
-  const handleUseFreeFeeds = async () => {
-    clearFeedConfig();
-    await clearCachedCatalog();
-    setCatalog(null);
+  const handleSwitchToFree = () => {
+    setFeedMode('free');
     setFeedConfig({ ...FREE_PUBLIC_FEEDS });
     setFeedsModalOpen(false);
+  };
+
+  const handleSwitchToPaid = () => {
+    if (!hasAnyFeedConfigured(savedPaidFeeds)) return;
+    setFeedMode('paid');
+    setFeedConfig(savedPaidFeeds);
+    setFeedsModalOpen(false);
+  };
+
+  const handleClearPaidFeeds = () => {
+    clearSavedPaidFeeds();
+    setSavedPaidFeeds({ ...EMPTY_FEED_CONFIG });
+    setFeedConfig({ ...FREE_PUBLIC_FEEDS });
   };
 
   const episodes = catalog?.episodes ?? [];
@@ -476,7 +496,9 @@ export default function App() {
   const statsSummary = catalog
     ? usingFreeFeeds
       ? `Free public feeds · ${catalog.stats.totalUnified.toLocaleString()} episodes (${catalog.stats.linkedStoryCount.toLocaleString()} story cuts linked)`
-      : `${catalog.stats.totalUnified.toLocaleString()} episodes unified across Full, Bonus & Story-Only feeds (${catalog.stats.mergedRemasterCount} remasters paired under originals · ${catalog.stats.linkedStoryCount.toLocaleString()} story cuts linked)`
+      : `${catalog.stats.totalUnified.toLocaleString()} episodes unified across Full, Bonus${
+          catalog.stats.allNightFeedCount > 0 ? ', All-Night' : ''
+        } & Story-Only feeds (${catalog.stats.mergedRemasterCount} remasters paired under originals · ${catalog.stats.linkedStoryCount.toLocaleString()} story cuts linked)`
     : '';
 
   return (
@@ -505,11 +527,14 @@ export default function App() {
         {!configured ? (
           <FeedSetupModal
             isOpen={true}
-            initialConfig={feedConfig}
+            usingFreeFeeds={usingFreeFeeds}
+            savedPaidFeeds={savedPaidFeeds}
             canClose={false}
             onClose={() => {}}
-            onSave={handleSaveFeeds}
-            onUseFreeFeeds={handleUseFreeFeeds}
+            onSavePaidFeeds={handleSavePaidFeeds}
+            onSwitchToFree={handleSwitchToFree}
+            onSwitchToPaid={handleSwitchToPaid}
+            onClearPaidFeeds={handleClearPaidFeeds}
           />
         ) : (
           <>
@@ -971,11 +996,14 @@ export default function App() {
 
       <FeedSetupModal
         isOpen={feedsModalOpen}
-        initialConfig={feedConfig}
+        usingFreeFeeds={usingFreeFeeds}
+        savedPaidFeeds={savedPaidFeeds}
         canClose={true}
         onClose={() => setFeedsModalOpen(false)}
-        onSave={handleSaveFeeds}
-        onUseFreeFeeds={handleUseFreeFeeds}
+        onSavePaidFeeds={handleSavePaidFeeds}
+        onSwitchToFree={handleSwitchToFree}
+        onSwitchToPaid={handleSwitchToPaid}
+        onClearPaidFeeds={handleClearPaidFeeds}
       />
 
       <PlayerDock

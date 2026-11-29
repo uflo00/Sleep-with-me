@@ -36,6 +36,9 @@ function getCutLabel(ep: UnifiedEpisode, cutKind: CutKind): string {
   if (cutKind === 'story') return 'Story Only';
   if (cutKind === 'original') return 'Original';
   if (ep.originalCut && ep.fullCut?.isRemaster) return 'Remaster';
+  if (ep.feedOrigin === 'all_night' || ep.episodeType === 'all_night') {
+    return ep.series === 'All Intros Compilations' ? 'All Intros' : 'All-Night';
+  }
   if (ep.feedOrigin === 'bonus') return 'Bonus Full';
   return 'Full';
 }

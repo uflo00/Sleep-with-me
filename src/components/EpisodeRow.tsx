@@ -31,6 +31,9 @@ function formatDate(iso: string): string {
 
 function feedTypeLabel(ep: UnifiedEpisode): string {
   if (ep.episodeType === 'announcement') return 'Update';
+  if (ep.feedOrigin === 'all_night' || ep.episodeType === 'all_night') {
+    return ep.series === 'All Intros Compilations' ? 'All Intros' : 'All-Night';
+  }
   if (ep.feedOrigin === 'bonus') return 'Bonus';
   if (ep.feedOrigin === 'story_exclusive') return 'Story Exclusive';
   return 'Main Feed';
@@ -65,6 +68,10 @@ export function EpisodeRow({
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
   const fullLabel = hasRemaster
     ? 'Remaster'
+    : episode.feedOrigin === 'all_night' || episode.episodeType === 'all_night'
+    ? episode.series === 'All Intros Compilations'
+      ? 'All Intros'
+      : 'All-Night'
     : episode.feedOrigin === 'bonus'
     ? 'Bonus Full'
     : 'Full';

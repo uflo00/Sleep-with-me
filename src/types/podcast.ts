@@ -1,6 +1,6 @@
-export type FeedOrigin = 'full' | 'bonus' | 'story_exclusive';
+export type FeedOrigin = 'full' | 'bonus' | 'story_exclusive' | 'all_night';
 
-export type EpisodeType = 'main' | 'bonus' | 'story_exclusive' | 'announcement';
+export type EpisodeType = 'main' | 'bonus' | 'story_exclusive' | 'all_night' | 'announcement';
 
 export type SeriesCategoryId =
   | 'tv-film'
@@ -22,7 +22,7 @@ export type MatchMethod =
 
 export interface AudioCut {
   kind: CutKind;
-  feed: 'full' | 'bonus' | 'story';
+  feed: 'full' | 'bonus' | 'story' | 'all_night';
   title: string;
   audioUrl: string;
   durationSec: number;
@@ -118,6 +118,7 @@ export interface CatalogStats {
   fullFeedCount: number;
   bonusFeedCount: number;
   storyFeedCount: number;
+  allNightFeedCount: number;
   linkedStoryCount: number;
   storyExclusiveCount: number;
   mergedRemasterCount: number;
@@ -137,13 +138,14 @@ export interface CatalogResponse {
     full: string;
     bonus: string;
     story: string;
+    all_night?: string;
   };
   unmappedItems: UnmappedFeedItem[];
 }
 
 export interface UnmappedFeedItem {
   id: string;
-  feed: 'full' | 'bonus' | 'story';
+  feed: 'full' | 'bonus' | 'story' | 'all_night';
   title: string;
   pubDate: string;
   durationSec: number;
@@ -152,7 +154,7 @@ export interface UnmappedFeedItem {
 
 export interface EpisodeMappingEntry {
   id: string;
-  feed: 'full' | 'bonus' | 'story';
+  feed: 'full' | 'bonus' | 'story' | 'all_night';
   rawTitle: string;
   displayTitle: string;
   category: SeriesCategoryId;

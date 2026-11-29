@@ -102,6 +102,8 @@ const SERIES_ARTWORK: Record<string, string> = {
   // Non-Fiction & Ramble
   'trending-tuesday-and-improv-stories': '/artwork/series/trending-tuesday.webp',
   'all-intros-compilations': '/artwork/series/all-intros.webp',
+  'all-night-marathons': '/artwork/series/all-night-marathons.webp',
+  napcasts: '/artwork/series/napcasts.webp',
   'on-location-walk-with-me-and-scoots-on-a-balcony': '/artwork/series/on-location-balcony.webp',
   'theme-parks-parades-and-brick-builder-incl-ray': '/artwork/series/theme-parks-ray.webp',
   crossovers: '/artwork/series/crossovers.webp',

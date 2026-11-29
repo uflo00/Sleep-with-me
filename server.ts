@@ -25,8 +25,8 @@ const VALID_CATEGORIES = new Set<SeriesCategoryId>([
   'feed-meta',
 ]);
 
-const VALID_FEEDS = new Set(['full', 'bonus', 'story']);
-const VALID_ID_RE = /^(full|bonus|story)-[A-Za-z0-9_.:/-]{1,120}$/;
+const VALID_FEEDS = new Set(['full', 'bonus', 'story', 'all_night']);
+const VALID_ID_RE = /^(full|bonus|story|all_night)-[A-Za-z0-9_.:/-]{1,120}$/;
 
 let writeChain: Promise<void> = Promise.resolve();
 
@@ -149,7 +149,7 @@ async function classifyNewEpisodesWithGemini(
     '6. episodeOrder & episodeOrderEnd: Starting integer episode number within the season/book/sequential series if known (else null). If an entry covers combined episodes (e.g. "S1 E1/2", "Ep 3&4", "S2 E6-12"), set episodeOrder to the first number (e.g. 1) and episodeOrderEnd to the last number (e.g. 2); otherwise episodeOrderEnd is null. Leave both null for non-sequential anthology/format series (Trending Tuesday, All Intros, On Location, Real Time, Catalogs, Seasonal, Retrospectives, Subscriber Summer, Borefriends, Bonus Specials).',
     '7. episodeNumber: Leading Sleep With Me podcast number if present (e.g. "1501"), else null.',
     '8. vaultNumber: Vault number if "From the Vault #NNN" appears, else null.',
-    '9. episodeType: One of main, bonus, story_exclusive, announcement (short <9min housekeeping/news/welcome tracks).',
+    '9. episodeType: One of main, bonus, story_exclusive, all_night (for All-Night Marathons & All-Intro compilations from the All Intro / All Nights feed), announcement (short <9min housekeeping/news/welcome tracks).',
     '10. linkedToFullId: For feed="story" items ONLY, set to the matching candidate Full/Bonus id if it is the Story-Only cut of that episode (matching topic, series, and/or episode number); otherwise null.',
     '11. remasterOfId: For "From the Vault #NNN" items in feed="full"/"bonus" ONLY, set to the matching original Full/Bonus id if that original episode exists in candidates; otherwise null.',
     '',
@@ -223,12 +223,15 @@ async function classifyNewEpisodesWithGemini(
       epTypeRaw === 'main' ||
       epTypeRaw === 'bonus' ||
       epTypeRaw === 'story_exclusive' ||
+      epTypeRaw === 'all_night' ||
       epTypeRaw === 'announcement'
         ? epTypeRaw
         : src.feed === 'bonus'
         ? 'bonus'
         : src.feed === 'story'
         ? 'story_exclusive'
+        : src.feed === 'all_night'
+        ? 'all_night'
         : 'main';
 
     const linkedId =
