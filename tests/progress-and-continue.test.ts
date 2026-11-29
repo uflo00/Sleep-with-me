@@ -192,5 +192,48 @@ describe('Continue series & Auto Play resolution', () => {
     assert.equal(itemsAfterEp2.length, 1);
     assert.equal(itemsAfterEp2[0].nextEpisode?.id, 'ep-3');
     assert.equal(itemsAfterEp2[0].nextStoryEpisode, null);
+    assert.equal(itemsAfterEp2[0].nextFullEpisode, null);
+
+    // Symmetrically: if nextEpisode is Story-only (e.g. Breaking Bad Ep 19), nextFullEpisode points to the next Full episode
+    const storyEp1 = makeEpisode({
+      id: 'bb-18',
+      series: 'Breaking Bad',
+      episodeOrder: 18,
+      timestamp: 1000,
+      fullCut: null,
+      storyCut: storyCut('bb-18'),
+    });
+    const storyEp2 = makeEpisode({
+      id: 'bb-19',
+      series: 'Breaking Bad',
+      episodeOrder: 19,
+      timestamp: 2000,
+      fullCut: null,
+      storyCut: storyCut('bb-19'),
+    });
+    const fullEp3 = makeEpisode({
+      id: 'bb-23',
+      series: 'Breaking Bad',
+      episodeOrder: 23,
+      timestamp: 3000,
+      storyCut: null,
+    });
+
+    const bbItems = computeContinueSeriesItems(
+      [storyEp1, storyEp2, fullEp3],
+      {
+        [getProgressKey('bb-18', 'story')]: {
+          positionSec: 1000,
+          durationSec: 2400,
+          updatedAt: 7000,
+          completed: false,
+        },
+      },
+      {}
+    );
+    assert.equal(bbItems.length, 1);
+    assert.equal(bbItems[0].nextEpisode?.id, 'bb-19');
+    assert.equal(bbItems[0].nextStoryEpisode, null);
+    assert.equal(bbItems[0].nextFullEpisode?.id, 'bb-23');
   });
 });

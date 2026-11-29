@@ -99,6 +99,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
     nextPreferredCut,
     nextLabel,
     nextStoryEpisode,
+    nextFullEpisode,
     lapStats,
   } = item;
 
@@ -158,22 +159,48 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
   const nextAltDuration =
     nextEpisode && alternateNextCut ? getCutDurationLabel(nextEpisode, alternateNextCut) : '';
 
-  const nextStoryTag = nextStoryEpisode
-    ? formatEpisodeOrderLabel(nextStoryEpisode.episodeOrder, nextStoryEpisode.episodeOrderEnd)
+  const companionNext = nextStoryEpisode
+    ? {
+        episode: nextStoryEpisode,
+        cutKind: 'story' as CutKind,
+        isStory: true,
+        heading: 'Next Story Only',
+        buttonLabel: 'Play Story',
+      }
+    : nextFullEpisode
+      ? {
+          episode: nextFullEpisode,
+          cutKind: (nextFullEpisode.fullCut ? 'full' : 'original') as CutKind,
+          isStory: false,
+          heading: `Next ${getCutLabel(nextFullEpisode, nextFullEpisode.fullCut ? 'full' : 'original', 'full')}`,
+          buttonLabel: `Play ${getCutLabel(nextFullEpisode, nextFullEpisode.fullCut ? 'full' : 'original')}`,
+        }
+      : null;
+
+  const companionTag = companionNext
+    ? formatEpisodeOrderLabel(
+        companionNext.episode.episodeOrder,
+        companionNext.episode.episodeOrderEnd
+      )
     : null;
-  const nextStoryDuration = nextStoryEpisode
-    ? getCutDurationLabel(nextStoryEpisode, 'story')
+  const companionDuration = companionNext
+    ? getCutDurationLabel(companionNext.episode, companionNext.cutKind)
     : '';
-  const isNextStoryPlaying = Boolean(
-    nextStoryEpisode &&
-      activeEpisodeId === nextStoryEpisode.id &&
-      activeCutKind === 'story' &&
+  const isCompanionPlaying = Boolean(
+    companionNext &&
+      activeEpisodeId === companionNext.episode.id &&
+      activeCutKind === companionNext.cutKind &&
       isPlaying
   );
-  const nextStoryOffline = Boolean(
-    nextStoryEpisode && downloadedMap[makeOfflineKey(nextStoryEpisode.id, 'story')]
+  const companionOffline = Boolean(
+    companionNext &&
+      downloadedMap[makeOfflineKey(companionNext.episode.id, companionNext.cutKind)]
   );
-  const prefersStoryStyle = hasPlayHistory && currentCutKind === 'story';
+  const prefersCompanionStyle = Boolean(
+    companionNext &&
+      hasPlayHistory &&
+      (companionNext.isStory ? currentCutKind === 'story' : currentCutKind !== 'story')
+  );
 
   const seriesProgressSummary =
     lapStats.total > 0
@@ -664,48 +691,70 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                 </div>
               </div>
 
-              {/* Companion "Next Story Only" row when the immediate next episode has no Story cut */}
-              {nextStoryEpisode && (
+              {/* Companion "Next Story Only" or "Next Full Episode" row when Up Next only has one cut */}
+              {companionNext && (
                 <div className="mt-3.5 flex flex-col gap-2.5 border-t border-[#B6A5E0]/12 pt-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
-                      <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#E3C578]">
-                        <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>Next Story Only</span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold uppercase tracking-wider ${
+                          companionNext.isStory ? 'text-[#E3C578]' : 'text-[#C4B3EB]'
+                        }`}
+                      >
+                        {companionNext.isStory ? (
+                          <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <SkipForward className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>{companionNext.heading}</span>
                       </span>
-                      {nextStoryDuration && (
+                      {companionDuration && (
                         <>
                           <span aria-hidden="true" className="text-[#564E6B]">
                             ·
                           </span>
                           <span className="font-mono-nums text-[#9D94B4]">
-                            {nextStoryDuration}
+                            {companionDuration}
                           </span>
                         </>
                       )}
-                      {nextStoryEpisode.season && (
+                      {companionNext.episode.season && (
                         <>
                           <span aria-hidden="true" className="text-[#564E6B]">
                             ·
                           </span>
-                          <span className="text-[#857B9E]">{nextStoryEpisode.season}</span>
+                          <span className="text-[#857B9E]">{companionNext.episode.season}</span>
                         </>
                       )}
                     </div>
 
                     <div className="mt-1 flex items-center gap-2">
-                      {nextStoryTag && (
-                        <span className="shrink-0 rounded-md bg-[#231D13] px-1.5 py-0.5 font-mono-nums text-[10px] font-medium text-[#EAD39C]">
-                          {nextStoryTag}
+                      {companionTag && (
+                        <span
+                          className={`shrink-0 rounded-md px-1.5 py-0.5 font-mono-nums text-[10px] font-medium ${
+                            companionNext.isStory
+                              ? 'bg-[#231D13] text-[#EAD39C]'
+                              : 'bg-[#211A3B] text-[#D8CCF5]'
+                          }`}
+                        >
+                          {companionTag}
                         </span>
                       )}
-                      <h4 className="min-w-0 flex-1 truncate text-sm font-medium text-[#EFE7D4]">
+                      <h4
+                        className={`min-w-0 flex-1 truncate text-sm font-medium ${
+                          companionNext.isStory ? 'text-[#EFE7D4]' : 'text-[#E8E2F6]'
+                        }`}
+                      >
                         <EpisodeLink
-                          episode={nextStoryEpisode}
+                          episode={companionNext.episode}
                           onOpenEpisode={onOpenEpisode}
-                          className="rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E3C578]"
+                          className={`rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 ${
+                            companionNext.isStory
+                              ? 'focus-visible:ring-[#E3C578]'
+                              : 'focus-visible:ring-[#A288D9]'
+                          }`}
                         >
-                          {nextStoryEpisode.displayTitle}
+                          {companionNext.episode.displayTitle}
                         </EpisodeLink>
                       </h4>
                     </div>
@@ -714,17 +763,21 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                   <div className="flex shrink-0 items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => onPlayCut(nextStoryEpisode, 'story')}
+                      onClick={() => onPlayCut(companionNext.episode, companionNext.cutKind)}
                       aria-label={`${
-                        isNextStoryPlaying ? 'Pause' : 'Play next story only'
-                      } ${nextStoryEpisode.displayTitle}${nextStoryOffline ? ' (saved offline)' : ''}`}
-                      className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578] sm:flex-initial ${
-                        isNextStoryPlaying || prefersStoryStyle
-                          ? 'bg-[#E3C578] text-[#0B0914] hover:bg-[#EDD493]'
-                          : 'border border-[#E3C578]/35 bg-[#0B0914] text-[#EAD39C] hover:border-[#E3C578]/65 hover:bg-[#1E1910]'
+                        isCompanionPlaying ? 'Pause' : companionNext.buttonLabel
+                      } ${companionNext.episode.displayTitle}${companionOffline ? ' (saved offline)' : ''}`}
+                      className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 sm:flex-initial ${
+                        companionNext.isStory
+                          ? isCompanionPlaying || prefersCompanionStyle
+                            ? 'bg-[#E3C578] text-[#0B0914] hover:bg-[#EDD493] focus-visible:ring-[#E3C578]'
+                            : 'border border-[#E3C578]/35 bg-[#0B0914] text-[#EAD39C] hover:border-[#E3C578]/65 hover:bg-[#1E1910] focus-visible:ring-[#E3C578]'
+                          : isCompanionPlaying || prefersCompanionStyle
+                            ? 'bg-[#A288D9] text-[#090711] hover:bg-[#B49EE0] focus-visible:ring-[#A288D9]'
+                            : 'border border-[#A288D9]/35 bg-[#0B0914] text-[#D8CCF5] hover:border-[#A288D9]/65 hover:bg-[#1A1530] focus-visible:ring-[#A288D9]'
                       }`}
                     >
-                      {isNextStoryPlaying ? (
+                      {isCompanionPlaying ? (
                         <>
                           <Pause className="h-3.5 w-3.5 fill-current" />
                           <span>Pause</span>
@@ -732,14 +785,14 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                       ) : (
                         <>
                           <Play className="h-3.5 w-3.5 fill-current" />
-                          <span>Play Story</span>
+                          <span>{companionNext.buttonLabel}</span>
                         </>
                       )}
-                      {nextStoryOffline && (
+                      {companionOffline && (
                         <span
                           aria-hidden="true"
                           className={`h-1.5 w-1.5 rounded-full ${
-                            isNextStoryPlaying || prefersStoryStyle
+                            isCompanionPlaying || prefersCompanionStyle
                               ? 'bg-[#0B0914]/75'
                               : 'bg-[#7FB3D5]'
                           }`}
@@ -749,7 +802,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
 
                     {onRequestEpisodeDownload && onManageEpisodeDownloads && onCancelDownload && (
                       <OfflineDownloadButton
-                        episode={nextStoryEpisode}
+                        episode={companionNext.episode}
                         downloadedMap={downloadedMap}
                         jobs={jobs}
                         size="md"

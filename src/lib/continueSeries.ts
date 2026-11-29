@@ -34,6 +34,8 @@ export interface ContinueSeriesItem {
   nextLabel: string | null;
   /** When `nextEpisode` has no Story-Only cut, the next unplayed episode in this series that does. */
   nextStoryEpisode: UnifiedEpisode | null;
+  /** When `nextEpisode` has no Full/Original cut, the next unplayed episode in this series that does. */
+  nextFullEpisode: UnifiedEpisode | null;
   lapStats: ScopeLapStats;
   lastPlayedAt: number;
 }
@@ -243,16 +245,21 @@ function resolveNextEpisodeForScope(
   return { nextEpisode: null, nextPreferredCut: null, nextLabel: null };
 }
 
-function resolveNextStoryEpisodeForScope(
+function hasTargetCut(ep: UnifiedEpisode, targetCut: 'story' | 'full'): boolean {
+  return targetCut === 'story' ? Boolean(ep.storyCut) : Boolean(ep.fullCut || ep.originalCut);
+}
+
+function resolveNextCutEpisodeForScope(
   effectiveScope: UnifiedEpisode[],
   isSequential: boolean,
   recent: RecentScopeActivity | null,
   nextEpisode: UnifiedEpisode | null,
   activeLap: number,
-  progressMap: Record<string, ProgressEntry>
+  progressMap: Record<string, ProgressEntry>,
+  targetCut: 'story' | 'full'
 ): UnifiedEpisode | null {
-  // If the primary Up Next episode already has a Story-Only cut, no separate Next Story is needed
-  if (!nextEpisode || nextEpisode.storyCut) return null;
+  // If the primary Up Next episode already has this cut, no separate companion suggestion is needed
+  if (!nextEpisode || hasTargetCut(nextEpisode, targetCut)) return null;
 
   const currentId = recent?.ep.id ?? null;
 
@@ -260,40 +267,40 @@ function resolveNextStoryEpisodeForScope(
     const ordered = sortSeriesEpisodesChronologically(effectiveScope);
     const currentIdx = currentId ? ordered.findIndex((e) => e.id === currentId) : -1;
 
-    // 1. Prefer the next chronological unplayed episode with a Story-Only cut after the last played one
+    // 1. Prefer the next chronological unplayed episode with this cut after the last played one
     if (currentIdx >= 0 && currentIdx < ordered.length - 1) {
       for (let i = currentIdx + 1; i < ordered.length; i++) {
         const candidate = ordered[i];
-        if (!candidate.storyCut) continue;
+        if (!hasTargetCut(candidate, targetCut)) continue;
         if (getEpisodeListenCount(candidate, progressMap) >= activeLap) continue;
         return candidate;
       }
     }
 
-    // 2. Wrap to any unplayed episode on this lap with a Story-Only cut (excluding current)
-    const unplayedStory = ordered.find(
+    // 2. Wrap to any unplayed episode on this lap with this cut (excluding current)
+    const unplayedMatch = ordered.find(
       (e) =>
         e.id !== currentId &&
-        Boolean(e.storyCut) &&
+        hasTargetCut(e, targetCut) &&
         getEpisodeListenCount(e, progressMap) < activeLap
     );
-    if (unplayedStory) return unplayedStory;
+    if (unplayedMatch) return unplayedMatch;
 
-    // 3. Fallback: first other episode with a Story-Only cut for a new lap
-    return ordered.find((e) => e.id !== currentId && Boolean(e.storyCut)) ?? null;
+    // 3. Fallback: first other episode with this cut for a new lap
+    return ordered.find((e) => e.id !== currentId && hasTargetCut(e, targetCut)) ?? null;
   }
 
-  // Non-sequential series: newest-first unplayed episode with a Story-Only cut
+  // Non-sequential series: newest-first unplayed episode with this cut
   const newestFirst = sortEpisodesNewestFirst(effectiveScope);
-  const nextUnplayedStory = newestFirst.find(
+  const nextUnplayedMatch = newestFirst.find(
     (e) =>
       e.id !== currentId &&
-      Boolean(e.storyCut) &&
+      hasTargetCut(e, targetCut) &&
       getEpisodeListenCount(e, progressMap) < activeLap
   );
-  if (nextUnplayedStory) return nextUnplayedStory;
+  if (nextUnplayedMatch) return nextUnplayedMatch;
 
-  return newestFirst.find((e) => e.id !== currentId && Boolean(e.storyCut)) ?? null;
+  return newestFirst.find((e) => e.id !== currentId && hasTargetCut(e, targetCut)) ?? null;
 }
 
 /**
@@ -379,13 +386,23 @@ export function computeContinueSeriesItems(
           : 'Start series'
         : 'Latest episode';
 
-      const nextStoryEpisode = resolveNextStoryEpisodeForScope(
+      const nextStoryEpisode = resolveNextCutEpisodeForScope(
         effectiveScope,
         isSequential,
         null,
         starter,
         1,
-        progressMap
+        progressMap,
+        'story'
+      );
+      const nextFullEpisode = resolveNextCutEpisodeForScope(
+        effectiveScope,
+        isSequential,
+        null,
+        starter,
+        1,
+        progressMap,
+        'full'
       );
 
       results.push({
@@ -412,6 +429,7 @@ export function computeContinueSeriesItems(
         nextPreferredCut: starterCut,
         nextLabel: starterLabel,
         nextStoryEpisode,
+        nextFullEpisode,
         lapStats,
         lastPlayedAt: 0,
       });
@@ -436,13 +454,23 @@ export function computeContinueSeriesItems(
       progressMap
     );
 
-    const nextStoryEpisode = resolveNextStoryEpisodeForScope(
+    const nextStoryEpisode = resolveNextCutEpisodeForScope(
       effectiveScope,
       isSequential,
       mostRecent,
       nextEpisode,
       activeLap,
-      progressMap
+      progressMap,
+      'story'
+    );
+    const nextFullEpisode = resolveNextCutEpisodeForScope(
+      effectiveScope,
+      isSequential,
+      mostRecent,
+      nextEpisode,
+      activeLap,
+      progressMap,
+      'full'
     );
 
     if (!isCurrentInProgress && !isLiked) {
@@ -469,6 +497,7 @@ export function computeContinueSeriesItems(
       nextPreferredCut,
       nextLabel,
       nextStoryEpisode,
+      nextFullEpisode,
       lapStats,
       lastPlayedAt: mostRecent.entry.updatedAt,
     });
