@@ -40,14 +40,6 @@ const SUB_SERIES_ARTWORK: Record<string, string> = {
   'on-location-walk-with-me-and-scoots-on-a-balcony::scoots-on-a-balcony':
     '/artwork/series/on-location-balcony.webp',
 
-  // Read With Me books
-  'read-with-me-frankenstein-pickwick-and-carol::frankenstein':
-    '/artwork/series/frankenstein.webp',
-  'read-with-me-frankenstein-pickwick-and-carol::the-pickwick-papers':
-    '/artwork/series/pickwick-papers.webp',
-  'read-with-me-frankenstein-pickwick-and-carol::a-christmas-carol':
-    '/artwork/series/christmas-carol.webp',
-
   // Tale of the Tape, Watchalongs & Silent Films
   'tale-of-the-tape-watchalongs-and-silent-films::tale-of-the-tape':
     '/artwork/series/tale-of-the-tape.webp',
@@ -95,9 +87,12 @@ const SERIES_ARTWORK: Record<string, string> = {
   'the-great-holiday-cookie-adventure': '/artwork/series/holiday-cookie.webp',
   dreamquilt: '/artwork/series/dreamquilt.webp',
 
-  // Read-Alongs
-  'read-with-me-frankenstein-pickwick-and-carol': '/artwork/series/read-with-me.webp',
+  // Read With Me
+  frankenstein: '/artwork/series/frankenstein.webp',
+  'the-pickwick-papers': '/artwork/series/pickwick-papers.webp',
+  'a-christmas-carol': '/artwork/series/christmas-carol.webp',
   'alba-salix-table-read': '/artwork/series/alba-salix.webp',
+  'other-read-with-me': '/artwork/series/read-with-me.webp',
 
   // Non-Fiction & Ramble
   'trending-tuesday-and-improv-stories': '/artwork/series/trending-tuesday.webp',

@@ -270,7 +270,7 @@ export const CATEGORY_META: Record<
     order: 2,
   },
   'read-along': {
-    label: 'Read-Alongs',
+    label: 'Read With Me',
     description:
       'Slow readings of Frankenstein, The Pickwick Papers, A Christmas Carol, and Alba Salix.',
     order: 3,
@@ -491,8 +491,18 @@ export const SERIES_RULES: Array<{
 
   // C. Read With Me & Audio Drama Table Reads
   {
-    pattern: /read\s+with\s+me|pickwick|frankenstein|\bfrank\s+\d+|christmas\s+carol/i,
-    canonical: 'Read With Me (Frankenstein, Pickwick & Carol)',
+    pattern: /frankenstein|\bfrank\s+\d+/i,
+    canonical: 'Frankenstein',
+    category: 'read-along',
+  },
+  {
+    pattern: /pickwick/i,
+    canonical: 'The Pickwick Papers',
+    category: 'read-along',
+  },
+  {
+    pattern: /christmas\s+carol/i,
+    canonical: 'A Christmas Carol',
     category: 'read-along',
   },
   {
@@ -707,7 +717,9 @@ const EPISODIC_SERIES = new Set([
   'Checking Into Boredom',
   'Happiest Holiday Shop',
   'The Great Holiday Cookie Adventure',
-  'Read With Me (Frankenstein, Pickwick & Carol)',
+  'Frankenstein',
+  'The Pickwick Papers',
+  'A Christmas Carol',
   'Alba Salix (Table Read)',
   'Posty Super Deluxe',
   'Posty Total Request',
@@ -1107,23 +1119,6 @@ export function extractHierarchyMeta(
     return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
   }
 
-  if (series === 'Read With Me (Frankenstein, Pickwick & Carol)') {
-    if (/frank/i.test(cleanTitle)) {
-      subSeries = 'Frankenstein';
-      subSeriesOrder = 1;
-    } else if (/pickwick/i.test(cleanTitle)) {
-      subSeries = 'The Pickwick Papers';
-      subSeriesOrder = 2;
-    } else if (/christmas\s+carol/i.test(cleanTitle)) {
-      subSeries = 'A Christmas Carol';
-      subSeriesOrder = 3;
-    } else {
-      subSeries = 'Other Readings';
-      subSeriesOrder = 4;
-    }
-    return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
-  }
-
   if (series === 'Alba Salix (Table Read)') {
     const m = cleanTitle.match(/\bS(\d+)\s*E(\d+)/i);
     if (m) {
@@ -1496,6 +1491,9 @@ export function classifyEpisode(
     if (isAnnouncement) {
       series = 'Welcome & Subscription Notices';
       category = 'feed-meta';
+    } else if (/read\s+with\s+me/i.test(cleanTitle)) {
+      series = 'Other Read With Me';
+      category = 'read-along';
     } else if (item.seriesHint) {
       series = item.seriesHint;
       const matchedRule = SERIES_RULES.find((r) => r.canonical === item.seriesHint);
@@ -1594,15 +1592,6 @@ function subSeriesOrderFor(
       'Deep Space Nine': 4,
       Voyager: 5,
       'The Original Series': 6,
-    };
-    return orderMap[subSeries] ?? 50;
-  }
-  if (series === 'Read With Me (Frankenstein, Pickwick & Carol)') {
-    const orderMap: Record<string, number> = {
-      Frankenstein: 1,
-      'The Pickwick Papers': 2,
-      'A Christmas Carol': 3,
-      'Other Readings': 4,
     };
     return orderMap[subSeries] ?? 50;
   }
