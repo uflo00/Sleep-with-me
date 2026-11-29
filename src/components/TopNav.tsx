@@ -1,5 +1,5 @@
 import React from 'react';
-import { MoonStar, Rss, SunDim } from 'lucide-react';
+import { Download, MoonStar, Rss, SunDim } from 'lucide-react';
 import { SleepBrandMark } from './SleepBrandMark';
 
 export type NavTab = 'home' | 'series' | 'continue';
@@ -11,6 +11,8 @@ interface TopNavProps {
   onToggleBedsideDim: () => void;
   usingFreeFeeds?: boolean;
   onOpenFeeds?: () => void;
+  canInstallApp?: boolean;
+  onInstallApp?: () => void;
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string }> = [
@@ -26,6 +28,8 @@ export function TopNav({
   onToggleBedsideDim,
   usingFreeFeeds = true,
   onOpenFeeds,
+  canInstallApp = false,
+  onInstallApp,
 }: TopNavProps) {
   return (
     <header className="sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 backdrop-blur-md">
@@ -42,7 +46,7 @@ export function TopNav({
           </span>
         </button>
 
-        {/* Zone 2: 4 Clean Single-Line Nav Links */}
+        {/* Zone 2: 3 Clean Single-Line Nav Links */}
         <nav
           aria-label="Primary navigation"
           className="hidden md:flex items-center gap-7 text-sm font-medium"
@@ -72,8 +76,21 @@ export function TopNav({
           })}
         </nav>
 
-        {/* Zone 3: Feeds & Bedside Dim Actions */}
+        {/* Zone 3: Install, Feeds & Bedside Dim Actions */}
         <div className="flex items-center gap-2 shrink-0">
+          {canInstallApp && onInstallApp && (
+            <button
+              type="button"
+              onClick={onInstallApp}
+              aria-label="Install Sleep With Me app"
+              title="Install Sleep With Me app"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#A288D9]/40 bg-[#1B1530] px-2.5 py-2 text-xs font-medium text-[#E4DFF0] transition-colors whitespace-nowrap shrink-0 hover:border-[#B8A3E3]/70 hover:bg-[#241C40] hover:text-white sm:px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+            >
+              <Download className="h-3.5 w-3.5 shrink-0 text-[#E3C578]" />
+              <span className="hidden sm:inline">Install</span>
+            </button>
+          )}
+
           {onOpenFeeds && (
             <button
               type="button"

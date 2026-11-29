@@ -7,6 +7,7 @@ import type {
   UnifiedEpisode,
 } from './types/podcast';
 import { useBedtimePlayer } from './hooks/useBedtimePlayer';
+import { usePwaInstall } from './hooks/usePwaInstall';
 import { loadClientCatalog, updateMappingViaGemini } from './lib/catalog';
 import {
   computeContinueSeriesItems,
@@ -45,6 +46,7 @@ import { EpisodeRow } from './components/EpisodeRow';
 import { EpisodeDetailView } from './components/EpisodeDetailView';
 import { PlayerDock } from './components/PlayerDock';
 import { FeedSetupModal } from './components/FeedSetupModal';
+import { InstallAppModal } from './components/InstallAppModal';
 
 const TYPE_FILTERS: Array<{ id: TypeFilter; label: string }> = [
   { id: 'all', label: 'All' },
@@ -104,6 +106,15 @@ export default function App() {
   const [seriesPath, setSeriesPath] = useState<SeriesHierarchyPath>(initialRoute.seriesPath);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [bedsideDim, setBedsideDim] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const pwaInstall = usePwaInstall();
+
+  const handleInstallApp = useCallback(async () => {
+    const result = await pwaInstall.promptInstall();
+    if (result === 'ios-guide') {
+      setInstallModalOpen(true);
+    }
+  }, [pwaInstall]);
 
   const routeHydratedRef = useRef(
     !initialRoute.episodeLookupId && initialRoute.rawSeriesSegments.length === 0
@@ -550,6 +561,8 @@ export default function App() {
         onToggleBedsideDim={() => setBedsideDim((d) => !d)}
         usingFreeFeeds={usingFreeFeeds}
         onOpenFeeds={() => setFeedsModalOpen(true)}
+        canInstallApp={pwaInstall.showInstallAction}
+        onInstallApp={handleInstallApp}
       />
 
       <main className="mx-auto max-w-6xl space-y-8 px-4 pb-32 pt-6 sm:px-6">
@@ -1065,6 +1078,11 @@ export default function App() {
         onSwitchToFree={handleSwitchToFree}
         onSwitchToPaid={handleSwitchToPaid}
         onClearPaidFeeds={handleClearPaidFeeds}
+      />
+
+      <InstallAppModal
+        isOpen={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
       />
 
       <PlayerDock
