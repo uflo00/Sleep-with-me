@@ -3,8 +3,8 @@
  *
  * Sources combine official Sleep With Me RSS/PRX series illustrations (Ken Ackerman /
  * Emily Tat), official Sleep With Me archive covers, TV show posters, public-domain
- * classic book illustrations, and cohesive twilight-storybook illustrations for
- * Sleep With Me original series without dedicated feed artwork.
+ * classic book illustrations, and cohesive hand-inked indie-comic editorial illustrations
+ * styled after Sleep With Me's official podcast art for series without dedicated feed artwork.
  */
 
 function normalizeKey(value: string): string {
