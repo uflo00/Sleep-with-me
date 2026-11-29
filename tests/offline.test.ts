@@ -162,6 +162,54 @@ describe('Offline cut resolution & bulk planning', () => {
     assert.equal(next5Plan.targets.length, 5);
   });
 
+  it('picks the next 5 Story episodes in Next 5 story mode without fallback and skips already-downloaded cuts', () => {
+    // Only odd episodes have Story cuts (6 total Story episodes across 12 episodes)
+    const eps = Array.from({ length: 12 }, (_, idx) => {
+      const n = idx + 1;
+      return makeEpisode({
+        id: `nuns-${n}`,
+        episodeOrder: n,
+        storyCut: n % 2 === 1 ? makeCut('story', 2400) : null,
+      });
+    });
+
+    const next5Story = planBulkDownload({
+      episodes: eps,
+      preferredCut: 'story',
+      fallbackToOtherCut: false,
+      scope: 'next_5',
+      progressMap: {},
+      targetLap: 1,
+      downloadedMap: {},
+    });
+
+    assert.equal(next5Story.targets.length, 5);
+    assert.deepEqual(
+      next5Story.targets.map((t) => `${t.episode.id}:${t.cut.kind}`),
+      ['nuns-1:story', 'nuns-3:story', 'nuns-5:story', 'nuns-7:story', 'nuns-9:story']
+    );
+
+    // If nuns-1 is already downloaded, Next 5 grabs the next 5 un-downloaded Story episodes (including nuns-11)
+    const next5AfterFirst = planBulkDownload({
+      episodes: eps,
+      preferredCut: 'story',
+      fallbackToOtherCut: false,
+      scope: 'next_5',
+      progressMap: {},
+      targetLap: 1,
+      downloadedMap: {
+        'nuns-1::story': makeMeta(eps[0], 'story', 38_000_000),
+      },
+    });
+
+    assert.equal(next5AfterFirst.targets.length, 5);
+    assert.equal(next5AfterFirst.alreadyDownloadedCount, 1);
+    assert.deepEqual(
+      next5AfterFirst.targets.map((t) => t.episode.id),
+      ['nuns-3', 'nuns-5', 'nuns-7', 'nuns-9', 'nuns-11']
+    );
+  });
+
   it('computes scope stats without double-counting dual-cut downloaded episodes', () => {
     const ep1 = makeEpisode({ id: 'ep-1', episodeOrder: 1 });
     const ep2 = makeEpisode({ id: 'ep-2', episodeOrder: 2 });

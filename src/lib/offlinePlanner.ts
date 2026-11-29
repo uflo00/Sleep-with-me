@@ -123,14 +123,16 @@ export function planBulkDownload(params: {
 
   const unplayedList = episodes.filter(isUnplayedOnLap);
 
-  let scoped: UnifiedEpisode[];
-  if (scope === 'unplayed') {
-    scoped = unplayedList;
-  } else if (scope === 'next_5') {
-    scoped = (unplayedList.length > 0 ? unplayedList : episodes).slice(0, 5);
-  } else {
-    scoped = episodes;
-  }
+  const candidates =
+    scope === 'unplayed'
+      ? unplayedList
+      : scope === 'next_5'
+        ? unplayedList.length > 0
+          ? unplayedList
+          : episodes
+        : episodes;
+
+  const targetLimit = scope === 'next_5' ? 5 : Number.POSITIVE_INFINITY;
 
   const targets: BulkDownloadTarget[] = [];
   const alreadyDownloadedKeys: string[] = [];
@@ -138,14 +140,18 @@ export function planBulkDownload(params: {
   let fallbackCount = 0;
   let skippedUnavailableCount = 0;
   let estimatedBytes = 0;
+  let eligibleSeen = 0;
 
-  for (const episode of scoped) {
+  for (const episode of candidates) {
+    if (targets.length >= targetLimit) break;
+
     const resolved = resolveDownloadCut(episode, preferredCut, fallbackToOtherCut);
     if (!resolved) {
       skippedUnavailableCount += 1;
       continue;
     }
 
+    eligibleSeen += 1;
     const key = makeOfflineKey(episode.id, resolved.cut.kind);
     if (downloadedMap[key]) {
       alreadyDownloadedCount += 1;
@@ -171,7 +177,7 @@ export function planBulkDownload(params: {
   }
 
   return {
-    scopeEpisodesCount: scoped.length,
+    scopeEpisodesCount: scope === 'next_5' ? Math.min(5, eligibleSeen) : candidates.length,
     unplayedCount: unplayedList.length,
     targets,
     alreadyDownloadedCount,

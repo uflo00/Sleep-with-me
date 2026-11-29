@@ -158,17 +158,17 @@ export function OfflineDownloadSheet({
 
   const bulkStoryStrictMissing = useMemo(() => {
     if (!target || target.kind !== 'bulk') return 0;
-    const strict = planBulkDownload({
+    const withFallback = planBulkDownload({
       episodes: target.episodes,
       preferredCut: 'story',
-      fallbackToOtherCut: false,
+      fallbackToOtherCut: true,
       scope,
       progressMap,
       targetLap: target.targetLap,
       downloadedMap,
       activeJobs: jobs,
     });
-    return strict.skippedUnavailableCount;
+    return withFallback.fallbackCount;
   }, [target, scope, progressMap, downloadedMap, jobs]);
 
   const bulkStats = useMemo(() => {
@@ -469,8 +469,9 @@ export function OfflineDownloadSheet({
                   className="h-4 w-4 rounded border-[#B6A5E0]/30 bg-[#100E1B] accent-[#E3C578]"
                 />
                 <span>
-                  {bulkStoryStrictMissing} episode{bulkStoryStrictMissing === 1 ? '' : 's'} only
-                  have Full — include Full for those
+                  {fallbackToOther
+                    ? `${bulkStoryStrictMissing} episode${bulkStoryStrictMissing === 1 ? '' : 's'} only have Full — including Full for those`
+                    : 'Include Full cut for episodes without Story Only'}
                 </span>
               </label>
             )}
