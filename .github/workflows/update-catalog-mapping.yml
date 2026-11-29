@@ -1,0 +1,59 @@
+name: Update Catalog Mapping
+
+on:
+  schedule:
+    # Run hourly at :17 past to pick up newly released episodes cleanly
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: update-catalog-mapping
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-mapping:
+    name: Classify New Episodes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-package-lock
+
+      - name: Sync new episodes into data/catalog-updates.jsonl
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          SWM_FULL_FEED_URL: ${{ secrets.SWM_FULL_FEED_URL }}
+          SWM_BONUS_FEED_URL: ${{ secrets.SWM_BONUS_FEED_URL }}
+          SWM_STORY_FEED_URL: ${{ secrets.SWM_STORY_FEED_URL }}
+          SWM_ALLNIGHT_FEED_URL: ${{ secrets.SWM_ALLNIGHT_FEED_URL }}
+          SWM_SNORETREK_FEED_URL: ${{ secrets.SWM_SNORETREK_FEED_URL }}
+          SWM_GBBO_FEED_URL: ${{ secrets.SWM_GBBO_FEED_URL }}
+        run: npm run sync-mapping
+
+      - name: Commit and push appended catalog updates
+        run: |
+          if git diff --quiet data/catalog-updates.jsonl; then
+            echo "No new catalog mapping lines to commit."
+            exit 0
+          fi
+
+          ADDED_LINES=$(git diff --numstat data/catalog-updates.jsonl | awk '{print $1}')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/catalog-updates.jsonl
+          git commit -m "chore(mapping): append ${ADDED_LINES:-new} classified episode(s) [skip ci]"
+          git pull --rebase origin main
+          git push origin main

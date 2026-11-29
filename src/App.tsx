@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { CloudOff, RefreshCw, Rss, Sparkles, X } from 'lucide-react';
+import { CloudOff, RefreshCw, Rss } from 'lucide-react';
 import {
   EMPTY_SERIES_PATH,
   type CutKind,
@@ -46,8 +46,6 @@ export default function App() {
     loadingStatus,
     refreshing,
     error,
-    autoMapStatus,
-    autoMapError,
     refreshCatalog,
     savePaidFeedsConfig,
     switchToFreeFeeds,
@@ -56,7 +54,6 @@ export default function App() {
   } = useCatalog();
 
   const [feedsModalOpen, setFeedsModalOpen] = useState(false);
-  const [dismissedAutoMapError, setDismissedAutoMapError] = useState<string | null>(null);
   const [bedsideDim, setBedsideDim] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [offlineSheetTarget, setOfflineSheetTarget] = useState<OfflineSheetTarget | null>(null);
@@ -327,9 +324,6 @@ export default function App() {
     selectTab('downloads');
   }, [selectTab]);
 
-  const visibleAutoMapError =
-    autoMapError && autoMapError !== dismissedAutoMapError ? autoMapError : null;
-
   const showDownloadsDirectly = activeTab === 'downloads' && !detailEpisode;
 
   return (
@@ -511,34 +505,6 @@ export default function App() {
                     <span>Edit Feed URLs</span>
                   </button>
                 </div>
-              </div>
-            )}
-
-            {!loading && autoMapStatus && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="flex items-center gap-2.5 rounded-xl border border-[#A288D9]/25 bg-[#100E1B] px-4 py-3 text-xs text-[#C9C1DC]"
-              >
-                <Sparkles className="h-4 w-4 shrink-0 animate-pulse text-[#A288D9]" />
-                <span>{autoMapStatus}</span>
-              </div>
-            )}
-
-            {!loading && visibleAutoMapError && (
-              <div
-                role="alert"
-                className="flex items-center justify-between gap-3 rounded-xl border border-[#E3C578]/30 bg-[#100E1B] px-4 py-3 text-xs text-[#E3C578]"
-              >
-                <span>{visibleAutoMapError}</span>
-                <button
-                  type="button"
-                  onClick={() => setDismissedAutoMapError(autoMapError)}
-                  aria-label="Dismiss mapping notice"
-                  className="rounded p-1 text-[#9D94B4] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
-                >
-                  <X className="h-4 w-4" />
-                </button>
               </div>
             )}
 

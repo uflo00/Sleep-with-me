@@ -37,5 +37,4 @@ export {
   fetchServerMapping,
   fetchServerMappingMeta,
   loadClientCatalog,
-  updateMappingViaGemini,
 } from './client';

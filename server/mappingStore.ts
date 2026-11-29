@@ -9,7 +9,6 @@ import type {
 import {
   fetchRemoteUpdatesJsonl,
   getGitHubMappingSyncConfig,
-  pushAppendedUpdatesToGitHub,
 } from './githubMappingSync.ts';
 import {
   appendEpisodeJsonlText,
@@ -182,15 +181,13 @@ export async function readMappingFile(): Promise<CatalogMappingFile> {
 
 /**
  * Appends newly classified episodes to the append-only `data/catalog-updates.jsonl` log
- * (serialized to prevent concurrent write races) and pushes the update to GitHub when
- * `GITHUB_MAPPING_TOKEN` is configured so Cloud Run cold starts never lose classifications.
+ * (serialized to prevent concurrent write races). Used by the scheduled GitHub Action
+ * (`npm run sync-mapping`).
  */
 export function mergeMappingEntriesAtomic(
   newEntries: Record<string, EpisodeMappingEntry>
-): Promise<{ updatedCount: number; mappingUpdatedAt: string; persistedToGitHub: boolean }> {
+): Promise<{ updatedCount: number; mappingUpdatedAt: string }> {
   const run = async () => {
-    await ensureRemoteUpdatesSynced();
-
     const { seed, baseEntries, baseIds } = await loadBaseCatalog();
     const incomingList = Object.values(newEntries);
     const localUpdatesText = await readTextIfExists(UPDATES_EPISODES_PATH);
@@ -200,7 +197,6 @@ export function mergeMappingEntriesAtomic(
       return {
         updatedCount: 0,
         mappingUpdatedAt: current.updatedAt,
-        persistedToGitHub: false,
       };
     }
 
@@ -210,44 +206,14 @@ export function mergeMappingEntriesAtomic(
       return {
         updatedCount: 0,
         mappingUpdatedAt: current.updatedAt,
-        persistedToGitHub: false,
       };
     }
 
-    // Pure append locally
     await fs.mkdir(DATA_DIR, { recursive: true });
     const needsLeadingNewline =
       localUpdatesText.length > 0 && !localUpdatesText.endsWith('\n');
     const chunk = `${needsLeadingNewline ? '\n' : ''}${serializeEpisodeJsonl(addedEntries)}`;
     await fs.appendFile(UPDATES_EPISODES_PATH, chunk, 'utf8');
-
-    let persistedToGitHub = false;
-    const syncConfig = getGitHubMappingSyncConfig();
-    if (syncConfig.writeEnabled) {
-      try {
-        const pushRes = await pushAppendedUpdatesToGitHub(addedEntries, baseIds, syncConfig);
-        persistedToGitHub = pushRes.pushed;
-        lastRemoteSyncAt = Date.now();
-        if (pushRes.remoteText !== null) {
-          // Keep local updates log in sync if another Cloud Run instance appended lines too
-          const remoteEntries = parseEpisodeJsonl(pushRes.remoteText);
-          const refreshedLocal = await readTextIfExists(UPDATES_EPISODES_PATH);
-          const { nextText, addedEntries: extraRemote } = appendEpisodeJsonlText(
-            refreshedLocal,
-            remoteEntries,
-            baseIds
-          );
-          if (extraRemote.length > 0) {
-            await writeUpdatesAtomic(nextText);
-          }
-        }
-      } catch (err) {
-        console.warn(
-          '[mappingStore] Unable to persist catalog-updates.jsonl to GitHub:',
-          err instanceof Error ? err.message : err
-        );
-      }
-    }
 
     const finalUpdatesText = await readTextIfExists(UPDATES_EPISODES_PATH);
     const finalMapping = buildCatalogMapping(
@@ -259,7 +225,6 @@ export function mergeMappingEntriesAtomic(
     return {
       updatedCount: addedEntries.length,
       mappingUpdatedAt: finalMapping.updatedAt,
-      persistedToGitHub,
     };
   };
 

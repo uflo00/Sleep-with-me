@@ -78,7 +78,7 @@ jobs:
           region: ${{ env.GCP_REGION }}
           service: ${{ env.CLOUD_RUN_SERVICE }}
           source: .
-          env_vars: "NODE_ENV=production${{ secrets.GEMINI_API_KEY != '' && format(',GEMINI_API_KEY={0}', secrets.GEMINI_API_KEY) || '' }}${{ secrets.GITHUB_MAPPING_TOKEN != '' && format(',GITHUB_MAPPING_TOKEN={0}', secrets.GITHUB_MAPPING_TOKEN) || '' }}"
+          env_vars: 'NODE_ENV=production'
           flags: '--allow-unauthenticated'
 
       - name: Verify live staging endpoints

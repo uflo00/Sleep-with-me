@@ -18,11 +18,12 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 ```text
 ├── server.ts                  # Thin Express entrypoint (API routes, static dist, Vite dev middleware)
 ├── server/
-│   ├── mappingStore.ts        # Serialized append-only JSONL mapping persistence & input validation
+│   ├── mappingStore.ts        # Append-only JSONL mapping loader & serialized local writer
 │   ├── mappingFormat.ts       # Pure JSONL parser, serializer, merger & CatalogMappingFile assembler
-│   ├── githubMappingSync.ts   # Optional GitHub cold-start sync & [skip ci] append persistence
+│   ├── githubMappingSync.ts   # Read-only GitHub cold-start & 5-min sync for catalog-updates.jsonl
+│   ├── syncCatalogMapping.ts  # CLI runner used by the hourly GitHub Action to classify new episodes
 │   ├── compactMapping.ts      # One-command compaction of catalog-updates.jsonl into catalog-episodes.jsonl
-│   ├── geminiClassifier.ts    # Optional Gemini classifier for newly published RSS episodes
+│   ├── geminiClassifier.ts    # Gemini classifier for newly published RSS episodes
 │   └── publicFeedProxy.ts     # Cached proxy for public Sleep With Me RSS feeds
 ├── data/
 │   ├── catalog-taxonomy.json  # Canonical categories, series & sub-series seed
@@ -43,9 +44,9 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 │   ├── hooks/
 │   │   ├── useBedtimePlayer.ts# HTMLAudioElement orchestrator
 │   │   ├── usePlayerLibrary.ts# Validated localStorage persistence for progress & preferences
-│   │   ├── useSleepTimer.ts   # Countdown & 15-second fade-out sleep timer
+│   │   ├── useSleepTimer.ts   # Wall-clock bedtime sleep timer & 15-second fade-out
 │   │   ├── useMediaSession.ts # Lockscreen & headphone Media Session sync
-│   │   ├── useCatalog.ts      # Abortable feed loading & background Gemini auto-mapping
+│   │   ├── useCatalog.ts      # Abortable feed loading & IndexedDB caching
 │   │   ├── useAppRouting.ts   # Bidirectional History API sync
 │   │   └── usePwaInstall.ts   # PWA install prompt & iOS Home Screen detection
 │   └── components/            # Modular React UI components & accessible ModalDialog/ErrorBoundary
@@ -62,7 +63,7 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 
 ```bash
 npm install
-cp .env.example .env.local   # optional: configure GEMINI_API_KEY or dev feed URLs
+cp .env.example .env.local   # optional: configure dev feed URLs or GEMINI_API_KEY for sync-mapping
 npm run dev
 ```
 
@@ -77,6 +78,7 @@ The server starts on `http://localhost:3000` with Vite middleware in development
 | `npm test` | Run unit tests (`tsx --test tests/*.test.ts`) |
 | `npm run build` | Build production client bundle to `dist/` |
 | `npm start` | Serve production `dist/` + API routes (`NODE_ENV=production tsx server.ts`) |
+| `npm run sync-mapping` | Fetch configured RSS feeds, classify unmapped episodes via Gemini, and append to `data/catalog-updates.jsonl` |
 | `npm run compact-mapping` | Merge `data/catalog-updates.jsonl` into `data/catalog-episodes.jsonl` and refresh taxonomy |
 
 ## Environment Variables
@@ -84,10 +86,9 @@ The server starts on `http://localhost:3000` with Vite middleware in development
 See [`.env.example`](./.env.example):
 
 - `PORT` — Server listen port (default `3000`, `8080` in Docker / Cloud Run).
-- `GEMINI_API_KEY` *(optional)* — Enables `POST /api/mapping/update` to classify newly published RSS episodes via Gemini. Without it, the player works normally using `data/catalog-episodes.jsonl` and local classification rules.
+- `GEMINI_API_KEY` *(GitHub Actions Secret / local CLI)* — Used by `.github/workflows/update-catalog-mapping.yml` (`npm run sync-mapping`) to classify newly published RSS episodes into `data/catalog-updates.jsonl`. Not required on Cloud Run.
 - `GEMINI_MODEL` *(optional)* — Override the Gemini model name used for episode classification.
-- `GITHUB_MAPPING_TOKEN` *(optional)* — Fine-grained GitHub PAT (`Contents: Read & Write`) so ephemeral Cloud Run containers persist newly appended lines in `data/catalog-updates.jsonl` back to GitHub with `[skip ci]` and stay synced across cold starts/deploys.
-- `SWM_FULL_FEED_URL`, `SWM_BONUS_FEED_URL`, `SWM_STORY_FEED_URL` *(optional, dev only)* — Pre-populate feed URLs during `vite serve` (never bundled into production builds).
+- `SWM_FULL_FEED_URL`, `SWM_BONUS_FEED_URL`, `SWM_STORY_FEED_URL`, `SWM_ALLNIGHT_FEED_URL`, `SWM_SNORETREK_FEED_URL`, `SWM_GBBO_FEED_URL` *(GitHub Actions Secrets / optional local dev)* — Feed URLs read by the hourly `update-catalog-mapping.yml` workflow (never bundled into production builds or exposed to browsers).
 
 ## Deployment
 

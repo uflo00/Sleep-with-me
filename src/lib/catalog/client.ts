@@ -1,9 +1,7 @@
 import type {
   CatalogMappingFile,
   CatalogResponse,
-  EpisodeMappingEntry,
   FeedKind,
-  UnmappedFeedItem,
 } from '../../types/podcast';
 import { readCachedCatalog, writeCachedCatalog } from '../catalogCache';
 import { getFeedSignature, getPublicFeedProxyPath, type FeedConfig } from '../feedConfig';
@@ -12,7 +10,6 @@ import { LOCAL_ARTWORK, parseRssFeed, type ParsedFeed } from './rssParser';
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const FEED_FETCH_TIMEOUT_MS = 25_000;
-const GEMINI_BATCH_LIMIT = 25;
 
 function createTimeoutSignal(parentSignal?: AbortSignal): AbortSignal {
   const timeoutSignal = AbortSignal.timeout(FEED_FETCH_TIMEOUT_MS);
@@ -78,42 +75,6 @@ export async function fetchServerMappingMeta(
   } catch {
     return null;
   }
-}
-
-export async function updateMappingViaGemini(
-  items: UnmappedFeedItem[],
-  signal?: AbortSignal
-): Promise<{
-  updatedCount: number;
-  entries: Record<string, EpisodeMappingEntry>;
-} | null> {
-  if (items.length === 0) return null;
-  const res = await fetch('/api/mapping/update', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: items.slice(0, GEMINI_BATCH_LIMIT) }),
-    signal,
-  });
-
-  let payload: unknown = null;
-  try {
-    payload = await res.json();
-  } catch {
-    // Handle non-JSON 502/504 proxy responses cleanly
-  }
-
-  if (!res.ok) {
-    const errorMsg =
-      payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string'
-        ? payload.error
-        : `Auto-mapping failed (HTTP ${res.status})`;
-    throw new Error(errorMsg);
-  }
-
-  return payload as {
-    updatedCount: number;
-    entries: Record<string, EpisodeMappingEntry>;
-  };
 }
 
 export async function loadClientCatalog(
