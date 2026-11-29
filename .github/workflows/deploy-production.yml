@@ -61,7 +61,80 @@ jobs:
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Migrate AI Studio source annotation if present (one-time)
+        id: migrate
+        run: |
+          set -euo pipefail
+          if ! gcloud run services describe "$CLOUD_RUN_SERVICE" \
+            --region "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID" \
+            --format=export > service.yaml 2>/dev/null; then
+            echo "Service does not exist yet; using standard source deploy."
+            echo "replaced=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          HAS_SOURCES=$(yq '.spec.template.metadata.annotations."run.googleapis.com/sources" != null' service.yaml)
+          if [ "$HAS_SOURCES" != "true" ]; then
+            echo "No legacy AI Studio run.googleapis.com/sources annotation found."
+            echo "replaced=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "Detected legacy AI Studio run.googleapis.com/sources annotation; performing atomic service replace."
+
+          # Ensure Artifact Registry repo exists in target region
+          if ! gcloud artifacts repositories describe cloud-run-source-deploy \
+            --location "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID" >/dev/null 2>&1; then
+            gcloud artifacts repositories create cloud-run-source-deploy \
+              --repository-format=docker \
+              --location "$GCP_REGION" \
+              --project "$GCP_PROJECT_ID"
+          fi
+
+          export IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/cloud-run-source-deploy/${CLOUD_RUN_SERVICE}:${GITHUB_SHA}"
+          gcloud builds submit \
+            --project "$GCP_PROJECT_ID" \
+            --tag "$IMAGE" \
+            .
+
+          yq -i 'del(.spec.template.metadata.annotations."run.googleapis.com/sources")' service.yaml
+          yq -i 'del(.spec.template.metadata.name)' service.yaml
+
+          HAS_SCRATCH=$(yq '[.spec.template.spec.containers[] | select(.image == "scratch")] | length' service.yaml)
+          if [ "$HAS_SCRATCH" -gt 0 ]; then
+            yq -i '(.spec.template.spec.containers[] | select(.image == "scratch")).image = env(IMAGE)' service.yaml
+          else
+            yq -i '.spec.template.spec.containers[0].image = env(IMAGE)' service.yaml
+          fi
+
+          # Ensure NODE_ENV=production on the deployed container and route 100% traffic to latest revision
+          yq -i '
+            .spec.template.spec.containers[0].env = (
+              (.spec.template.spec.containers[0].env // [])
+              | map(select(.name != "NODE_ENV"))
+              + [{"name": "NODE_ENV", "value": "production"}]
+            )
+          ' service.yaml
+          yq -i '.spec.traffic = [{"percent": 100, "latestRevision": true}]' service.yaml
+
+          gcloud run services replace service.yaml \
+            --region "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID"
+
+          URL=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
+            --region "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID" \
+            --format='value(status.url)')
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "replaced=true" >> "$GITHUB_OUTPUT"
+
       - name: Deploy source to Cloud Run Production
+        if: steps.migrate.outputs.replaced != 'true'
         id: deploy
         uses: google-github-actions/deploy-cloudrun@v2
         with:
@@ -74,13 +147,15 @@ jobs:
 
       - name: Verify live production endpoints
         run: |
-          URL="${{ steps.deploy.outputs.url }}"
+          URL="${{ steps.migrate.outputs.url || steps.deploy.outputs.url }}"
           echo "PRODUCTION_CLOUD_RUN_URL=$URL"
           curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
           curl -fsS -o /dev/null -w "GET /series -> HTTP %{http_code}\n" "$URL/series"
           curl -fsS -w "\nGET /api/mapping/meta -> HTTP %{http_code}\n" "$URL/api/mapping/meta"
           curl -fsS "$URL/api/public-feed/full" | grep -q "<item" && echo "GET /api/public-feed/full -> RSS OK"
           curl -fsS "$URL/api/public-feed/story" | grep -q "<item" && echo "GET /api/public-feed/story -> RSS OK"
+          echo "--- Custom domain check ---"
+          curl -fsS -w "\nGET https://sleepwithme.ai.studio/api/mapping/meta -> HTTP %{http_code}\n" "https://sleepwithme.ai.studio/api/mapping/meta"
           {
             echo "### Production Deployment Ready"
             echo ""
