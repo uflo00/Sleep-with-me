@@ -61,10 +61,10 @@ export function TopNav({
           type="button"
           onClick={() => onSelectTab('home')}
           aria-label="Sleep With Me — Go to Latest"
-          className="flex shrink-0 items-center gap-2.5 whitespace-nowrap rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          className="flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:gap-2.5"
         >
-          <SleepBrandMark className="h-8 w-8 shrink-0" />
-          <span className="shrink-0 whitespace-nowrap font-display text-lg font-semibold tracking-tight text-[#E4DFF0]">
+          <SleepBrandMark className="h-7 w-7 shrink-0 sm:h-8 sm:w-8" />
+          <span className="shrink-0 whitespace-nowrap font-display text-base font-semibold tracking-tight text-[#E4DFF0] sm:text-lg">
             Sleep With Me
           </span>
         </button>
@@ -100,17 +100,17 @@ export function TopNav({
         </nav>
 
         {/* Zone 3: Install, Feeds & Bedside Dim Actions */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {canInstallApp && onInstallApp && (
             <button
               type="button"
               onClick={onInstallApp}
               aria-label="Install Sleep With Me app"
               title="Install Sleep With Me app"
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#A288D9]/40 bg-[#1B1530] px-2.5 py-2 text-xs font-medium text-[#E4DFF0] transition-colors hover:border-[#B8A3E3]/70 hover:bg-[#241C40] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3"
+              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#A288D9]/45 bg-[#1B1530] px-2.5 py-2 text-[11px] font-medium text-[#E4DFF0] transition-colors hover:border-[#B8A3E3]/70 hover:bg-[#241C40] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3 sm:text-xs"
             >
               <Download className="h-3.5 w-3.5 shrink-0 text-[#E3C578]" />
-              <span className="hidden sm:inline">Install</span>
+              <span>Install</span>
             </button>
           )}
 
@@ -124,7 +124,7 @@ export function TopNav({
               title={
                 usingFreeFeeds ? 'Set up paid Sleep With Me Plus feeds' : 'Manage podcast feeds'
               }
-              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3 ${
+              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3 sm:text-xs ${
                 usingFreeFeeds
                   ? 'border-[#A288D9]/35 bg-[#161226] text-[#D3CCE3] hover:border-[#A288D9]/60 hover:text-white'
                   : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'
@@ -140,7 +140,7 @@ export function TopNav({
             onClick={onToggleBedsideDim}
             aria-pressed={bedsideDim}
             aria-label={bedsideDim ? 'Disable Bedside Dim' : 'Enable Bedside Dim'}
-            className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3.5 ${
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3.5 ${
               bedsideDim
                 ? 'border-[#E3C578]/40 bg-[#E3C578]/12 text-[#E3C578]'
                 : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'

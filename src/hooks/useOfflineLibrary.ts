@@ -31,7 +31,9 @@ interface QueuedTask {
 }
 
 interface WakeLockSentinelLike {
+  released?: boolean;
   release: () => Promise<void>;
+  addEventListener?: (type: 'release', listener: () => void) => void;
 }
 
 function isAbortError(err: unknown): boolean {
@@ -87,6 +89,7 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
   );
   const [hydrated, setHydrated] = useState(false);
   const [downloadedMap, setDownloadedMap] = useState<Record<string, OfflineDownloadMeta>>({});
+  const [downloadedVersion, setDownloadedVersion] = useState(0);
   const [jobs, setJobs] = useState<Record<string, DownloadJobState>>({});
   const [preferences, setPreferences] = useState<OfflinePreferences>(() => readOfflinePreferences());
   const [storageEstimate, setStorageEstimate] = useState<StorageEstimateInfo | null>(null);
@@ -121,6 +124,7 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
         map[item.key] = item;
       }
       setDownloadedMap(map);
+      setDownloadedVersion((v) => v + 1);
       setStorageEstimate(est);
       setHydrated(true);
     };
@@ -159,9 +163,22 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
       wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
     };
     if (shouldHold) {
-      if (!wakeLockRef.current && nav.wakeLock?.request) {
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState &&
+        document.visibilityState !== 'visible'
+      ) {
+        return;
+      }
+      if ((!wakeLockRef.current || wakeLockRef.current.released) && nav.wakeLock?.request) {
         try {
-          wakeLockRef.current = await nav.wakeLock.request('screen');
+          const sentinel = await nav.wakeLock.request('screen');
+          sentinel.addEventListener?.('release', () => {
+            if (wakeLockRef.current === sentinel) {
+              wakeLockRef.current = null;
+            }
+          });
+          wakeLockRef.current = sentinel;
         } catch {
           // Wake lock optional; ignore permission / unsupported errors
         }
@@ -176,6 +193,22 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
       }
     }
   }, []);
+
+  // Re-acquire Screen Wake Lock when returning to the foreground with active downloads
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (
+        document.visibilityState === 'visible' &&
+        (activeControllersRef.current.size > 0 || queueRef.current.length > 0)
+      ) {
+        void syncWakeLock(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [syncWakeLock]);
 
   const pumpQueueRef = useRef<() => void>(() => {});
 
@@ -249,6 +282,7 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
 
         if (mountedRef.current) {
           setDownloadedMap((prev) => ({ ...prev, [task.key]: savedMeta }));
+          setDownloadedVersion((v) => v + 1);
           setJobs((prev) => {
             if (!(task.key in prev)) return prev;
             const next = { ...prev };
@@ -453,6 +487,9 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
         return changed ? next : prev;
       });
       await deleteOfflineAudioBatch(keys);
+      if (mountedRef.current) {
+        setDownloadedVersion((v) => v + 1);
+      }
       await refreshStorageEstimate();
     },
     [cancelDownloadKeys, refreshStorageEstimate]
@@ -470,6 +507,9 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
     setDownloadedMap({});
     setJobs({});
     await clearAllOfflineAudio();
+    if (mountedRef.current) {
+      setDownloadedVersion((v) => v + 1);
+    }
     await refreshStorageEstimate();
   }, [cancelAllDownloads, refreshStorageEstimate]);
 
@@ -514,6 +554,7 @@ export function useOfflineLibrary(usingFreeFeeds: boolean) {
     isOnline,
     hydrated,
     downloadedMap,
+    downloadedVersion,
     downloadedMetaList,
     downloadedEpisodeCount,
     totalDownloadedBytes,

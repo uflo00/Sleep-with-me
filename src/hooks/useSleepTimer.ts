@@ -1,12 +1,19 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { SleepTimerOption } from '../types/podcast';
+import {
+  evaluateSleepTimerClock,
+  pauseSleepTimerClock,
+  resumeSleepTimerClock,
+  type SleepTimerClock,
+} from '../lib/sleepTimer';
 
-const FADE_WINDOW_SEC = 15;
-const MIN_FADE_VOLUME = 0.05;
+const TIMER_POLL_INTERVAL_MS = 500;
 
 /**
- * Manages the bedtime sleep timer with a gentle 15-second fade-out while playing.
- * Side effects (volume fade & pause) run cleanly outside React state updaters.
+ * Manages the bedtime sleep timer with wall-clock accuracy and a gentle 15-second
+ * fade-out on platforms that support programmatic volume. Evaluates on both interval
+ * ticks and `<audio>` `timeupdate` events so locked screens on iOS/Android still pause
+ * reliably even when background `setInterval` timers are throttled.
  */
 export function useSleepTimer(
   audioRef: RefObject<HTMLAudioElement | null>,
@@ -18,50 +25,96 @@ export function useSleepTimer(
   const sleepTimerModeRef = useRef<SleepTimerOption>(sleepTimerMode);
   sleepTimerModeRef.current = sleepTimerMode;
 
+  const clockRef = useRef<SleepTimerClock | null>(null);
+  const lastReportedSecRef = useRef<number | null>(null);
+
+  const evaluateNow = useCallback(() => {
+    const clock = clockRef.current;
+    if (!clock) return;
+
+    const snapshot = evaluateSleepTimerClock(clock, Date.now());
+    const audio = audioRef.current;
+
+    if (snapshot.expired) {
+      clockRef.current = null;
+      lastReportedSecRef.current = null;
+      if (audio) {
+        audio.pause();
+        audio.volume = 1;
+      }
+      setSleepRemainingSec(null);
+      setSleepTimerMode('off');
+      return;
+    }
+
+    if (audio && clock.playingSinceMs !== null) {
+      if (Math.abs(audio.volume - snapshot.targetVolume) > 0.005) {
+        audio.volume = snapshot.targetVolume;
+      }
+    }
+
+    if (lastReportedSecRef.current !== snapshot.remainingSec) {
+      lastReportedSecRef.current = snapshot.remainingSec;
+      setSleepRemainingSec(snapshot.remainingSec);
+    }
+  }, [audioRef]);
+
+  const handleAudioPlay = useCallback(() => {
+    if (!clockRef.current) return;
+    clockRef.current = resumeSleepTimerClock(clockRef.current, Date.now());
+    evaluateNow();
+  }, [evaluateNow]);
+
+  const handleAudioPause = useCallback(() => {
+    if (!clockRef.current) return;
+    clockRef.current = pauseSleepTimerClock(clockRef.current, Date.now());
+    evaluateNow();
+  }, [evaluateNow]);
+
   useEffect(() => {
     if (sleepTimerMode === 'off') {
+      clockRef.current = null;
+      lastReportedSecRef.current = null;
       setSleepRemainingSec(null);
       if (audioRef.current) audioRef.current.volume = 1;
       return;
     }
 
     if (sleepTimerMode === 'end') {
+      clockRef.current = null;
+      lastReportedSecRef.current = null;
       setSleepRemainingSec(null);
       return;
     }
 
-    let remaining = sleepTimerMode * 60;
-    setSleepRemainingSec(remaining);
+    const totalMs = sleepTimerMode * 60 * 1000;
+    const now = Date.now();
+    const audio = audioRef.current;
+    const currentlyPlaying = Boolean(
+      isPlayingRef.current || (audio && !audio.paused && !audio.ended)
+    );
 
-    const interval = window.setInterval(() => {
-      if (!isPlayingRef.current) return; // count down only while listening
+    clockRef.current = {
+      bankedRemainingMs: totalMs,
+      playingSinceMs: currentlyPlaying ? now : null,
+    };
+    const initialSec = Math.ceil(totalMs / 1000);
+    lastReportedSecRef.current = initialSec;
+    setSleepRemainingSec(initialSec);
 
-      remaining -= 1;
-      const audio = audioRef.current;
-
-      if (remaining <= 0) {
-        if (audio) {
-          audio.pause();
-          audio.volume = 1;
-        }
-        setSleepRemainingSec(null);
-        setSleepTimerMode('off');
-        return;
+    const interval = window.setInterval(evaluateNow, TIMER_POLL_INTERVAL_MS);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        evaluateNow();
       }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
-      if (audio) {
-        if (remaining <= FADE_WINDOW_SEC) {
-          audio.volume = Math.max(MIN_FADE_VOLUME, remaining / FADE_WINDOW_SEC);
-        } else if (audio.volume !== 1) {
-          audio.volume = 1;
-        }
-      }
-
-      setSleepRemainingSec(remaining);
-    }, 1000);
-
-    return () => window.clearInterval(interval);
-  }, [audioRef, isPlayingRef, sleepTimerMode]);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [audioRef, evaluateNow, isPlayingRef, sleepTimerMode]);
 
   return {
     sleepTimerMode,
@@ -69,5 +122,8 @@ export function useSleepTimer(
     setSleepTimerMode,
     sleepRemainingSec,
     setSleepRemainingSec,
+    evaluateSleepTimer: evaluateNow,
+    handleAudioPlay,
+    handleAudioPause,
   };
 }

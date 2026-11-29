@@ -9,6 +9,9 @@ interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
 }
 
+const INSTALL_BANNER_DISMISS_KEY = 'swm_install_promo_dismissed_at_v1';
+export const INSTALL_BANNER_SNOOZE_MS = 14 * 24 * 60 * 60 * 1000;
+
 // Capture early `beforeinstallprompt` events fired before React mounts
 let earlyDeferredPrompt: BeforeInstallPromptEvent | null = null;
 if (typeof window !== 'undefined') {
@@ -28,15 +31,38 @@ function detectStandalone(): boolean {
   );
 }
 
-function detectIos(): boolean {
-  if (typeof window === 'undefined') return false;
-  const ua = window.navigator.userAgent || '';
-  const isClassicIos = /iPad|iPhone|iPod/i.test(ua);
-  const isIpadOs =
-    window.navigator.platform === 'MacIntel' &&
-    typeof window.navigator.maxTouchPoints === 'number' &&
-    window.navigator.maxTouchPoints > 1;
+export function detectIosDevice(userAgent: string, platform = '', maxTouchPoints = 0): boolean {
+  const isClassicIos = /iPad|iPhone|iPod/i.test(userAgent);
+  const isIpadOs = platform === 'MacIntel' && maxTouchPoints > 1;
   return isClassicIos || isIpadOs;
+}
+
+export function detectIosNonSafariBrowser(userAgent: string): boolean {
+  return /CriOS|FxiOS|EdgiOS|OPiOS/i.test(userAgent);
+}
+
+export function isInstallBannerSnoozed(dismissedAtMs: number | null, nowMs: number): boolean {
+  if (dismissedAtMs === null || !Number.isFinite(dismissedAtMs)) return false;
+  return nowMs - dismissedAtMs < INSTALL_BANNER_SNOOZE_MS;
+}
+
+function readBannerDismissedAt(): number | null {
+  try {
+    const raw = localStorage.getItem(INSTALL_BANNER_DISMISS_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeBannerDismissedAt(timestampMs: number): void {
+  try {
+    localStorage.setItem(INSTALL_BANNER_DISMISS_KEY, String(timestampMs));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function usePwaInstall() {
@@ -44,7 +70,23 @@ export function usePwaInstall() {
     () => earlyDeferredPrompt
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandalone());
-  const [isIos] = useState<boolean>(() => detectIos());
+  const [isIos] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? detectIosDevice(
+          window.navigator.userAgent || '',
+          window.navigator.platform || '',
+          window.navigator.maxTouchPoints || 0
+        )
+      : false
+  );
+  const [isIosNonSafari] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? detectIosNonSafariBrowser(window.navigator.userAgent || '')
+      : false
+  );
+  const [bannerDismissed, setBannerDismissed] = useState<boolean>(() =>
+    isInstallBannerSnoozed(readBannerDismissedAt(), Date.now())
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -88,6 +130,11 @@ export function usePwaInstall() {
   const canPromptNative = !isInstalled && deferredPrompt !== null;
   const showInstallAction = !isInstalled && (canPromptNative || isIos);
 
+  const dismissBanner = useCallback(() => {
+    writeBannerDismissedAt(Date.now());
+    setBannerDismissed(true);
+  }, []);
+
   const promptInstall = useCallback(async (): Promise<
     'accepted' | 'dismissed' | 'ios-guide' | 'unavailable'
   > => {
@@ -118,10 +165,22 @@ export function usePwaInstall() {
     () => ({
       isInstalled,
       isIos,
+      isIosNonSafari,
       canPromptNative,
       showInstallAction,
+      bannerDismissed,
+      dismissBanner,
       promptInstall,
     }),
-    [isInstalled, isIos, canPromptNative, showInstallAction, promptInstall]
+    [
+      isInstalled,
+      isIos,
+      isIosNonSafari,
+      canPromptNative,
+      showInstallAction,
+      bannerDismissed,
+      dismissBanner,
+      promptInstall,
+    ]
   );
 }

@@ -1,20 +1,63 @@
-import { PlusSquare, Share, Smartphone, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Link2, PlusSquare, Share, ShieldCheck, X } from 'lucide-react';
+import {
+  buildBookmarkHashUrl,
+  hasAnyFeedConfigured,
+  type FeedConfig,
+} from '../lib/feedConfig';
 import { ModalDialog } from './ModalDialog';
 import { SleepBrandMark } from './SleepBrandMark';
 
 interface InstallAppModalProps {
   isOpen: boolean;
   onClose: () => void;
+  isIosNonSafari?: boolean;
+  savedPaidFeeds?: FeedConfig;
 }
 
-export function InstallAppModal({ isOpen, onClose }: InstallAppModalProps) {
+export function InstallAppModal({
+  isOpen,
+  onClose,
+  isIosNonSafari = false,
+  savedPaidFeeds,
+}: InstallAppModalProps) {
+  const [copiedBookmark, setCopiedBookmark] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (isOpen) setCopiedBookmark(false);
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, [isOpen]);
+
+  const hasSavedPaid = Boolean(savedPaidFeeds && hasAnyFeedConfigured(savedPaidFeeds));
+
+  const handleCopyBookmark = async () => {
+    if (!savedPaidFeeds || !hasSavedPaid) return;
+    try {
+      await navigator.clipboard.writeText(buildBookmarkHashUrl(savedPaidFeeds));
+      setCopiedBookmark(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedBookmark(false);
+        copyTimerRef.current = null;
+      }, 2500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
   return (
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="install-app-title"
       backdropClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      containerClassName="w-full max-w-md rounded-2xl border border-[#B6A5E0]/20 bg-[#100E1B] p-6 shadow-2xl"
+      containerClassName="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#B6A5E0]/20 bg-[#100E1B] p-6 shadow-2xl"
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -29,7 +72,7 @@ export function InstallAppModal({ isOpen, onClose }: InstallAppModalProps) {
               Install Sleep With Me
             </h2>
             <p className="text-xs text-[#9D94B4]">
-              Add to your Home Screen for a full-screen bedtime player
+              Add to your Home Screen for full-screen bedtime playback &amp; protected downloads
             </p>
           </div>
         </div>
@@ -52,7 +95,9 @@ export function InstallAppModal({ isOpen, onClose }: InstallAppModalProps) {
           <div>
             <p className="font-medium text-[#EAE6F3]">1. Tap the Share button</p>
             <p className="mt-0.5 text-xs text-[#9D94B4]">
-              Look for the square-with-arrow Share icon in Safari&apos;s bottom (or top) toolbar.
+              {isIosNonSafari
+                ? 'Look for the square-with-arrow Share icon in your browser\u2019s address bar (or open this link in Safari).'
+                : 'Look for the square-with-arrow Share icon in Safari\u2019s bottom (or top) toolbar.'}
             </p>
           </div>
         </li>
@@ -74,12 +119,40 @@ export function InstallAppModal({ isOpen, onClose }: InstallAppModalProps) {
         </li>
       </ol>
 
-      <div className="mt-4 flex items-center gap-2 rounded-xl border border-[#B6A5E0]/10 bg-[#141024] px-3.5 py-2.5 text-xs text-[#A89FC0]">
-        <Smartphone className="h-4 w-4 shrink-0 text-[#E3C578]" />
+      <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#7FB3D5]/20 bg-[#121626] px-3.5 py-3 text-xs leading-relaxed text-[#BFD7EA]">
+        <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#7FB3D5]" aria-hidden="true" />
         <span>
-          Opens without browser toolbars and remembers your listening progress &amp; feed setup.
+          Home Screen apps are exempt from Safari&apos;s 7-day storage wipe, so your offline
+          episodes, listening history, and feeds stay safe—and playback opens without browser bars.
         </span>
       </div>
+
+      {hasSavedPaid && (
+        <div className="mt-3 space-y-2.5 rounded-xl border border-[#E3C578]/25 bg-[#171322] p-3.5 text-xs">
+          <p className="leading-relaxed text-[#D8CDE8]">
+            <strong className="text-[#E3C578]">Already set up Sleep With Me Plus?</strong> iOS gives
+            Home Screen apps separate storage from Safari. Copy your Private Bookmark first—or open
+            it once inside the installed app—to carry over your paid feeds in one tap.
+          </p>
+          <button
+            type="button"
+            onClick={handleCopyBookmark}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#E3C578]/35 bg-[#0A0813] px-3 py-1.5 text-xs font-medium text-[#E3C578] hover:border-[#E3C578]/65 hover:bg-[#1E1833] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578]"
+          >
+            {copiedBookmark ? (
+              <>
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Copied Private Bookmark</span>
+              </>
+            ) : (
+              <>
+                <Link2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Copy Private Bookmark</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
 
       <div className="mt-5 flex justify-end">
         <button

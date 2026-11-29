@@ -26,6 +26,7 @@ import { DownloadsView } from './components/DownloadsView';
 import { EpisodeDetailView } from './components/EpisodeDetailView';
 import { FeedSetupModal } from './components/FeedSetupModal';
 import { InstallAppModal } from './components/InstallAppModal';
+import { InstallPromoBanner } from './components/InstallPromoBanner';
 import { LatestEpisodesView } from './components/LatestEpisodesView';
 import {
   OfflineDownloadSheet,
@@ -147,7 +148,11 @@ export default function App() {
     );
   }, [episodes, selectedCategory, selectedSeries, typeFilter, cutFilter, searchQuery]);
 
-  const player = useBedtimePlayer(allPlayableEpisodes, homeRecentEpisodes);
+  const player = useBedtimePlayer(
+    allPlayableEpisodes,
+    homeRecentEpisodes,
+    offline.downloadedVersion
+  );
 
   const detailEpisode = useMemo(() => {
     if (!detailEpisodeId) return null;
@@ -368,6 +373,18 @@ export default function App() {
           </div>
         )}
 
+        {/* Proactive calm install banner on iOS & installable browsers (Downloads has its own contextual card) */}
+        {pwaInstall.showInstallAction && !pwaInstall.bannerDismissed && !showDownloadsDirectly && (
+          <InstallPromoBanner
+            variant="global"
+            isIos={pwaInstall.isIos}
+            savedPaidFeeds={savedPaidFeeds}
+            downloadedEpisodeCount={offline.downloadedEpisodeCount}
+            onInstall={handleInstallApp}
+            onDismiss={pwaInstall.dismissBanner}
+          />
+        )}
+
         {showDownloadsDirectly ? (
           <DownloadsView
             isOnline={offline.isOnline}
@@ -384,6 +401,10 @@ export default function App() {
             activeEpisodeId={player.activeEpisode?.id ?? null}
             activeCutKind={player.activeCutKind}
             isPlaying={player.isPlaying}
+            canInstallApp={pwaInstall.showInstallAction}
+            isIos={pwaInstall.isIos}
+            savedPaidFeeds={savedPaidFeeds}
+            onInstallApp={handleInstallApp}
             onUpdatePreferences={offline.updatePreferences}
             onPlayCut={handlePlayFromSeries}
             onCancelDownload={offline.cancelDownload}
@@ -642,6 +663,8 @@ export default function App() {
       <InstallAppModal
         isOpen={installModalOpen}
         onClose={() => setInstallModalOpen(false)}
+        isIosNonSafari={pwaInstall.isIosNonSafari}
+        savedPaidFeeds={savedPaidFeeds}
       />
 
       <PlayerDock

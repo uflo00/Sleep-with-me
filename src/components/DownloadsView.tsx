@@ -28,9 +28,11 @@ import {
   getCutDurationLabel,
   getCutLabel,
 } from '../lib/format';
+import type { FeedConfig } from '../lib/feedConfig';
 import { getFinishedDownloadKeys, groupOfflineDownloads } from '../lib/offlinePlanner';
 import { ArtworkImage } from './ArtworkImage';
 import { EpisodeLink } from './EpisodeLink';
+import { InstallPromoBanner } from './InstallPromoBanner';
 
 interface DownloadsViewProps {
   isOnline: boolean;
@@ -47,6 +49,10 @@ interface DownloadsViewProps {
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
+  canInstallApp?: boolean;
+  isIos?: boolean;
+  savedPaidFeeds?: FeedConfig;
+  onInstallApp?: () => void;
   onUpdatePreferences: (patch: Partial<OfflinePreferences>) => void;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onCancelDownload: (key: string) => void;
@@ -77,6 +83,10 @@ export function DownloadsView({
   activeEpisodeId,
   activeCutKind,
   isPlaying,
+  canInstallApp = false,
+  isIos = false,
+  savedPaidFeeds,
+  onInstallApp,
   onUpdatePreferences,
   onPlayCut,
   onCancelDownload,
@@ -132,6 +142,17 @@ export function DownloadsView({
         </div>
         <span className="text-xs text-[#9D94B4]">Stored on this device</span>
       </div>
+
+      {/* Proactive install protection notice on iOS / installable browsers */}
+      {canInstallApp && onInstallApp && (
+        <InstallPromoBanner
+          variant="downloads"
+          isIos={isIos}
+          savedPaidFeeds={savedPaidFeeds}
+          downloadedEpisodeCount={downloadedEpisodeCount}
+          onInstall={onInstallApp}
+        />
+      )}
 
       {/* Offline Status Pill */}
       {!isOnline && (
@@ -352,12 +373,15 @@ export function DownloadsView({
               </>
             )}
 
-            {storageEstimate && !storageEstimate.persisted && downloadedEpisodeCount > 0 && (
-              <p className="text-[11px] leading-relaxed text-[#7D7496]">
-                Tip: Installing Sleep With Me to your Home Screen helps keep offline downloads
-                protected on iOS Safari.
-              </p>
-            )}
+            {!canInstallApp &&
+              storageEstimate &&
+              !storageEstimate.persisted &&
+              downloadedEpisodeCount > 0 && (
+                <p className="text-[11px] leading-relaxed text-[#7D7496]">
+                  Tip: Installing Sleep With Me to your Home Screen helps keep offline downloads
+                  protected across browser cleanups.
+                </p>
+              )}
           </div>
 
           {downloadedMetaList.length > 0 && (

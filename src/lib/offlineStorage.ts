@@ -149,6 +149,107 @@ async function tryWriteStreamToOpfs(
   }
 }
 
+type OpfsWorkerResponse =
+  | { type: 'opened' }
+  | { type: 'unsupported' }
+  | { type: 'written'; totalBytes: number }
+  | { type: 'closed'; sizeBytes: number }
+  | { type: 'aborted' }
+  | { type: 'error'; message: string };
+
+async function tryWriteStreamToOpfsViaWorker(
+  key: string,
+  body: ReadableStream<Uint8Array>,
+  onProgress?: (receivedBytes: number) => void
+): Promise<{ sizeBytes: number } | null> {
+  if (typeof Worker === 'undefined') return null;
+
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL('./opfsWriterWorker.ts', import.meta.url), { type: 'module' });
+  } catch {
+    return null;
+  }
+
+  const filename = keyToOpfsFilename(key);
+
+  const sendAndAwait = (
+    payload: Record<string, unknown>,
+    transfer: Transferable[] = []
+  ): Promise<OpfsWorkerResponse> =>
+    new Promise<OpfsWorkerResponse>((resolve, reject) => {
+      const handleMessage = (event: MessageEvent<OpfsWorkerResponse>) => {
+        cleanup();
+        resolve(event.data);
+      };
+      const handleError = (event: ErrorEvent) => {
+        cleanup();
+        reject(new Error(event.message || 'OPFS worker failed.'));
+      };
+      const cleanup = () => {
+        worker.removeEventListener('message', handleMessage);
+        worker.removeEventListener('error', handleError);
+      };
+      worker.addEventListener('message', handleMessage);
+      worker.addEventListener('error', handleError);
+      worker.postMessage(payload, transfer);
+    });
+
+  try {
+    const openRes = await sendAndAwait({
+      type: 'open',
+      dirName: OPFS_DIR_NAME,
+      filename,
+    });
+    if (openRes.type !== 'opened') {
+      worker.terminate();
+      return null;
+    }
+  } catch {
+    worker.terminate();
+    return null;
+  }
+
+  const reader = body.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value && value.byteLength > 0) {
+        const buffer = new ArrayBuffer(value.byteLength);
+        new Uint8Array(buffer).set(value);
+        const writeRes = await sendAndAwait({ type: 'write', buffer }, [buffer]);
+        if (writeRes.type === 'error') {
+          throw new Error(writeRes.message);
+        }
+        if (writeRes.type === 'written') {
+          onProgress?.(writeRes.totalBytes);
+        }
+      }
+    }
+
+    const closeRes = await sendAndAwait({ type: 'close' });
+    if (closeRes.type === 'error') {
+      throw new Error(closeRes.message);
+    }
+    if (closeRes.type !== 'closed') {
+      throw new Error('Unexpected OPFS worker close response.');
+    }
+    return { sizeBytes: closeRes.sizeBytes };
+  } catch (err) {
+    try {
+      await sendAndAwait({ type: 'abort' });
+    } catch {
+      // ignore abort cleanup failure
+    }
+    await deleteOpfsFile(key);
+    throw err;
+  } finally {
+    reader.releaseLock();
+    worker.terminate();
+  }
+}
+
 async function readOpfsFile(key: string): Promise<File | null> {
   try {
     const dir = await getOpfsAudioDir();
@@ -278,31 +379,36 @@ export async function saveOfflineAudioFromResponse(params: {
       }
     }
 
-    if (canStreamOpfs) {
-      const written = await tryWriteStreamToOpfs(key, response.body, (received) => {
-        onProgress?.(received, totalBytes);
-      });
-      if (written) {
-        const meta: OfflineDownloadMeta = {
-          key,
-          episodeId: episode.id,
-          cutKind,
-          audioUrl,
-          mimeType,
-          sizeBytes: written.sizeBytes,
-          durationSec,
-          downloadedAt: Date.now(),
-          storageBackend: 'opfs',
-          episodeSnapshot: episode,
-        };
-        try {
-          await putMetaOnly(meta);
-        } catch (err) {
-          await deleteOpfsFile(key);
-          throw err;
-        }
-        return meta;
+    const written = canStreamOpfs
+      ? await tryWriteStreamToOpfs(key, response.body, (received) => {
+          onProgress?.(received, totalBytes);
+        })
+      : opfsDir
+        ? await tryWriteStreamToOpfsViaWorker(key, response.body, (received) => {
+            onProgress?.(received, totalBytes);
+          })
+        : null;
+
+    if (written) {
+      const meta: OfflineDownloadMeta = {
+        key,
+        episodeId: episode.id,
+        cutKind,
+        audioUrl,
+        mimeType,
+        sizeBytes: written.sizeBytes,
+        durationSec,
+        downloadedAt: Date.now(),
+        storageBackend: 'opfs',
+        episodeSnapshot: episode,
+      };
+      try {
+        await putMetaOnly(meta);
+      } catch (err) {
+        await deleteOpfsFile(key);
+        throw err;
       }
+      return meta;
     }
 
     // Fallback: read stream incrementally into chunks -> Blob -> IndexedDB
