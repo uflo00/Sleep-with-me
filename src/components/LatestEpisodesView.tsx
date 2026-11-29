@@ -4,15 +4,18 @@ import type {
   CatalogResponse,
   CutFilter,
   CutKind,
+  DownloadJobState,
+  OfflineDownloadMeta,
   ProgressEntry,
   SeriesCategoryId,
   TypeFilter,
   UnifiedEpisode,
 } from '../types/podcast';
 import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
+import { makeOfflineKey } from '../lib/offlinePlanner';
 import { EpisodeRow } from './EpisodeRow';
 
-export type HomeListenFilter = 'all' | 'unplayed' | 'in_progress' | 'listened';
+export type HomeListenFilter = 'all' | 'unplayed' | 'in_progress' | 'listened' | 'downloaded';
 
 const TYPE_FILTERS: ReadonlyArray<{ id: TypeFilter; label: string }> = [
   { id: 'all', label: 'All' },
@@ -39,6 +42,8 @@ interface LatestEpisodesViewProps {
   activeCutKind: CutKind;
   isPlaying: boolean;
   progressMap: Record<string, ProgressEntry>;
+  downloadedMap?: Record<string, OfflineDownloadMeta>;
+  jobs?: Record<string, DownloadJobState>;
   onSearchChange: (q: string) => void;
   onCategoryChange: (cat: SeriesCategoryId | 'all') => void;
   onSeriesChange: (series: string | null) => void;
@@ -52,6 +57,9 @@ interface LatestEpisodesViewProps {
   onDismissProgress: (episodeId: string, cut: CutKind) => void;
   onSelectSeries: (series: string) => void;
   onOpenEpisode: (ep: UnifiedEpisode) => void;
+  onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
+  onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
+  onCancelDownload?: (key: string) => void;
 }
 
 export function LatestEpisodesView({
@@ -68,6 +76,8 @@ export function LatestEpisodesView({
   activeCutKind,
   isPlaying,
   progressMap,
+  downloadedMap = {},
+  jobs = {},
   onSearchChange,
   onCategoryChange,
   onSeriesChange,
@@ -81,6 +91,9 @@ export function LatestEpisodesView({
   onDismissProgress,
   onSelectSeries,
   onOpenEpisode,
+  onRequestEpisodeDownload,
+  onManageEpisodeDownloads,
+  onCancelDownload,
 }: LatestEpisodesViewProps) {
   const [listenFilter, setListenFilter] = useState<HomeListenFilter>('all');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -93,6 +106,13 @@ export function LatestEpisodesView({
   const filteredEpisodes = useMemo(() => {
     if (listenFilter === 'all') return recentEpisodes;
     return recentEpisodes.filter((ep) => {
+      if (listenFilter === 'downloaded') {
+        return (
+          Boolean(downloadedMap[makeOfflineKey(ep.id, 'full')]) ||
+          Boolean(downloadedMap[makeOfflineKey(ep.id, 'story')]) ||
+          Boolean(downloadedMap[makeOfflineKey(ep.id, 'original')])
+        );
+      }
       const summary = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
       const isInProgress = Boolean(summary?.inProgress);
       const listenCount = summary?.listenCount ?? getEpisodeListenCount(ep, progressMap);
@@ -100,7 +120,7 @@ export function LatestEpisodesView({
       if (listenFilter === 'listened') return listenCount > 0 && !isInProgress;
       return listenCount === 0 && !isInProgress;
     });
-  }, [recentEpisodes, listenFilter, progressMap, activeEpisodeId, activeCutKind]);
+  }, [recentEpisodes, listenFilter, progressMap, downloadedMap, activeEpisodeId, activeCutKind]);
 
   const availableSeriesOptions = useMemo(() => {
     if (selectedCategory === 'all') return catalog.series;
@@ -279,14 +299,20 @@ export function LatestEpisodesView({
               <button
                 type="button"
                 onClick={() => setListenFilter('all')}
-                className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#7EC8B0]/35 bg-[#7EC8B0]/10 px-2.5 py-1 text-[#8ED6BE] hover:border-[#7EC8B0]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border px-2.5 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                  listenFilter === 'downloaded'
+                    ? 'border-[#7FB3D5]/40 bg-[#7FB3D5]/12 text-[#9CC8E4] hover:border-[#7FB3D5]/65'
+                    : 'border-[#7EC8B0]/35 bg-[#7EC8B0]/10 text-[#8ED6BE] hover:border-[#7EC8B0]/60'
+                }`}
               >
                 <span>
                   {listenFilter === 'unplayed'
                     ? 'Unplayed'
                     : listenFilter === 'in_progress'
                       ? 'In Progress'
-                      : 'Listened'}
+                      : listenFilter === 'downloaded'
+                        ? 'Downloaded'
+                        : 'Listened'}
                 </span>
                 <X className="h-3 w-3" />
               </button>
@@ -381,6 +407,7 @@ export function LatestEpisodesView({
                   <option value="unplayed">Unplayed</option>
                   <option value="in_progress">In Progress</option>
                   <option value="listened">Listened</option>
+                  <option value="downloaded">Downloaded Offline</option>
                 </select>
 
                 <select
@@ -453,12 +480,17 @@ export function LatestEpisodesView({
               activeCutKind={activeCutKind}
               isPlaying={isPlaying}
               progressMap={progressMap}
+              downloadedMap={downloadedMap}
+              jobs={jobs}
               onPlayCut={onPlayCut}
               onRestartCut={onRestartCut}
               onMarkFinished={onMarkFinished}
               onDismissProgress={onDismissProgress}
               onSelectSeries={onSelectSeries}
               onOpenEpisode={onOpenEpisode}
+              onRequestEpisodeDownload={onRequestEpisodeDownload}
+              onManageEpisodeDownloads={onManageEpisodeDownloads}
+              onCancelDownload={onCancelDownload}
             />
           ))}
 

@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'swm-pwa-v3';
+const CACHE_VERSION = 'swm-pwa-v4';
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',

@@ -1,9 +1,17 @@
 import { memo } from 'react';
 import { Check, Info, Pause, Play, RotateCcw } from 'lucide-react';
-import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
+import type {
+  CutKind,
+  DownloadJobState,
+  OfflineDownloadMeta,
+  ProgressEntry,
+  UnifiedEpisode,
+} from '../types/podcast';
 import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
 import { formatEpisodeOrderLabel } from '../lib/format';
+import { makeOfflineKey } from '../lib/offlinePlanner';
 import { EpisodeLink } from './EpisodeLink';
+import { OfflineDownloadButton } from './OfflineDownloadButton';
 
 interface SeriesEpisodeItemProps {
   episode: UnifiedEpisode;
@@ -13,8 +21,13 @@ interface SeriesEpisodeItemProps {
   progressMap: Record<string, ProgressEntry>;
   /** Active lap number for the enclosing series/season (1 = first listen, 2+ = re-listen lap). */
   targetLap?: number;
+  downloadedMap?: Record<string, OfflineDownloadMeta>;
+  jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
+  onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
+  onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
+  onCancelDownload?: (key: string) => void;
 }
 
 export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
@@ -24,8 +37,13 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
   isPlaying,
   progressMap,
   targetLap = 1,
+  downloadedMap = {},
+  jobs = {},
   onPlayCut,
   onOpenEpisode,
+  onRequestEpisodeDownload,
+  onManageEpisodeDownloads,
+  onCancelDownload,
 }: SeriesEpisodeItemProps) {
   const isCurrentEp = activeEpisodeId === episode.id;
   const progressSummary = getEpisodeProgressSummary(
@@ -52,6 +70,14 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
   const fullActive =
     isCurrentEp && (activeCutKind === 'full' || activeCutKind === 'original');
   const storyActive = isCurrentEp && activeCutKind === 'story';
+
+  const primaryOffline = Boolean(
+    primaryCutKind && downloadedMap[makeOfflineKey(episode.id, primaryCutKind)]
+  );
+  const storyOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'story')]);
+  const showOfflineBtn = Boolean(
+    onRequestEpisodeDownload && onManageEpisodeDownloads && onCancelDownload
+  );
 
   return (
     <article
@@ -149,16 +175,16 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
           )}
         </div>
 
-        {/* Story vs Full (or Original fallback) + desktop Info button */}
+        {/* Story vs Full (or Original fallback) + Offline Download + desktop Info button */}
         <div className="flex shrink-0 items-center gap-1.5">
-          <div className="inline-flex w-full items-center gap-1 rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] p-0.5 sm:w-auto">
+          <div className="inline-flex flex-1 items-center gap-1 rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] p-0.5 sm:flex-initial">
             {primaryCutKind && (
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, primaryCutKind)}
                 aria-label={`${fullActive && isPlaying ? 'Pause' : 'Play'} ${
                   primaryCutKind === 'original' ? 'original' : 'full episode'
-                } ${episode.displayTitle}`}
+                } ${episode.displayTitle}${primaryOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={fullActive && isPlaying}
                 className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   fullActive
@@ -174,6 +200,12 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
                   <Play className="h-3.5 w-3.5 fill-current" />
                 )}
                 <span>{primaryCutKind === 'original' ? 'Original' : 'Full'}</span>
+                {primaryOffline && (
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${fullActive ? 'bg-[#090711]' : 'bg-[#7FB3D5]'}`}
+                  />
+                )}
               </button>
             )}
 
@@ -181,7 +213,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'story')}
-                aria-label={`${storyActive && isPlaying ? 'Pause' : 'Play'} story only ${episode.displayTitle}`}
+                aria-label={`${storyActive && isPlaying ? 'Pause' : 'Play'} story only ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={storyActive && isPlaying}
                 className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   storyActive
@@ -197,9 +229,26 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
                   <Play className="h-3.5 w-3.5 fill-current" />
                 )}
                 <span>Story</span>
+                {storyOffline && (
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${storyActive ? 'bg-[#0B0914]' : 'bg-[#7FB3D5]'}`}
+                  />
+                )}
               </button>
             )}
           </div>
+
+          {showOfflineBtn && (
+            <OfflineDownloadButton
+              episode={episode}
+              downloadedMap={downloadedMap}
+              jobs={jobs}
+              onRequestEpisodeDownload={onRequestEpisodeDownload!}
+              onManageEpisodeDownloads={onManageEpisodeDownloads!}
+              onCancelDownload={onCancelDownload!}
+            />
+          )}
 
           {/* Info button inline on desktop */}
           {onOpenEpisode && (

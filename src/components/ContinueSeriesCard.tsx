@@ -12,7 +12,12 @@ import {
   SkipForward,
   X,
 } from 'lucide-react';
-import type { CutKind, UnifiedEpisode } from '../types/podcast';
+import type {
+  CutKind,
+  DownloadJobState,
+  OfflineDownloadMeta,
+  UnifiedEpisode,
+} from '../types/podcast';
 import type { ContinueSeriesItem } from '../lib/continueSeries';
 import {
   formatEpisodeOrderLabel,
@@ -22,6 +27,7 @@ import {
 } from '../lib/format';
 import { ArtworkImage } from './ArtworkImage';
 import { EpisodeLink } from './EpisodeLink';
+import { OfflineDownloadButton } from './OfflineDownloadButton';
 
 export interface PendingHeartTarget {
   seriesTitle: string;
@@ -35,6 +41,8 @@ interface ContinueSeriesCardProps {
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
+  downloadedMap?: Record<string, OfflineDownloadMeta>;
+  jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished: (episode: UnifiedEpisode, cut: CutKind) => void;
@@ -43,6 +51,9 @@ interface ContinueSeriesCardProps {
   onRequestHeartToggle: (target: PendingHeartTarget) => void;
   onOpenEpisode: (episode: UnifiedEpisode) => void;
   onSelectSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
+  onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
+  onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
+  onCancelDownload?: (key: string) => void;
 }
 
 function getShortCutLabel(cutKind: CutKind): string {
@@ -56,6 +67,8 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
   activeEpisodeId,
   activeCutKind,
   isPlaying,
+  downloadedMap = {},
+  jobs = {},
   onPlayCut,
   onRestartCut,
   onMarkFinished,
@@ -64,6 +77,9 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
   onRequestHeartToggle,
   onOpenEpisode,
   onSelectSeries,
+  onRequestEpisodeDownload,
+  onManageEpisodeDownloads,
+  onCancelDownload,
 }: ContinueSeriesCardProps) {
   const {
     scopeKey,
@@ -338,6 +354,19 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                   )}
                   <span>{getShortCutLabel(alternateNextCut)}</span>
                 </button>
+              )}
+
+              {onRequestEpisodeDownload && onManageEpisodeDownloads && onCancelDownload && (
+                <OfflineDownloadButton
+                  episode={nextEpisode}
+                  downloadedMap={downloadedMap}
+                  jobs={jobs}
+                  size="md"
+                  className="min-h-[44px] min-w-[44px] rounded-xl"
+                  onRequestEpisodeDownload={onRequestEpisodeDownload}
+                  onManageEpisodeDownloads={onManageEpisodeDownloads}
+                  onCancelDownload={onCancelDownload}
+                />
               )}
 
               <button

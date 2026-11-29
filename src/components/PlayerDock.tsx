@@ -20,6 +20,7 @@ interface PlayerDockProps {
   cutKind: CutKind;
   isPlaying: boolean;
   isBuffering: boolean;
+  isPlayingOffline?: boolean;
   audioError: string | null;
   currentTime: number;
   duration: number;
@@ -44,6 +45,7 @@ export function PlayerDock({
   cutKind,
   isPlaying,
   isBuffering,
+  isPlayingOffline = false,
   audioError,
   currentTime,
   duration,
@@ -92,6 +94,7 @@ export function PlayerDock({
         hasMultipleCuts={hasMultipleCuts}
         isPlaying={isPlaying}
         isBuffering={isBuffering}
+        isPlayingOffline={isPlayingOffline}
         audioError={audioError}
         currentTime={currentTime}
         duration={duration}
@@ -156,6 +159,11 @@ export function PlayerDock({
                 >
                   {cutDisplayLabel}
                 </span>
+                {isPlayingOffline && (
+                  <span className="shrink-0 rounded-full border border-[#7FB3D5]/35 bg-[#7FB3D5]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#9CC8E4]">
+                    Offline
+                  </span>
+                )}
                 <span aria-hidden="true">·</span>
                 <span className="shrink-0 font-mono-nums">
                   {formatTimecode(currentTime)} / {formatTimecode(duration)}

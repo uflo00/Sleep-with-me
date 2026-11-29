@@ -25,7 +25,7 @@ export type CutKind = 'full' | 'story' | 'original';
 
 export const CUT_KINDS: readonly CutKind[] = ['full', 'story', 'original'] as const;
 
-export type NavTab = 'home' | 'series' | 'continue';
+export type NavTab = 'home' | 'series' | 'continue' | 'downloads';
 
 export type TypeFilter = 'all' | EpisodeType;
 
@@ -231,4 +231,49 @@ export interface ProgressEntry {
   playCount?: number;
   /** Timestamp (ms) of the most recent completed listen. */
   lastCompletedAt?: number;
+}
+
+export type OfflineCutPreference = 'full' | 'story';
+
+export type BulkDownloadScope = 'unplayed' | 'next_5' | 'all';
+
+export interface OfflinePreferences {
+  preferredCut: OfflineCutPreference;
+  fallbackToOtherCut: boolean;
+  hasChosenPreference: boolean;
+}
+
+export interface OfflineDownloadMeta {
+  /** Composite key `${episodeId}::${cutKind}` */
+  key: string;
+  episodeId: string;
+  cutKind: CutKind;
+  audioUrl: string;
+  mimeType: string;
+  sizeBytes: number;
+  durationSec: number;
+  downloadedAt: number;
+  storageBackend: 'opfs' | 'idb';
+  /** Snapshot kept alongside audio so downloads stay browsable & playable even offline or after feed switches */
+  episodeSnapshot: UnifiedEpisode;
+}
+
+export interface DownloadJobState {
+  key: string;
+  episodeId: string;
+  cutKind: CutKind;
+  episodeTitle: string;
+  series: string;
+  status: 'queued' | 'downloading' | 'error';
+  receivedBytes: number;
+  totalBytes: number | null;
+  /** Progress ratio 0..1 */
+  progress: number;
+  error?: string;
+}
+
+export interface StorageEstimateInfo {
+  usageBytes: number;
+  quotaBytes: number;
+  persisted: boolean;
 }

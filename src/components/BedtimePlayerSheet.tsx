@@ -35,6 +35,7 @@ interface BedtimePlayerSheetProps {
   hasMultipleCuts: boolean;
   isPlaying: boolean;
   isBuffering: boolean;
+  isPlayingOffline?: boolean;
   audioError: string | null;
   currentTime: number;
   duration: number;
@@ -64,6 +65,7 @@ export function BedtimePlayerSheet({
   hasMultipleCuts,
   isPlaying,
   isBuffering,
+  isPlayingOffline = false,
   audioError,
   currentTime,
   duration,
@@ -116,9 +118,16 @@ export function BedtimePlayerSheet({
             className="h-14 w-14 shrink-0 rounded-xl bg-[#181428] object-cover"
           />
           <div className="min-w-0">
-            <p className="text-xs text-[#9D94B4]">
-              {episode.series} · {cutDisplayLabel}
-            </p>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#9D94B4]">
+              <span>
+                {episode.series} · {cutDisplayLabel}
+              </span>
+              {isPlayingOffline && (
+                <span className="rounded-full border border-[#7FB3D5]/35 bg-[#7FB3D5]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#9CC8E4]">
+                  Offline
+                </span>
+              )}
+            </div>
             <h3 className="mt-0.5 truncate font-display text-lg font-semibold text-[#E4DFF0]">
               {episode.displayTitle}
             </h3>

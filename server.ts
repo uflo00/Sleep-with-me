@@ -7,7 +7,7 @@ import {
   readMappingFile,
   sanitizeUnmappedItems,
 } from './server/mappingStore.ts';
-import { handlePublicFeedProxy } from './server/publicFeedProxy.ts';
+import { handlePublicAudioProxy, handlePublicFeedProxy } from './server/publicFeedProxy.ts';
 
 const ROOT_DIR = process.cwd();
 const PORT = Number(process.env.PORT || 3000);
@@ -17,6 +17,7 @@ async function startServer(): Promise<void> {
   app.use(express.json({ limit: '512kb' }));
 
   app.get('/api/public-feed/:kind', handlePublicFeedProxy);
+  app.get('/api/public-audio', handlePublicAudioProxy);
 
   app.get('/api/mapping', async (_req, res) => {
     try {

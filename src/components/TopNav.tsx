@@ -1,4 +1,4 @@
-import { Download, MoonStar, Rss, SunDim } from 'lucide-react';
+import { Download, Loader2, MoonStar, Rss, SunDim } from 'lucide-react';
 import type { NavTab } from '../types/podcast';
 import { SleepBrandMark } from './SleepBrandMark';
 
@@ -11,12 +11,15 @@ interface TopNavProps {
   onOpenFeeds?: () => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
+  downloadedEpisodeCount?: number;
+  activeDownloadCount?: number;
 }
 
 const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string }> = [
   { id: 'home', label: 'Latest' },
   { id: 'series', label: 'Catalog' },
   { id: 'continue', label: 'Continue' },
+  { id: 'downloads', label: 'Downloads' },
 ];
 
 export function TopNav({
@@ -28,7 +31,28 @@ export function TopNav({
   onOpenFeeds,
   canInstallApp = false,
   onInstallApp,
+  downloadedEpisodeCount = 0,
+  activeDownloadCount = 0,
 }: TopNavProps) {
+  const renderDownloadsBadge = () => {
+    if (activeDownloadCount > 0) {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#7FB3D5]/20 px-1.5 py-0.5 font-mono-nums text-[10px] font-semibold text-[#9CC8E4]">
+          <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
+          <span>{activeDownloadCount}</span>
+        </span>
+      );
+    }
+    if (downloadedEpisodeCount > 0) {
+      return (
+        <span className="inline-flex min-w-[18px] items-center justify-center rounded-full bg-[#7FB3D5]/18 px-1.5 py-0.5 font-mono-nums text-[10px] font-semibold text-[#9CC8E4]">
+          {downloadedEpisodeCount}
+        </span>
+      );
+    }
+    return null;
+  };
+
   return (
     <header className="sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-8 sm:px-6">
@@ -45,10 +69,10 @@ export function TopNav({
           </span>
         </button>
 
-        {/* Zone 2: 3 Clean Single-Line Nav Links */}
+        {/* Zone 2: Clean Single-Line Nav Links */}
         <nav
           aria-label="Primary navigation"
-          className="hidden items-center gap-7 text-sm font-medium md:flex"
+          className="hidden items-center gap-6 text-sm font-medium md:flex"
         >
           {NAV_ITEMS.map((item) => {
             const isActive = activeTab === item.id;
@@ -58,11 +82,12 @@ export function TopNav({
                 type="button"
                 onClick={() => onSelectTab(item.id)}
                 aria-current={isActive ? 'page' : undefined}
-                className={`relative shrink-0 whitespace-nowrap rounded py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                   isActive ? 'text-[#E4DFF0]' : 'text-[#9D94B4] hover:text-[#E4DFF0]'
                 }`}
               >
-                {item.label}
+                <span>{item.label}</span>
+                {item.id === 'downloads' && renderDownloadsBadge()}
                 {isActive && (
                   <span
                     aria-hidden="true"
@@ -130,7 +155,7 @@ export function TopNav({
       {/* Mobile compact secondary tab strip */}
       <nav
         aria-label="Mobile navigation"
-        className="flex items-center justify-around border-t border-[#B6A5E0]/10 px-2 md:hidden"
+        className="flex items-center justify-around border-t border-[#B6A5E0]/10 px-1.5 md:hidden"
       >
         {NAV_ITEMS.map((item) => {
           const isActive = activeTab === item.id;
@@ -140,11 +165,12 @@ export function TopNav({
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`min-h-[44px] shrink-0 whitespace-nowrap rounded px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                 isActive ? 'border-b-2 border-[#A288D9] text-[#E4DFF0]' : 'text-[#9D94B4]'
               }`}
             >
-              {item.label}
+              <span>{item.label}</span>
+              {item.id === 'downloads' && renderDownloadsBadge()}
             </button>
           );
         })}

@@ -1,13 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
+  ArrowDownToLine,
   ArrowUpDown,
   BookOpen,
   Check,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Compass,
   Gift,
   Heart,
+  Loader2,
   Radio,
   Sparkles,
   Tv,
@@ -15,6 +18,8 @@ import {
 import {
   EMPTY_SERIES_PATH,
   type CutKind,
+  type DownloadJobState,
+  type OfflineDownloadMeta,
   type ProgressEntry,
   type SeriesCategoryId,
   type SeriesCategorySummary,
@@ -32,6 +37,7 @@ import {
   type ScopeLapStats,
 } from '../lib/episodeProgress';
 import { formatYearMonth } from '../lib/format';
+import { computeOfflineScopeStats, makeOfflineKey } from '../lib/offlinePlanner';
 import { OTHER_SEASON_SENTINEL } from '../lib/routing';
 import { ArtworkImage } from './ArtworkImage';
 import { CatalogCard } from './CatalogCard';
@@ -49,9 +55,20 @@ interface SeriesDirectoryProps {
   isPlaying: boolean;
   likedSeries: Record<string, number>;
   progressMap: Record<string, ProgressEntry>;
+  downloadedMap?: Record<string, OfflineDownloadMeta>;
+  jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onToggleLikeSeries: (seriesName: string, subSeriesName?: string | null) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
+  onRequestBulkDownload?: (
+    scopeKind: 'season' | 'series',
+    scopeLabel: string,
+    episodes: UnifiedEpisode[],
+    targetLap: number
+  ) => void;
+  onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
+  onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
+  onCancelDownload?: (key: string) => void;
 }
 
 const PAGE_SIZE = 45;
@@ -91,9 +108,15 @@ export function SeriesDirectory({
   isPlaying,
   likedSeries,
   progressMap,
+  downloadedMap = {},
+  jobs = {},
   onPlayCut,
   onToggleLikeSeries,
   onOpenEpisode,
+  onRequestBulkDownload,
+  onRequestEpisodeDownload,
+  onManageEpisodeDownloads,
+  onCancelDownload,
 }: SeriesDirectoryProps) {
   const scopeMemoryKey = `${path.categoryId ?? ''}::${path.seriesName ?? ''}::${path.subSeriesName ?? ''}`;
   const expandedSeasonsMemoryRef = useRef(new Map<string, Set<string>>());
@@ -207,6 +230,44 @@ export function SeriesDirectory({
   }, [selectedSeriesObj, selectedSubSeriesObj, lapStatsByScope]);
 
   const activeTargetLap = activeScopeLapStats?.currentLap ?? 1;
+
+  // Count downloaded episodes per series and sub-series for catalog card badges
+  const offlineCountsByScope = useMemo(() => {
+    const bySeries = new Map<string, number>();
+    const bySubSeries = new Map<string, number>();
+
+    for (const ep of episodes) {
+      const hasDownload =
+        Boolean(downloadedMap[makeOfflineKey(ep.id, 'full')]) ||
+        Boolean(downloadedMap[makeOfflineKey(ep.id, 'story')]) ||
+        Boolean(downloadedMap[makeOfflineKey(ep.id, 'original')]);
+      if (!hasDownload) continue;
+
+      bySeries.set(ep.series, (bySeries.get(ep.series) ?? 0) + 1);
+      if (ep.subSeries) {
+        const subKey = `${ep.series}::${ep.subSeries}`;
+        bySubSeries.set(subKey, (bySubSeries.get(subKey) ?? 0) + 1);
+      }
+    }
+
+    return { bySeries, bySubSeries };
+  }, [episodes, downloadedMap]);
+
+  const activeScopeEpisodes = useMemo(() => {
+    if (!selectedCategory || !selectedSeriesObj) return [];
+    const filtered = episodes.filter((ep) => {
+      if (ep.category !== selectedCategory.id) return false;
+      if (ep.series !== selectedSeriesObj.name) return false;
+      if (selectedSubSeriesObj && ep.subSeries !== selectedSubSeriesObj.name) return false;
+      return true;
+    });
+    return sortSeriesEpisodesChronologically(filtered);
+  }, [episodes, selectedCategory, selectedSeriesObj, selectedSubSeriesObj]);
+
+  const activeScopeOfflineStats = useMemo(
+    () => computeOfflineScopeStats(activeScopeEpisodes, downloadedMap, jobs),
+    [activeScopeEpisodes, downloadedMap, jobs]
+  );
 
   const seasonGroups = useMemo<SeasonGroup[]>(() => {
     if (currentLevel !== 'seasons' || !selectedCategory || !selectedSeriesObj) return [];
@@ -649,31 +710,87 @@ export function SeriesDirectory({
         </div>
 
         {selectedSeriesObj && (
-          <button
-            type="button"
-            onClick={() =>
-              onToggleLikeSeries(selectedSeriesObj.name, selectedSubSeriesObj?.name ?? null)
-            }
-            aria-pressed={isHeadingSeriesLiked}
-            aria-label={
-              isHeadingSeriesLiked ? `Unlike ${headingInfo.title}` : `Like ${headingInfo.title}`
-            }
-            title={
-              isHeadingSeriesLiked
-                ? 'Liked · pinned on Continue tab'
-                : 'Like series to pin on Continue tab'
-            }
-            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-              isHeadingSeriesLiked
-                ? 'border-[#E087A8]/45 bg-[#E087A8]/15 text-[#F2A7C3]'
-                : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
-            }`}
-          >
-            <Heart
-              className={`h-4 w-4 ${isHeadingSeriesLiked ? 'fill-current text-[#E087A8]' : ''}`}
-            />
-            <span className="hidden sm:inline">{isHeadingSeriesLiked ? 'Liked' : 'Like'}</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onRequestBulkDownload && activeScopeEpisodes.length > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  onRequestBulkDownload(
+                    'series',
+                    headingInfo.title,
+                    activeScopeEpisodes,
+                    activeTargetLap
+                  )
+                }
+                aria-label={`Download ${headingInfo.title} for offline listening`}
+                title={
+                  activeScopeOfflineStats.activeCount > 0
+                    ? `Downloading ${activeScopeOfflineStats.activeCount} — tap to manage`
+                    : activeScopeOfflineStats.allDownloaded
+                      ? 'Series saved offline · tap to manage'
+                      : activeScopeOfflineStats.downloadedEpisodes > 0
+                        ? `${activeScopeOfflineStats.downloadedEpisodes}/${activeScopeOfflineStats.totalEpisodes} saved offline · tap to manage`
+                        : `Download ${headingInfo.title} for offline listening`
+                }
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5] ${
+                  activeScopeOfflineStats.activeCount > 0 ||
+                  activeScopeOfflineStats.downloadedEpisodes > 0
+                    ? 'border-[#7FB3D5]/45 bg-[#7FB3D5]/14 text-[#9CC8E4] hover:border-[#7FB3D5]/70'
+                    : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#7FB3D5]/45 hover:text-[#9CC8E4]'
+                }`}
+              >
+                {activeScopeOfflineStats.activeCount > 0 ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <span className="font-mono-nums">{activeScopeOfflineStats.activeCount}</span>
+                  </>
+                ) : activeScopeOfflineStats.allDownloaded ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Offline</span>
+                  </>
+                ) : activeScopeOfflineStats.downloadedEpisodes > 0 ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                    <span className="font-mono-nums">
+                      {activeScopeOfflineStats.downloadedEpisodes}/{activeScopeOfflineStats.totalEpisodes}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Download</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() =>
+                onToggleLikeSeries(selectedSeriesObj.name, selectedSubSeriesObj?.name ?? null)
+              }
+              aria-pressed={isHeadingSeriesLiked}
+              aria-label={
+                isHeadingSeriesLiked ? `Unlike ${headingInfo.title}` : `Like ${headingInfo.title}`
+              }
+              title={
+                isHeadingSeriesLiked
+                  ? 'Liked · pinned on Continue tab'
+                  : 'Like series to pin on Continue tab'
+              }
+              className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                isHeadingSeriesLiked
+                  ? 'border-[#E087A8]/45 bg-[#E087A8]/15 text-[#F2A7C3]'
+                  : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
+              }`}
+            >
+              <Heart
+                className={`h-4 w-4 ${isHeadingSeriesLiked ? 'fill-current text-[#E087A8]' : ''}`}
+              />
+              <span className="hidden sm:inline">{isHeadingSeriesLiked ? 'Liked' : 'Like'}</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -770,6 +887,7 @@ export function SeriesDirectory({
                 fallbackArtworkSrc="/artwork/art_full.jpg"
                 metaItems={metaItems}
                 stats={lapStatsByScope.bySeries.get(item.name)}
+                offlineCount={offlineCountsByScope.bySeries.get(item.name) ?? 0}
                 liked={Boolean(likedSeries[makeSeriesScopeKey(item.name, null)])}
                 onSelect={() =>
                   navigate(
@@ -807,6 +925,11 @@ export function SeriesDirectory({
                 stats={lapStatsByScope.bySubSeries.get(
                   `${selectedSeriesObj.name}::${sub.name}`
                 )}
+                offlineCount={
+                  offlineCountsByScope.bySubSeries.get(
+                    `${selectedSeriesObj.name}::${sub.name}`
+                  ) ?? 0
+                }
                 liked={Boolean(
                   likedSeries[makeSeriesScopeKey(selectedSeriesObj.name, sub.name)]
                 )}
@@ -840,9 +963,25 @@ export function SeriesDirectory({
           isPlaying={isPlaying}
           progressMap={progressMap}
           targetLap={activeTargetLap}
+          downloadedMap={downloadedMap}
+          jobs={jobs}
           onToggleSeason={toggleSeasonZippy}
           onPlayCut={onPlayCut}
           onOpenEpisode={onOpenEpisode}
+          onRequestSeasonDownload={
+            onRequestBulkDownload
+              ? (seasonLabel, seasonEps, lap) =>
+                  onRequestBulkDownload(
+                    'season',
+                    `${headingInfo.title} · ${seasonLabel}`,
+                    seasonEps,
+                    lap
+                  )
+              : undefined
+          }
+          onRequestEpisodeDownload={onRequestEpisodeDownload}
+          onManageEpisodeDownloads={onManageEpisodeDownloads}
+          onCancelDownload={onCancelDownload}
         />
       )}
 
@@ -858,8 +997,13 @@ export function SeriesDirectory({
               isPlaying={isPlaying}
               progressMap={progressMap}
               targetLap={activeTargetLap}
+              downloadedMap={downloadedMap}
+              jobs={jobs}
               onPlayCut={onPlayCut}
               onOpenEpisode={onOpenEpisode}
+              onRequestEpisodeDownload={onRequestEpisodeDownload}
+              onManageEpisodeDownloads={onManageEpisodeDownloads}
+              onCancelDownload={onCancelDownload}
             />
           ))}
 

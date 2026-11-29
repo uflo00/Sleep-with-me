@@ -121,24 +121,36 @@ export async function loadClientCatalog(
   options?: {
     forceRefresh?: boolean;
     onStatus?: (msg: string) => void;
+    onCachedCatalog?: (catalog: CatalogResponse) => void;
     mappingOverride?: CatalogMappingFile | null;
     signal?: AbortSignal;
   }
 ): Promise<CatalogResponse> {
   const signature = getFeedSignature(config);
   const signal = options?.signal;
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
 
-  if (!options?.forceRefresh && !options?.mappingOverride) {
-    const [cached, meta] = await Promise.all([
-      readCachedCatalog(signature),
-      fetchServerMappingMeta(signal),
-    ]);
-    if (
-      cached &&
-      Date.now() - cached.cachedAt < CACHE_TTL_MS &&
-      (!meta?.updatedAt || cached.catalog.stats.mappingUpdatedAt === meta.updatedAt)
-    ) {
-      return cached.catalog;
+  if (!options?.mappingOverride) {
+    const cached = await readCachedCatalog(signature);
+    if (cached) {
+      if (isOffline) {
+        return cached.catalog;
+      }
+      if (!options?.forceRefresh) {
+        options?.onCachedCatalog?.(cached.catalog);
+        const meta = await fetchServerMappingMeta(signal);
+        if (signal?.aborted) {
+          throw new DOMException('Catalog load aborted', 'AbortError');
+        }
+        if (
+          Date.now() - cached.cachedAt < CACHE_TTL_MS &&
+          (!meta?.updatedAt || cached.catalog.stats.mappingUpdatedAt === meta.updatedAt)
+        ) {
+          return cached.catalog;
+        }
+      }
+    } else if (isOffline) {
+      throw new Error('You are offline and no cached catalog is available yet.');
     }
   }
 

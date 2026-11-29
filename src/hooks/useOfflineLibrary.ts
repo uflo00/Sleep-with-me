@@ -1,0 +1,538 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  AudioCut,
+  CutKind,
+  DownloadJobState,
+  OfflineDownloadMeta,
+  OfflinePreferences,
+  StorageEstimateInfo,
+  UnifiedEpisode,
+} from '../types/podcast';
+import { makeOfflineKey } from '../lib/offlinePlanner';
+import {
+  clearAllOfflineAudio,
+  deleteOfflineAudioBatch,
+  getStorageEstimate,
+  listOfflineDownloads,
+  readOfflinePreferences,
+  requestPersistentStorage,
+  saveOfflineAudioFromResponse,
+  writeOfflinePreferences,
+} from '../lib/offlineStorage';
+
+const MAX_CONCURRENT_DOWNLOADS = 2;
+const PROGRESS_THROTTLE_MS = 150;
+
+interface QueuedTask {
+  key: string;
+  episode: UnifiedEpisode;
+  cut: AudioCut;
+  useFreeProxy: boolean;
+}
+
+interface WakeLockSentinelLike {
+  release: () => Promise<void>;
+}
+
+function isAbortError(err: unknown): boolean {
+  return err instanceof DOMException && err.name === 'AbortError';
+}
+
+function formatDownloadError(err: unknown, usingFreeFeeds: boolean): string {
+  if (err instanceof DOMException && err.name === 'QuotaExceededError') {
+    return 'Device storage is full. Remove some downloads to free up space.';
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'You appear to be offline.';
+  }
+  if (err instanceof TypeError) {
+    return usingFreeFeeds
+      ? 'Could not reach the audio server. Check your connection and try again.'
+      : 'Audio host blocked browser download (CORS) or network failed.';
+  }
+  return err instanceof Error ? err.message : 'Download failed.';
+}
+
+async function fetchAudioForOffline(
+  audioUrl: string,
+  useFreeProxy: boolean,
+  signal: AbortSignal
+): Promise<Response> {
+  if (useFreeProxy) {
+    try {
+      const proxyRes = await fetch(`/api/public-audio?url=${encodeURIComponent(audioUrl)}`, {
+        signal,
+      });
+      if (proxyRes.ok) return proxyRes;
+      // Fall through to direct fetch if running without backend or URL not in proxy allowlist
+    } catch (err) {
+      if (signal.aborted) throw err;
+    }
+  }
+
+  const directRes = await fetch(audioUrl, {
+    mode: 'cors',
+    credentials: 'omit',
+    signal,
+  });
+  if (!directRes.ok) {
+    throw new Error(`Audio server returned HTTP ${directRes.status}`);
+  }
+  return directRes;
+}
+
+export function useOfflineLibrary(usingFreeFeeds: boolean) {
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine !== false : true
+  );
+  const [hydrated, setHydrated] = useState(false);
+  const [downloadedMap, setDownloadedMap] = useState<Record<string, OfflineDownloadMeta>>({});
+  const [jobs, setJobs] = useState<Record<string, DownloadJobState>>({});
+  const [preferences, setPreferences] = useState<OfflinePreferences>(() => readOfflinePreferences());
+  const [storageEstimate, setStorageEstimate] = useState<StorageEstimateInfo | null>(null);
+
+  const queueRef = useRef<QueuedTask[]>([]);
+  const activeControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const downloadedMapRef = useRef(downloadedMap);
+  downloadedMapRef.current = downloadedMap;
+  const usingFreeFeedsRef = useRef(usingFreeFeeds);
+  usingFreeFeedsRef.current = usingFreeFeeds;
+  const persistRequestedRef = useRef(false);
+  const wakeLockRef = useRef<WakeLockSentinelLike | null>(null);
+  const mountedRef = useRef(true);
+
+  const refreshStorageEstimate = useCallback(async () => {
+    const est = await getStorageEstimate();
+    if (mountedRef.current) {
+      setStorageEstimate(est);
+    }
+  }, []);
+
+  // Hydrate offline downloads from IndexedDB on mount
+  useEffect(() => {
+    mountedRef.current = true;
+    let cancelled = false;
+
+    const init = async () => {
+      const [items, est] = await Promise.all([listOfflineDownloads(), getStorageEstimate()]);
+      if (cancelled) return;
+      const map: Record<string, OfflineDownloadMeta> = {};
+      for (const item of items) {
+        map[item.key] = item;
+      }
+      setDownloadedMap(map);
+      setStorageEstimate(est);
+      setHydrated(true);
+    };
+    void init();
+
+    return () => {
+      cancelled = true;
+      mountedRef.current = false;
+      for (const controller of activeControllersRef.current.values()) {
+        controller.abort();
+      }
+      activeControllersRef.current.clear();
+      queueRef.current = [];
+      if (wakeLockRef.current) {
+        void wakeLockRef.current.release().catch(() => {});
+        wakeLockRef.current = null;
+      }
+    };
+  }, []);
+
+  // Track browser online / offline events
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
+  const syncWakeLock = useCallback(async (shouldHold: boolean) => {
+    if (typeof navigator === 'undefined') return;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+    };
+    if (shouldHold) {
+      if (!wakeLockRef.current && nav.wakeLock?.request) {
+        try {
+          wakeLockRef.current = await nav.wakeLock.request('screen');
+        } catch {
+          // Wake lock optional; ignore permission / unsupported errors
+        }
+      }
+    } else if (wakeLockRef.current) {
+      const current = wakeLockRef.current;
+      wakeLockRef.current = null;
+      try {
+        await current.release();
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const pumpQueueRef = useRef<() => void>(() => {});
+
+  const runTask = useCallback(
+    async (task: QueuedTask) => {
+      const controller = new AbortController();
+      activeControllersRef.current.set(task.key, controller);
+      void syncWakeLock(true);
+
+      if (!persistRequestedRef.current) {
+        persistRequestedRef.current = true;
+        void requestPersistentStorage();
+      }
+
+      if (mountedRef.current) {
+        setJobs((prev) => ({
+          ...prev,
+          [task.key]: {
+            key: task.key,
+            episodeId: task.episode.id,
+            cutKind: task.cut.kind,
+            episodeTitle: task.episode.displayTitle,
+            series: task.episode.series,
+            status: 'downloading',
+            receivedBytes: 0,
+            totalBytes: null,
+            progress: 0,
+          },
+        }));
+      }
+
+      let lastProgressEmit = 0;
+
+      try {
+        const response = await fetchAudioForOffline(
+          task.cut.audioUrl,
+          task.useFreeProxy,
+          controller.signal
+        );
+
+        const savedMeta = await saveOfflineAudioFromResponse({
+          episode: task.episode,
+          cutKind: task.cut.kind,
+          audioUrl: task.cut.audioUrl,
+          durationSec: task.cut.durationSec,
+          response,
+          onProgress: (receivedBytes, totalBytes) => {
+            const now = Date.now();
+            if (now - lastProgressEmit < PROGRESS_THROTTLE_MS && (!totalBytes || receivedBytes < totalBytes)) {
+              return;
+            }
+            lastProgressEmit = now;
+            if (!mountedRef.current || controller.signal.aborted) return;
+            const progress =
+              totalBytes && totalBytes > 0 ? Math.min(0.99, receivedBytes / totalBytes) : 0;
+            setJobs((prev) => {
+              const cur = prev[task.key];
+              if (!cur || cur.status !== 'downloading') return prev;
+              return {
+                ...prev,
+                [task.key]: {
+                  ...cur,
+                  receivedBytes,
+                  totalBytes,
+                  progress,
+                },
+              };
+            });
+          },
+        });
+
+        if (mountedRef.current) {
+          setDownloadedMap((prev) => ({ ...prev, [task.key]: savedMeta }));
+          setJobs((prev) => {
+            if (!(task.key in prev)) return prev;
+            const next = { ...prev };
+            delete next[task.key];
+            return next;
+          });
+          void refreshStorageEstimate();
+        }
+      } catch (err) {
+        if (controller.signal.aborted || isAbortError(err)) {
+          if (mountedRef.current) {
+            setJobs((prev) => {
+              if (!(task.key in prev)) return prev;
+              const next = { ...prev };
+              delete next[task.key];
+              return next;
+            });
+          }
+        } else if (mountedRef.current) {
+          const message = formatDownloadError(err, task.useFreeProxy);
+          setJobs((prev) => ({
+            ...prev,
+            [task.key]: {
+              key: task.key,
+              episodeId: task.episode.id,
+              cutKind: task.cut.kind,
+              episodeTitle: task.episode.displayTitle,
+              series: task.episode.series,
+              status: 'error',
+              receivedBytes: 0,
+              totalBytes: null,
+              progress: 0,
+              error: message,
+            },
+          }));
+        }
+      } finally {
+        activeControllersRef.current.delete(task.key);
+        pumpQueueRef.current();
+      }
+    },
+    [refreshStorageEstimate, syncWakeLock]
+  );
+
+  const pumpQueue = useCallback(() => {
+    while (
+      activeControllersRef.current.size < MAX_CONCURRENT_DOWNLOADS &&
+      queueRef.current.length > 0
+    ) {
+      const next = queueRef.current.shift();
+      if (!next) break;
+      if (downloadedMapRef.current[next.key] || activeControllersRef.current.has(next.key)) {
+        continue;
+      }
+      void runTask(next);
+    }
+
+    if (activeControllersRef.current.size === 0 && queueRef.current.length === 0) {
+      void syncWakeLock(false);
+    }
+  }, [runTask, syncWakeLock]);
+
+  pumpQueueRef.current = pumpQueue;
+
+  const enqueueBatch = useCallback(
+    (items: ReadonlyArray<{ episode: UnifiedEpisode; cut: AudioCut }>) => {
+      const queuedMapAdditions: Record<string, DownloadJobState> = {};
+
+      for (const { episode, cut } of items) {
+        const key = makeOfflineKey(episode.id, cut.kind);
+        if (downloadedMapRef.current[key]) continue;
+        if (activeControllersRef.current.has(key)) continue;
+        if (queueRef.current.some((t) => t.key === key)) continue;
+
+        queueRef.current.push({
+          key,
+          episode,
+          cut,
+          useFreeProxy: usingFreeFeedsRef.current,
+        });
+
+        queuedMapAdditions[key] = {
+          key,
+          episodeId: episode.id,
+          cutKind: cut.kind,
+          episodeTitle: episode.displayTitle,
+          series: episode.series,
+          status: 'queued',
+          receivedBytes: 0,
+          totalBytes: null,
+          progress: 0,
+        };
+      }
+
+      if (Object.keys(queuedMapAdditions).length > 0) {
+        setJobs((prev) => ({ ...prev, ...queuedMapAdditions }));
+        pumpQueue();
+      }
+    },
+    [pumpQueue]
+  );
+
+  const downloadCut = useCallback(
+    (episode: UnifiedEpisode, cut: AudioCut) => {
+      enqueueBatch([{ episode, cut }]);
+    },
+    [enqueueBatch]
+  );
+
+  const cancelDownload = useCallback(
+    (key: string) => {
+      queueRef.current = queueRef.current.filter((t) => t.key !== key);
+      const controller = activeControllersRef.current.get(key);
+      if (controller) {
+        controller.abort();
+      }
+      setJobs((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      pumpQueue();
+    },
+    [pumpQueue]
+  );
+
+  const cancelDownloadKeys = useCallback(
+    (keys: string[]) => {
+      if (keys.length === 0) return;
+      const keySet = new Set(keys);
+      queueRef.current = queueRef.current.filter((t) => !keySet.has(t.key));
+      for (const key of keySet) {
+        activeControllersRef.current.get(key)?.abort();
+      }
+      setJobs((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const key of keySet) {
+          if (key in next) {
+            delete next[key];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      pumpQueue();
+    },
+    [pumpQueue]
+  );
+
+  const cancelAllDownloads = useCallback(() => {
+    queueRef.current = [];
+    for (const controller of activeControllersRef.current.values()) {
+      controller.abort();
+    }
+    setJobs((prev) => {
+      const next: Record<string, DownloadJobState> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v.status === 'error') next[k] = v;
+      }
+      return next;
+    });
+    void syncWakeLock(false);
+  }, [syncWakeLock]);
+
+  const dismissJobError = useCallback((key: string) => {
+    setJobs((prev) => {
+      if (prev[key]?.status !== 'error') return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  }, []);
+
+  const clearFailedJobs = useCallback(() => {
+    setJobs((prev) => {
+      let changed = false;
+      const next: Record<string, DownloadJobState> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v.status !== 'error') next[k] = v;
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const removeDownloadKeys = useCallback(
+    async (keys: string[]) => {
+      if (keys.length === 0) return;
+      cancelDownloadKeys(keys);
+      const keySet = new Set(keys);
+      setDownloadedMap((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const k of keySet) {
+          if (k in next) {
+            delete next[k];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      await deleteOfflineAudioBatch(keys);
+      await refreshStorageEstimate();
+    },
+    [cancelDownloadKeys, refreshStorageEstimate]
+  );
+
+  const removeDownload = useCallback(
+    async (key: string) => {
+      await removeDownloadKeys([key]);
+    },
+    [removeDownloadKeys]
+  );
+
+  const clearAllDownloads = useCallback(async () => {
+    cancelAllDownloads();
+    setDownloadedMap({});
+    setJobs({});
+    await clearAllOfflineAudio();
+    await refreshStorageEstimate();
+  }, [cancelAllDownloads, refreshStorageEstimate]);
+
+  const updatePreferences = useCallback((patch: Partial<OfflinePreferences>) => {
+    setPreferences((prev) => {
+      const next: OfflinePreferences = { ...prev, ...patch };
+      writeOfflinePreferences(next);
+      return next;
+    });
+  }, []);
+
+  const isCutDownloaded = useCallback(
+    (episodeId: string, cutKind: CutKind): boolean =>
+      Boolean(downloadedMap[makeOfflineKey(episodeId, cutKind)]),
+    [downloadedMap]
+  );
+
+  const downloadedMetaList = useMemo(() => Object.values(downloadedMap), [downloadedMap]);
+
+  const downloadedEpisodeCount = useMemo(() => {
+    const ids = new Set<string>();
+    for (const meta of downloadedMetaList) ids.add(meta.episodeId);
+    return ids.size;
+  }, [downloadedMetaList]);
+
+  const totalDownloadedBytes = useMemo(
+    () => downloadedMetaList.reduce((sum, meta) => sum + meta.sizeBytes, 0),
+    [downloadedMetaList]
+  );
+
+  const activeJobsList = useMemo(
+    () => Object.values(jobs).filter((j) => j.status === 'downloading' || j.status === 'queued'),
+    [jobs]
+  );
+
+  const failedJobsList = useMemo(
+    () => Object.values(jobs).filter((j) => j.status === 'error'),
+    [jobs]
+  );
+
+  return {
+    isOnline,
+    hydrated,
+    downloadedMap,
+    downloadedMetaList,
+    downloadedEpisodeCount,
+    totalDownloadedBytes,
+    jobs,
+    activeJobsList,
+    failedJobsList,
+    preferences,
+    storageEstimate,
+    updatePreferences,
+    downloadCut,
+    enqueueBatch,
+    cancelDownload,
+    cancelDownloadKeys,
+    cancelAllDownloads,
+    dismissJobError,
+    clearFailedJobs,
+    removeDownload,
+    removeDownloadKeys,
+    clearAllDownloads,
+    isCutDownloaded,
+  };
+}

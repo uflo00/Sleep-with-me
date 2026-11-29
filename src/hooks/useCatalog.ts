@@ -88,6 +88,13 @@ export function useCatalog() {
       const data = await loadClientCatalog(config, {
         forceRefresh,
         signal: controller.signal,
+        onCachedCatalog: (cachedCatalog) => {
+          if (requestId === fetchRequestIdRef.current) {
+            setCatalog(cachedCatalog);
+            setLoading(false);
+            setRefreshing(true);
+          }
+        },
         onStatus: (msg) => {
           if (requestId === fetchRequestIdRef.current) {
             setLoadingStatus(msg);
@@ -119,6 +126,7 @@ export function useCatalog() {
   // Automatically classify any newly published unmapped episodes via server Gemini endpoint
   useEffect(() => {
     if (!catalog || !configured || usingFreeFeeds) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     const unmapped = catalog.unmappedItems.filter(
       (item) => !attemptedAutoMapIdsRef.current.has(item.id)
     );

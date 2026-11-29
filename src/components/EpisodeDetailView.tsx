@@ -1,24 +1,43 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  ArrowDownToLine,
   Check,
+  CheckCircle2,
   ChevronLeft,
   Heart,
   History,
   Link2,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
   Sparkles,
+  Trash2,
   X,
 } from 'lucide-react';
-import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
+import type {
+  AudioCut,
+  CutKind,
+  DownloadJobState,
+  OfflineDownloadMeta,
+  ProgressEntry,
+  UnifiedEpisode,
+} from '../types/podcast';
 import { getEpisodeProgressSummary } from '../lib/episodeProgress';
 import {
   feedTypeLabel,
+  formatBytes,
   formatDate,
   formatEpisodeOrderLabel,
   formatTimecode,
+  getCutLabel,
 } from '../lib/format';
+import {
+  estimateCutSizeBytes,
+  getEpisodeAvailableCuts,
+  makeOfflineKey,
+} from '../lib/offlinePlanner';
 import { ArtworkImage } from './ArtworkImage';
 
 interface EpisodeDetailViewProps {
@@ -28,11 +47,16 @@ interface EpisodeDetailViewProps {
   isPlaying: boolean;
   isSeriesLiked: boolean;
   progressMap: Record<string, ProgressEntry>;
+  downloadedMap?: Record<string, OfflineDownloadMeta>;
+  jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onDismissProgress?: (episodeId: string, cut: CutKind) => void;
   onToggleLikeSeries: (seriesName: string, subSeriesName?: string | null) => void;
+  onDownloadCut?: (episode: UnifiedEpisode, cut: AudioCut) => void;
+  onCancelDownload?: (key: string) => void;
+  onRemoveDownload?: (key: string) => void;
   onBack: () => void;
   onNavigateSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
 }
@@ -44,11 +68,16 @@ export function EpisodeDetailView({
   isPlaying,
   isSeriesLiked,
   progressMap,
+  downloadedMap = {},
+  jobs = {},
   onPlayCut,
   onRestartCut,
   onMarkFinished,
   onDismissProgress,
   onToggleLikeSeries,
+  onDownloadCut,
+  onCancelDownload,
+  onRemoveDownload,
   onBack,
   onNavigateSeries,
 }: EpisodeDetailViewProps) {
@@ -362,6 +391,90 @@ export function EpisodeDetailView({
                 </button>
               )}
             </div>
+
+            {/* Per-Cut Offline Downloads */}
+            {onDownloadCut && onCancelDownload && onRemoveDownload && (
+              <div className="space-y-2 rounded-xl border border-[#B6A5E0]/10 bg-[#0B0914]/80 p-3">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-[#8C82A6]">
+                  Offline Downloads
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {getEpisodeAvailableCuts(episode).map((cut) => {
+                    const key = makeOfflineKey(episode.id, cut.kind);
+                    const saved = downloadedMap[key];
+                    const job = jobs[key];
+                    const cutName = getCutLabel(episode, cut.kind);
+
+                    if (saved) {
+                      return (
+                        <div
+                          key={key}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-[#7FB3D5]/35 bg-[#7FB3D5]/12 pl-3 pr-1.5 py-1 text-xs text-[#9CC8E4]"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                          <span className="font-medium">{cutName}</span>
+                          <span className="font-mono-nums text-[11px] opacity-80">
+                            {formatBytes(saved.sizeBytes)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveDownload(key)}
+                            aria-label={`Remove offline ${cutName} cut`}
+                            title="Remove offline download"
+                            className="ml-0.5 flex h-7 w-7 items-center justify-center rounded-lg text-[#9CC8E4]/80 hover:bg-[#141A2B] hover:text-[#F2A7C3] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5]"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    if (job && (job.status === 'downloading' || job.status === 'queued')) {
+                      const pct = Math.round(job.progress * 100);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => onCancelDownload(key)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#7FB3D5]/35 bg-[#7FB3D5]/12 px-3 py-1.5 text-xs font-medium text-[#9CC8E4] hover:border-[#E3C578]/50 hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5]"
+                        >
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                          <span>
+                            {cutName} · {job.status === 'queued' ? 'Queued' : `${pct}%`}
+                          </span>
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      );
+                    }
+
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => onDownloadCut(episode, cut)}
+                        className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5] ${
+                          job?.status === 'error'
+                            ? 'border-[#E3C578]/40 bg-[#E3C578]/10 text-[#E3C578]'
+                            : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#7FB3D5]/45 hover:text-[#9CC8E4]'
+                        }`}
+                      >
+                        {job?.status === 'error' ? (
+                          <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        ) : (
+                          <ArrowDownToLine className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {job?.status === 'error' ? `Retry ${cutName}` : `Save ${cutName}`}
+                        </span>
+                        <span className="font-mono-nums text-[11px] text-[#8C82A6]">
+                          ~{formatBytes(estimateCutSizeBytes(cut))}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Listening progress & lap history */}
             <div className="max-w-lg space-y-2 pt-1">

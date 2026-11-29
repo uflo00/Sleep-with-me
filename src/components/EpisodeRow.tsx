@@ -1,6 +1,12 @@
 import { memo, useId, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react';
-import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
+import type {
+  CutKind,
+  DownloadJobState,
+  OfflineDownloadMeta,
+  ProgressEntry,
+  UnifiedEpisode,
+} from '../types/podcast';
 import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
 import {
   feedTypeLabel,
@@ -8,8 +14,10 @@ import {
   formatEpisodeOrderLabel,
   formatTimecode,
 } from '../lib/format';
+import { makeOfflineKey } from '../lib/offlinePlanner';
 import { ArtworkImage } from './ArtworkImage';
 import { EpisodeLink } from './EpisodeLink';
+import { OfflineDownloadButton } from './OfflineDownloadButton';
 
 interface EpisodeRowProps {
   episode: UnifiedEpisode;
@@ -17,12 +25,17 @@ interface EpisodeRowProps {
   activeCutKind: CutKind;
   isPlaying: boolean;
   progressMap: Record<string, ProgressEntry>;
+  downloadedMap?: Record<string, OfflineDownloadMeta>;
+  jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onDismissProgress?: (episodeId: string, cut: CutKind) => void;
   onSelectSeries: (series: string) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
+  onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
+  onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
+  onCancelDownload?: (key: string) => void;
 }
 
 export const EpisodeRow = memo(function EpisodeRow({
@@ -31,12 +44,17 @@ export const EpisodeRow = memo(function EpisodeRow({
   activeCutKind,
   isPlaying,
   progressMap,
+  downloadedMap = {},
+  jobs = {},
   onPlayCut,
   onRestartCut,
   onMarkFinished,
   onDismissProgress,
   onSelectSeries,
   onOpenEpisode,
+  onRequestEpisodeDownload,
+  onManageEpisodeDownloads,
+  onCancelDownload,
 }: EpisodeRowProps) {
   const [expanded, setExpanded] = useState(false);
   const notesPanelId = useId();
@@ -69,6 +87,13 @@ export const EpisodeRow = memo(function EpisodeRow({
   const fullPlaying = isCurrentEp && activeCutKind === 'full' && isPlaying;
   const storyPlaying = isCurrentEp && activeCutKind === 'story' && isPlaying;
   const originalPlaying = isCurrentEp && activeCutKind === 'original' && isPlaying;
+
+  const fullOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'full')]);
+  const storyOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'story')]);
+  const originalOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'original')]);
+  const showOfflineBtn = Boolean(
+    onRequestEpisodeDownload && onManageEpisodeDownloads && onCancelDownload
+  );
 
   return (
     <article
@@ -263,14 +288,14 @@ export const EpisodeRow = memo(function EpisodeRow({
           </div>
         </div>
 
-        {/* Right: Per-Episode Cut Switcher (Remaster/Full vs Story Only vs Original) */}
+        {/* Right: Per-Episode Cut Switcher (Remaster/Full vs Story Only vs Original) + Offline button */}
         <div className="flex shrink-0 items-center gap-2 self-stretch sm:self-center">
-          <div className="inline-flex w-full flex-wrap items-center gap-1 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 sm:w-auto">
+          <div className="inline-flex flex-1 flex-wrap items-center gap-1 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 sm:flex-initial">
             {episode.fullCut ? (
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'full')}
-                aria-label={`${fullPlaying ? 'Pause' : 'Play'} ${fullLabel} — ${episode.displayTitle}`}
+                aria-label={`${fullPlaying ? 'Pause' : 'Play'} ${fullLabel} — ${episode.displayTitle}${fullOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={fullPlaying}
                 className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   isCurrentEp && activeCutKind === 'full'
@@ -295,6 +320,14 @@ export const EpisodeRow = memo(function EpisodeRow({
                     {episode.fullCut.durationLabel}
                   </span>
                 )}
+                {fullOffline && (
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isCurrentEp && activeCutKind === 'full' ? 'bg-[#090711]' : 'bg-[#7FB3D5]'
+                    }`}
+                  />
+                )}
               </button>
             ) : (
               <span className="whitespace-nowrap px-3 py-2 text-xs text-[#6C6384]">
@@ -306,7 +339,7 @@ export const EpisodeRow = memo(function EpisodeRow({
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'story')}
-                aria-label={`${storyPlaying ? 'Pause' : 'Play'} Story Only — ${episode.displayTitle}`}
+                aria-label={`${storyPlaying ? 'Pause' : 'Play'} Story Only — ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={storyPlaying}
                 className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   isCurrentEp && activeCutKind === 'story'
@@ -331,6 +364,14 @@ export const EpisodeRow = memo(function EpisodeRow({
                     {episode.storyCut.durationLabel}
                   </span>
                 )}
+                {storyOffline && (
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isCurrentEp && activeCutKind === 'story' ? 'bg-[#0B0914]' : 'bg-[#7FB3D5]'
+                    }`}
+                  />
+                )}
               </button>
             ) : (
               <span className="whitespace-nowrap px-3 py-2 text-xs text-[#6C6384]">
@@ -342,7 +383,7 @@ export const EpisodeRow = memo(function EpisodeRow({
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'original')}
-                aria-label={`${originalPlaying ? 'Pause' : 'Play'} Original — ${episode.displayTitle}`}
+                aria-label={`${originalPlaying ? 'Pause' : 'Play'} Original — ${episode.displayTitle}${originalOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={originalPlaying}
                 className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   isCurrentEp && activeCutKind === 'original'
@@ -367,9 +408,29 @@ export const EpisodeRow = memo(function EpisodeRow({
                     {episode.originalCut.durationLabel}
                   </span>
                 )}
+                {originalOffline && (
+                  <span
+                    aria-hidden="true"
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      isCurrentEp && activeCutKind === 'original' ? 'bg-[#0B0914]' : 'bg-[#7FB3D5]'
+                    }`}
+                  />
+                )}
               </button>
             )}
           </div>
+
+          {showOfflineBtn && (
+            <OfflineDownloadButton
+              episode={episode}
+              downloadedMap={downloadedMap}
+              jobs={jobs}
+              size="md"
+              onRequestEpisodeDownload={onRequestEpisodeDownload!}
+              onManageEpisodeDownloads={onManageEpisodeDownloads!}
+              onCancelDownload={onCancelDownload!}
+            />
+          )}
         </div>
       </div>
 

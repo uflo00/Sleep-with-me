@@ -1,6 +1,11 @@
 import { useCallback, useState } from 'react';
 import { Heart } from 'lucide-react';
-import type { CutKind, UnifiedEpisode } from '../types/podcast';
+import type {
+  CutKind,
+  DownloadJobState,
+  OfflineDownloadMeta,
+  UnifiedEpisode,
+} from '../types/podcast';
 import type { ContinueSeriesItem } from '../lib/continueSeries';
 import { ContinueSeriesCard, type PendingHeartTarget } from './ContinueSeriesCard';
 import { ModalDialog } from './ModalDialog';
@@ -10,6 +15,8 @@ interface ContinueSeriesViewProps {
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
+  downloadedMap?: Record<string, OfflineDownloadMeta>;
+  jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished: (episode: UnifiedEpisode, cut: CutKind) => void;
@@ -20,6 +27,9 @@ interface ContinueSeriesViewProps {
   onSelectSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
   onBrowseSeries: () => void;
   onBrowseHome: () => void;
+  onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
+  onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
+  onCancelDownload?: (key: string) => void;
 }
 
 export function ContinueSeriesView({
@@ -27,6 +37,8 @@ export function ContinueSeriesView({
   activeEpisodeId,
   activeCutKind,
   isPlaying,
+  downloadedMap = {},
+  jobs = {},
   onPlayCut,
   onRestartCut,
   onMarkFinished,
@@ -37,6 +49,9 @@ export function ContinueSeriesView({
   onSelectSeries,
   onBrowseSeries,
   onBrowseHome,
+  onRequestEpisodeDownload,
+  onManageEpisodeDownloads,
+  onCancelDownload,
 }: ContinueSeriesViewProps) {
   const [pendingHeartTarget, setPendingHeartTarget] = useState<PendingHeartTarget | null>(null);
 
@@ -103,6 +118,8 @@ export function ContinueSeriesView({
               activeEpisodeId={activeEpisodeId}
               activeCutKind={activeCutKind}
               isPlaying={isPlaying}
+              downloadedMap={downloadedMap}
+              jobs={jobs}
               onPlayCut={onPlayCut}
               onRestartCut={onRestartCut}
               onMarkFinished={onMarkFinished}
@@ -111,6 +128,9 @@ export function ContinueSeriesView({
               onRequestHeartToggle={setPendingHeartTarget}
               onOpenEpisode={onOpenEpisode}
               onSelectSeries={onSelectSeries}
+              onRequestEpisodeDownload={onRequestEpisodeDownload}
+              onManageEpisodeDownloads={onManageEpisodeDownloads}
+              onCancelDownload={onCancelDownload}
             />
           ))}
         </div>

@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Check, ChevronRight, Heart } from 'lucide-react';
+import { Check, CheckCircle2, ChevronRight, Heart } from 'lucide-react';
 import type { ScopeLapStats } from '../lib/episodeProgress';
 import { ArtworkImage } from './ArtworkImage';
 
@@ -9,6 +9,7 @@ interface CatalogCardProps {
   fallbackArtworkSrc: string;
   metaItems: string[];
   stats?: ScopeLapStats;
+  offlineCount?: number;
   liked: boolean;
   onSelect: () => void;
   onToggleLike: () => void;
@@ -24,6 +25,7 @@ export const CatalogCard = memo(function CatalogCard({
   fallbackArtworkSrc,
   metaItems,
   stats,
+  offlineCount = 0,
   liked,
   onSelect,
   onToggleLike,
@@ -71,6 +73,17 @@ export const CatalogCard = memo(function CatalogCard({
                   : stats.currentLap >= 2
                     ? `Lap ${stats.currentLap} · ${stats.doneThisLap}/${stats.total}`
                     : `${stats.doneThisLap}/${stats.total} listened`}
+              </span>
+            </span>
+          )}
+
+          {offlineCount > 0 && (
+            <span className="pointer-events-none absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full border border-[#7FB3D5]/45 bg-[#0A141E]/85 px-2 py-0.5 font-mono-nums text-[10px] font-medium text-[#9CC8E4] backdrop-blur-md sm:text-[11px]">
+              <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>
+                {stats && stats.total > 0 && offlineCount >= stats.total
+                  ? 'Offline'
+                  : `${offlineCount} offline`}
               </span>
             </span>
           )}
