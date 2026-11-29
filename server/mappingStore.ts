@@ -6,16 +6,42 @@ import type {
   FeedKind,
   UnmappedFeedItem,
 } from '../src/types/podcast.ts';
+import {
+  fetchRemoteUpdatesJsonl,
+  getGitHubMappingSyncConfig,
+  pushAppendedUpdatesToGitHub,
+} from './githubMappingSync.ts';
+import {
+  appendEpisodeJsonlText,
+  buildCatalogMapping,
+  parseEpisodeJsonl,
+  serializeEpisodeJsonl,
+  type CatalogTaxonomyFile,
+} from './mappingFormat.ts';
 
 const ROOT_DIR = process.cwd();
 const DATA_DIR = path.resolve(ROOT_DIR, 'data');
-const MAPPING_PATH = path.resolve(DATA_DIR, 'catalog-mapping.json');
+export const TAXONOMY_PATH = path.resolve(DATA_DIR, 'catalog-taxonomy.json');
+export const BASE_EPISODES_PATH = path.resolve(DATA_DIR, 'catalog-episodes.jsonl');
+export const UPDATES_EPISODES_PATH = path.resolve(DATA_DIR, 'catalog-updates.jsonl');
+const LEGACY_MAPPING_PATH = path.resolve(DATA_DIR, 'catalog-mapping.json');
 
 const VALID_FEEDS = new Set<FeedKind>(['full', 'bonus', 'story', 'all_night']);
 const VALID_ID_RE = /^(full|bonus|story|all_night)-[A-Za-z0-9_.:/-]{1,120}$/;
 const MAX_ITEMS_PER_REQUEST = 25;
+const REMOTE_SYNC_TTL_MS = 5 * 60 * 1000;
 
 let mutationChain: Promise<void> = Promise.resolve();
+let remoteSyncInFlight: Promise<void> | null = null;
+let lastRemoteSyncAt = 0;
+
+interface BaseCache {
+  seed: CatalogTaxonomyFile;
+  baseEntries: EpisodeMappingEntry[];
+  baseIds: Set<string>;
+}
+
+let baseCache: BaseCache | null = null;
 
 export function isValidFeedKind(value: string): value is FeedKind {
   return VALID_FEEDS.has(value as FeedKind);
@@ -48,68 +74,193 @@ export function sanitizeUnmappedItems(bodyItems: unknown[]): UnmappedFeedItem[] 
   return sanitized;
 }
 
-export async function readMappingFile(): Promise<CatalogMappingFile> {
-  const raw = await fs.readFile(MAPPING_PATH, 'utf8');
-  return JSON.parse(raw) as CatalogMappingFile;
+async function readTextIfExists(filePath: string): Promise<string> {
+  try {
+    return await fs.readFile(filePath, 'utf8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return '';
+    throw err;
+  }
 }
 
-async function writeMappingFileAtomic(next: CatalogMappingFile): Promise<void> {
+async function loadBaseCatalog(): Promise<BaseCache> {
+  if (baseCache) return baseCache;
+
+  try {
+    const [rawTaxonomy, rawBaseJsonl] = await Promise.all([
+      fs.readFile(TAXONOMY_PATH, 'utf8'),
+      fs.readFile(BASE_EPISODES_PATH, 'utf8'),
+    ]);
+    const seed = JSON.parse(rawTaxonomy) as CatalogTaxonomyFile;
+    const baseEntries = parseEpisodeJsonl(rawBaseJsonl);
+    const baseIds = new Set(baseEntries.map((e) => e.id));
+    baseCache = { seed, baseEntries, baseIds };
+    return baseCache;
+  } catch (err) {
+    // Graceful fallback if only a legacy catalog-mapping.json exists
+    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+      const legacyRaw = await fs.readFile(LEGACY_MAPPING_PATH, 'utf8');
+      const legacy = JSON.parse(legacyRaw) as CatalogMappingFile;
+      const seed: CatalogTaxonomyFile = {
+        version: legacy.version,
+        updatedAt: legacy.updatedAt,
+        taxonomy: legacy.taxonomy,
+      };
+      const baseEntries = Object.values(legacy.episodes);
+      const baseIds = new Set(baseEntries.map((e) => e.id));
+      baseCache = { seed, baseEntries, baseIds };
+      return baseCache;
+    }
+    throw err;
+  }
+}
+
+async function writeUpdatesAtomic(content: string): Promise<void> {
   await fs.mkdir(DATA_DIR, { recursive: true });
   const tmp = path.resolve(
     DATA_DIR,
-    `catalog-mapping.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp.json`
+    `catalog-updates.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp.jsonl`
   );
-  await fs.writeFile(tmp, JSON.stringify(next, null, 2), 'utf8');
-  await fs.rename(tmp, MAPPING_PATH);
+  await fs.writeFile(tmp, content, 'utf8');
+  await fs.rename(tmp, UPDATES_EPISODES_PATH);
+}
+
+async function ensureRemoteUpdatesSynced(): Promise<void> {
+  const syncConfig = getGitHubMappingSyncConfig();
+  if (!syncConfig.readEnabled) return;
+
+  const now = Date.now();
+  if (lastRemoteSyncAt > 0 && now - lastRemoteSyncAt < REMOTE_SYNC_TTL_MS) return;
+
+  if (!remoteSyncInFlight) {
+    remoteSyncInFlight = (async () => {
+      try {
+        const remoteText = await fetchRemoteUpdatesJsonl(syncConfig);
+        if (remoteText === null) return;
+        lastRemoteSyncAt = Date.now();
+
+        const remoteEntries = parseEpisodeJsonl(remoteText);
+        if (remoteEntries.length === 0) return;
+
+        // Serialize merging any remote lines into the local append-only file
+        const mergeOp = async () => {
+          const { baseIds } = await loadBaseCatalog();
+          const localText = await readTextIfExists(UPDATES_EPISODES_PATH);
+          const { nextText, addedEntries } = appendEpisodeJsonlText(
+            localText,
+            remoteEntries,
+            baseIds
+          );
+          if (addedEntries.length > 0) {
+            await writeUpdatesAtomic(nextText);
+          }
+        };
+        const queued = mutationChain.then(mergeOp, mergeOp);
+        mutationChain = queued.then(
+          () => undefined,
+          () => undefined
+        );
+        await queued;
+      } finally {
+        remoteSyncInFlight = null;
+      }
+    })();
+  }
+
+  await remoteSyncInFlight;
+}
+
+export async function readMappingFile(): Promise<CatalogMappingFile> {
+  await ensureRemoteUpdatesSynced();
+  const [{ seed, baseEntries }, localUpdatesText] = await Promise.all([
+    loadBaseCatalog(),
+    readTextIfExists(UPDATES_EPISODES_PATH),
+  ]);
+  const updateEntries = parseEpisodeJsonl(localUpdatesText);
+  return buildCatalogMapping(seed, baseEntries, updateEntries);
 }
 
 /**
- * Serializes mapping read-modify-write operations so concurrent `/api/mapping/update`
- * requests cannot overwrite each other's newly classified episodes.
+ * Appends newly classified episodes to the append-only `data/catalog-updates.jsonl` log
+ * (serialized to prevent concurrent write races) and pushes the update to GitHub when
+ * `GITHUB_MAPPING_TOKEN` is configured so Cloud Run cold starts never lose classifications.
  */
 export function mergeMappingEntriesAtomic(
   newEntries: Record<string, EpisodeMappingEntry>
-): Promise<{ updatedCount: number; mappingUpdatedAt: string }> {
+): Promise<{ updatedCount: number; mappingUpdatedAt: string; persistedToGitHub: boolean }> {
   const run = async () => {
-    const mapping = await readMappingFile();
-    const entriesList = Object.values(newEntries);
-    if (entriesList.length === 0) {
-      return { updatedCount: 0, mappingUpdatedAt: mapping.updatedAt };
+    await ensureRemoteUpdatesSynced();
+
+    const { seed, baseEntries, baseIds } = await loadBaseCatalog();
+    const incomingList = Object.values(newEntries);
+    const localUpdatesText = await readTextIfExists(UPDATES_EPISODES_PATH);
+
+    if (incomingList.length === 0) {
+      const current = buildCatalogMapping(seed, baseEntries, parseEpisodeJsonl(localUpdatesText));
+      return {
+        updatedCount: 0,
+        mappingUpdatedAt: current.updatedAt,
+        persistedToGitHub: false,
+      };
     }
 
-    const now = new Date().toISOString();
-    const existingSeries = new Map(mapping.taxonomy.series.map((s) => [s.name, s]));
-    let addedCount = 0;
+    const { addedEntries } = appendEpisodeJsonlText(localUpdatesText, incomingList, baseIds);
+    if (addedEntries.length === 0) {
+      const current = buildCatalogMapping(seed, baseEntries, parseEpisodeJsonl(localUpdatesText));
+      return {
+        updatedCount: 0,
+        mappingUpdatedAt: current.updatedAt,
+        persistedToGitHub: false,
+      };
+    }
 
-    for (const entry of entriesList) {
-      if (mapping.episodes[entry.id]) continue;
-      mapping.episodes[entry.id] = entry;
-      addedCount++;
+    // Pure append locally
+    await fs.mkdir(DATA_DIR, { recursive: true });
+    const needsLeadingNewline =
+      localUpdatesText.length > 0 && !localUpdatesText.endsWith('\n');
+    const chunk = `${needsLeadingNewline ? '\n' : ''}${serializeEpisodeJsonl(addedEntries)}`;
+    await fs.appendFile(UPDATES_EPISODES_PATH, chunk, 'utf8');
 
-      const existing = existingSeries.get(entry.series);
-      if (!existing) {
-        const added = {
-          name: entry.series,
-          category: entry.category,
-          ...(entry.subSeries ? { subSeries: [entry.subSeries] } : {}),
-        };
-        mapping.taxonomy.series.push(added);
-        existingSeries.set(entry.series, added);
-      } else if (entry.subSeries) {
-        if (!existing.subSeries) {
-          existing.subSeries = [entry.subSeries];
-        } else if (!existing.subSeries.includes(entry.subSeries)) {
-          existing.subSeries.push(entry.subSeries);
+    let persistedToGitHub = false;
+    const syncConfig = getGitHubMappingSyncConfig();
+    if (syncConfig.writeEnabled) {
+      try {
+        const pushRes = await pushAppendedUpdatesToGitHub(addedEntries, baseIds, syncConfig);
+        persistedToGitHub = pushRes.pushed;
+        lastRemoteSyncAt = Date.now();
+        if (pushRes.remoteText !== null) {
+          // Keep local updates log in sync if another Cloud Run instance appended lines too
+          const remoteEntries = parseEpisodeJsonl(pushRes.remoteText);
+          const refreshedLocal = await readTextIfExists(UPDATES_EPISODES_PATH);
+          const { nextText, addedEntries: extraRemote } = appendEpisodeJsonlText(
+            refreshedLocal,
+            remoteEntries,
+            baseIds
+          );
+          if (extraRemote.length > 0) {
+            await writeUpdatesAtomic(nextText);
+          }
         }
+      } catch (err) {
+        console.warn(
+          '[mappingStore] Unable to persist catalog-updates.jsonl to GitHub:',
+          err instanceof Error ? err.message : err
+        );
       }
     }
 
-    if (addedCount > 0) {
-      mapping.updatedAt = now;
-      await writeMappingFileAtomic(mapping);
-    }
+    const finalUpdatesText = await readTextIfExists(UPDATES_EPISODES_PATH);
+    const finalMapping = buildCatalogMapping(
+      seed,
+      baseEntries,
+      parseEpisodeJsonl(finalUpdatesText)
+    );
 
-    return { updatedCount: addedCount, mappingUpdatedAt: mapping.updatedAt };
+    return {
+      updatedCount: addedEntries.length,
+      mappingUpdatedAt: finalMapping.updatedAt,
+      persistedToGitHub,
+    };
   };
 
   const resultPromise = mutationChain.then(run, run);

@@ -76,12 +76,14 @@ async function startServer(): Promise<void> {
       missing.sort((a, b) => (a.feed === 'story' ? 1 : 0) - (b.feed === 'story' ? 1 : 0));
 
       const newEntries = await classifyNewEpisodesWithGemini(missing, mapping);
-      const { updatedCount, mappingUpdatedAt } = await mergeMappingEntriesAtomic(newEntries);
+      const { updatedCount, mappingUpdatedAt, persistedToGitHub } =
+        await mergeMappingEntriesAtomic(newEntries);
 
       res.json({
         updatedCount,
         entries: newEntries,
         mappingUpdatedAt,
+        persistedToGitHub,
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to update mapping with Gemini.';

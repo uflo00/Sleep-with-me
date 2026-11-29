@@ -18,11 +18,16 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 ```text
 ├── server.ts                  # Thin Express entrypoint (API routes, static dist, Vite dev middleware)
 ├── server/
-│   ├── mappingStore.ts        # Serialized atomic catalog-mapping.json persistence & input validation
+│   ├── mappingStore.ts        # Serialized append-only JSONL mapping persistence & input validation
+│   ├── mappingFormat.ts       # Pure JSONL parser, serializer, merger & CatalogMappingFile assembler
+│   ├── githubMappingSync.ts   # Optional GitHub cold-start sync & [skip ci] append persistence
+│   ├── compactMapping.ts      # One-command compaction of catalog-updates.jsonl into catalog-episodes.jsonl
 │   ├── geminiClassifier.ts    # Optional Gemini classifier for newly published RSS episodes
 │   └── publicFeedProxy.ts     # Cached proxy for public Sleep With Me RSS feeds
 ├── data/
-│   └── catalog-mapping.json   # Curated episode-to-series/season/cut mapping
+│   ├── catalog-taxonomy.json  # Canonical categories, series & sub-series seed
+│   ├── catalog-episodes.jsonl # Base curated episode mapping (1 JSON object per line)
+│   └── catalog-updates.jsonl  # Append-only log of newly classified episodes (identical JSONL format)
 ├── src/
 │   ├── types/podcast.ts       # Shared domain, routing, filter, and player types
 │   ├── lib/
@@ -72,14 +77,16 @@ The server starts on `http://localhost:3000` with Vite middleware in development
 | `npm test` | Run unit tests (`tsx --test tests/*.test.ts`) |
 | `npm run build` | Build production client bundle to `dist/` |
 | `npm start` | Serve production `dist/` + API routes (`NODE_ENV=production tsx server.ts`) |
+| `npm run compact-mapping` | Merge `data/catalog-updates.jsonl` into `data/catalog-episodes.jsonl` and refresh taxonomy |
 
 ## Environment Variables
 
 See [`.env.example`](./.env.example):
 
 - `PORT` — Server listen port (default `3000`, `8080` in Docker / Cloud Run).
-- `GEMINI_API_KEY` *(optional)* — Enables `POST /api/mapping/update` to classify newly published RSS episodes via Gemini. Without it, the player works normally using `data/catalog-mapping.json` and local classification rules.
+- `GEMINI_API_KEY` *(optional)* — Enables `POST /api/mapping/update` to classify newly published RSS episodes via Gemini. Without it, the player works normally using `data/catalog-episodes.jsonl` and local classification rules.
 - `GEMINI_MODEL` *(optional)* — Override the Gemini model name used for episode classification.
+- `GITHUB_MAPPING_TOKEN` *(optional)* — Fine-grained GitHub PAT (`Contents: Read & Write`) so ephemeral Cloud Run containers persist newly appended lines in `data/catalog-updates.jsonl` back to GitHub with `[skip ci]` and stay synced across cold starts/deploys.
 - `SWM_FULL_FEED_URL`, `SWM_BONUS_FEED_URL`, `SWM_STORY_FEED_URL` *(optional, dev only)* — Pre-populate feed URLs during `vite serve` (never bundled into production builds).
 
 ## Deployment

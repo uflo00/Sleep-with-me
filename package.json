@@ -14,7 +14,8 @@
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "compact-mapping": "tsx server/compactMapping.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
