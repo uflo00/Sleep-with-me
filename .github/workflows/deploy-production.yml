@@ -64,133 +64,30 @@ jobs:
       - name: Setup Google Cloud SDK
         uses: google-github-actions/setup-gcloud@v2
 
-      - name: Migrate AI Studio source annotation if present (one-time)
-        id: migrate
+      - name: Deploy source to Cloud Run Production
+        id: deploy
         run: |
           set -euo pipefail
-          TOKEN=$(gcloud auth print-access-token)
-          API_BASE="https://${GCP_REGION}-run.googleapis.com/apis/serving.knative.dev/v1"
-
-          HTTP_CODE=$(curl -sS -o service.json -w "%{http_code}" \
-            -H "Authorization: Bearer ${TOKEN}" \
-            "${API_BASE}/namespaces/${GCP_PROJECT_ID}/services/${CLOUD_RUN_SERVICE}")
-
-          if [ "$HTTP_CODE" = "404" ]; then
-            echo "Service does not exist yet; using standard source deploy."
-            echo "replaced=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
-            echo "Unexpected HTTP ${HTTP_CODE} describing service:"
-            cat service.json
-            exit 1
-          fi
-
-          HAS_SOURCES=$(jq -r '(.spec.template.metadata.annotations // {}) | has("run.googleapis.com/sources")' service.json)
-          if [ "$HAS_SOURCES" != "true" ]; then
-            echo "No legacy AI Studio run.googleapis.com/sources annotation found."
-            echo "replaced=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          echo "Detected legacy AI Studio run.googleapis.com/sources annotation; performing atomic Cloud Run API replace."
-
-          # Ensure Artifact Registry repo exists in target region
-          if ! gcloud artifacts repositories describe cloud-run-source-deploy \
-            --location "$GCP_REGION" \
-            --project "$GCP_PROJECT_ID" >/dev/null 2>&1; then
-            gcloud artifacts repositories create cloud-run-source-deploy \
-              --repository-format=docker \
-              --location "$GCP_REGION" \
-              --project "$GCP_PROJECT_ID"
-          fi
-
-          IMAGE="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/cloud-run-source-deploy/${CLOUD_RUN_SERVICE}:${GITHUB_SHA}"
-          gcloud builds submit \
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --source . \
+            --region "$GCP_REGION" \
             --project "$GCP_PROJECT_ID" \
-            --tag "$IMAGE" \
-            .
+            --port 8080 \
+            --command="" \
+            --args="" \
+            --set-env-vars="NODE_ENV=production" \
+            --allow-unauthenticated \
+            --quiet
 
-          NAMESPACE=$(jq -r '.metadata.namespace' service.json)
-          jq --arg image "$IMAGE" '
-            del(.status)
-            | del(.spec.template.metadata.name)
-            | del(.spec.template.metadata.annotations."run.googleapis.com/sources")
-            | (.spec.template.spec.containers) |= (
-                if any(.[]; .image == "scratch") then
-                  map(if .image == "scratch" then
-                    .image = $image
-                    | .env = ((.env // []) | map(select(.name != "NODE_ENV")) + [{"name": "NODE_ENV", "value": "production"}])
-                  else . end)
-                else
-                  .[0] |= (
-                    .image = $image
-                    | .env = ((.env // []) | map(select(.name != "NODE_ENV")) + [{"name": "NODE_ENV", "value": "production"}])
-                  )
-                end
-              )
-            | .spec.traffic = [{"percent": 100, "latestRevision": true}]
-          ' service.json > service-updated.json
-
-          # Refresh token in case build took several minutes
-          TOKEN=$(gcloud auth print-access-token)
-          PUT_CODE=$(curl -sS -o put-response.json -w "%{http_code}" \
-            -X PUT \
-            -H "Authorization: Bearer ${TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data-binary @service-updated.json \
-            "${API_BASE}/namespaces/${NAMESPACE}/services/${CLOUD_RUN_SERVICE}")
-
-          if [ "$PUT_CODE" -lt 200 ] || [ "$PUT_CODE" -ge 300 ]; then
-            echo "Cloud Run API PUT failed with HTTP ${PUT_CODE}:"
-            cat put-response.json
-            exit 1
-          fi
-
-          # Wait for the new revision to become Ready
-          TARGET_GEN=$(jq -r '.metadata.generation' put-response.json)
-          echo "Waiting for generation ${TARGET_GEN} to become Ready..."
-          for i in $(seq 1 40); do
-            sleep 3
-            curl -fsS -H "Authorization: Bearer ${TOKEN}" \
-              "${API_BASE}/namespaces/${NAMESPACE}/services/${CLOUD_RUN_SERVICE}" > poll.json
-            OBS_GEN=$(jq -r '.status.observedGeneration // 0' poll.json)
-            READY_STATUS=$(jq -r '(.status.conditions // [] | map(select(.type == "Ready")) | .[0].status) // "Unknown"' poll.json)
-            READY_MSG=$(jq -r '(.status.conditions // [] | map(select(.type == "Ready")) | .[0].message) // ""' poll.json)
-            if [ "$OBS_GEN" = "$TARGET_GEN" ] && [ "$READY_STATUS" = "True" ]; then
-              echo "Revision ready!"
-              break
-            fi
-            if [ "$OBS_GEN" = "$TARGET_GEN" ] && [ "$READY_STATUS" = "False" ]; then
-              echo "Revision failed to become ready: ${READY_MSG}"
-              exit 1
-            fi
-            if [ "$i" -eq 40 ]; then
-              echo "Timed out waiting for revision readiness (status=${READY_STATUS}, msg=${READY_MSG})"
-              exit 1
-            fi
-          done
-
-          URL=$(jq -r '.status.url' poll.json)
+          URL=$(gcloud run services describe "$CLOUD_RUN_SERVICE" \
+            --region "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID" \
+            --format='value(status.url)')
           echo "url=$URL" >> "$GITHUB_OUTPUT"
-          echo "replaced=true" >> "$GITHUB_OUTPUT"
-
-      - name: Deploy source to Cloud Run Production
-        if: steps.migrate.outputs.replaced != 'true'
-        id: deploy
-        uses: google-github-actions/deploy-cloudrun@v2
-        with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-          region: ${{ env.GCP_REGION }}
-          service: ${{ env.CLOUD_RUN_SERVICE }}
-          source: .
-          env_vars: 'NODE_ENV=production'
-          flags: '--allow-unauthenticated'
 
       - name: Verify live production endpoints
         run: |
-          URL="${{ steps.migrate.outputs.url || steps.deploy.outputs.url }}"
+          URL="${{ steps.deploy.outputs.url }}"
           echo "PRODUCTION_CLOUD_RUN_URL=$URL"
           curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
           curl -fsS -o /dev/null -w "GET /series -> HTTP %{http_code}\n" "$URL/series"
