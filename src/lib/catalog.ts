@@ -284,7 +284,7 @@ export const CATEGORY_META: Record<
   'bonus-editions': {
     label: 'Posty & Bonus',
     description:
-      'Subscriber Posty Super Deluxe editions, Total Request, Borefriends, and Subscriber Summer.',
+      'Subscriber Posty Special Editions (Super Deluxe & Classic), Total Request, Bonus Specials, and Subscriber Summer.',
     order: 5,
   },
   'feed-meta': {
@@ -321,7 +321,7 @@ export const SERIES_RULES: Array<{
   // A. TV, Film & Webseries Recaps
   {
     pattern:
-      /sleep(in['’]?|ing)?\s+with\s+(star\s+trek\s+)?tng|star\s+trek|snore\s+trek|sleep\s+to\s+tng|grapes\s+of\s+khan|\bTNG\s*S\d+/i,
+      /sleep(in['’]?|ing)?\s+with\s+(star\s+trek\s+)?tng|star\s+trek|snore\s+trek|sleep\s+to\s+tng|grapes\s+of\s+khan|\bTNG\b/i,
     canonical: 'Star Trek',
     category: 'tv-film',
   },
@@ -513,24 +513,14 @@ export const SERIES_RULES: Array<{
 
   // E. Posty & Bonus Editions
   {
-    pattern:
-      /posty\s+voiced\s+special\s+editions?|posty\s+super\s+deluxe|posty\s+(special\s+)?deluxe|welcome\s+to\s+scooterville/i,
-    canonical: 'Posty Super Deluxe',
-    category: 'bonus-editions',
-  },
-  {
     pattern: /posty\s+total\s+request/i,
     canonical: 'Posty Total Request',
     category: 'bonus-editions',
   },
   {
-    pattern: /posty\s+special\s+edition/i,
+    pattern:
+      /posty\s+voiced\s+special\s+editions?|posty\s+super\s+deluxe|posty\s+(special\s+)?deluxe|posty\s+special\s+edition|welcome\s+to\s+scooterville/i,
     canonical: 'Posty Special Editions',
-    category: 'bonus-editions',
-  },
-  {
-    pattern: /bore\s*friends|bore\s*besties/i,
-    canonical: 'Borefriends & Borebesties',
     category: 'bonus-editions',
   },
   {
@@ -552,8 +542,8 @@ export const SERIES_RULES: Array<{
   },
   {
     pattern:
-      /\bray\b|macy['’]?s.*parade|disney\s+parade|brick\s+builder|universal\s+hollywood|knott['’]?s|theme\s*park/i,
-    canonical: 'Theme Parks, Parades & Brick Builder (incl. Ray)',
+      /\bray\b|macy['’]?s.*parade|disney\s+parade|universal\s+hollywood|knott['’]?s|theme\s*park/i,
+    canonical: 'Theme Parks & Parades With Ray',
     category: 'non-fiction',
   },
   {
@@ -580,7 +570,7 @@ export const SERIES_RULES: Array<{
   },
   {
     pattern:
-      /real\s+time(\s+recipe)?|tj'?s?\s+(?:shopping\s+list|shop\s*&\s*cook)|ikea\s+(?:[a-z]+\s+){0,2}build|wall\s+bed/i,
+      /real\s+time(\s+recipe)?|brick\s+builder|tj'?s?\s+(?:shopping\s+list|shop\s*&\s*cook)|ikea\s+(?:[a-z]+\s+){0,2}build|wall\s+bed/i,
     canonical: 'Real Time (Recipes, Builds & Shopping)',
     category: 'non-fiction',
   },
@@ -601,11 +591,6 @@ export const SERIES_RULES: Array<{
     category: 'non-fiction',
   },
   {
-    pattern: /may\s+the\s+fourth/i,
-    canonical: 'May the Fourth Specials',
-    category: 'non-fiction',
-  },
-  {
     pattern:
       /trending(?:\s+(?:tea|transcript))?\s+tuesdays?|trendmo\s+tuesday|trending\s+tales\s+rarely\s+told|bore\s+to\s+win|carole\s+king/i,
     canonical: 'Trending Tuesday',
@@ -613,7 +598,7 @@ export const SERIES_RULES: Array<{
   },
   {
     pattern:
-      /holiday|christmas|thanksgiving|x-mas|hannukah|new\s+year|autumnal|state\s+fair|dickens\s+fair|great\s+pumpkin|halloween/i,
+      /holiday|christmas|thanksgiving|x-mas|hannukah|new\s+year|autumnal|state\s+fair|dickens\s+fair|great\s+pumpkin|halloween|may\s+the\s+fourth/i,
     canonical: 'Seasonal, Holiday & State Fair Specials',
     category: 'non-fiction',
   },
@@ -722,7 +707,6 @@ const EPISODIC_SERIES = new Set([
   'The Pickwick Papers',
   'A Christmas Carol',
   'Alba Salix (Table Read)',
-  'Posty Super Deluxe',
   'Posty Total Request',
   'Posty Special Editions',
 ]);
@@ -1144,16 +1128,35 @@ export function extractHierarchyMeta(
     return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
   }
 
-  if (series === 'Theme Parks, Parades & Brick Builder (incl. Ray)') {
-    if (/brick\s+builder/i.test(cleanTitle)) {
-      subSeries = 'Brick Builder';
-      subSeriesOrder = 3;
-    } else if (/parade/i.test(cleanTitle)) {
+  if (series === 'Theme Parks & Parades With Ray') {
+    if (/parade/i.test(cleanTitle)) {
       subSeries = 'Parades';
       subSeriesOrder = 2;
     } else {
       subSeries = 'Theme Parks & Rides With Ray';
       subSeriesOrder = 1;
+    }
+    return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
+  }
+
+  if (series === 'Real Time (Recipes, Builds & Shopping)') {
+    if (/brick\s+builder/i.test(cleanTitle)) {
+      subSeries = 'Brick Builder';
+      subSeriesOrder = 2;
+    } else {
+      subSeries = 'Real Time';
+      subSeriesOrder = 1;
+    }
+    return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
+  }
+
+  if (series === 'Posty Special Editions') {
+    if (/super\s+deluxe|voiced\s+special\s+edition|welcome\s+to\s+scooterville/i.test(cleanTitle)) {
+      subSeries = 'Super Deluxe';
+      subSeriesOrder = 1;
+    } else {
+      subSeries = 'Classic';
+      subSeriesOrder = 2;
     }
     return { subSeries, subSeriesOrder, season, seasonOrder, episodeOrder, episodeOrderEnd };
   }
@@ -1237,9 +1240,7 @@ function isRedundantSegment(seg: string, index = 1, series?: string): boolean {
   if (!trimmed) return true;
   if (
     index === 0 &&
-    (series === 'Posty Super Deluxe' ||
-      series === 'Posty Special Editions' ||
-      series === 'Bonus Specials')
+    (series === 'Posty Special Editions' || series === 'Bonus Specials')
   ) {
     if (
       /^(?:(?:#\d+!*\s*)?posty[’']?s?\s+(?:voiced\s+)?(?:special\s+)?(?:editions?|super\s*deluxe|deluxe|total\s+request)|super\s*deluxe(?:\s+(?:edition|version))?\s*#?\d*)$/i.test(
@@ -1422,6 +1423,7 @@ export function classifyEpisode(
     /duerme\s+conmigo/i.test(cleanTitle) ||
     /^introducing:\s+chasing\s+sleep\b/i.test(cleanTitle) ||
     /^sleep\s+with\s+me\s+(?:podcast\s+trailer|plus\s+as\s+the\s+ultimate\s+gift)\b/i.test(cleanTitle) ||
+    /sale\s+to\s+upgrade.*bore\s*(?:friends|besties)|tng\s+feed\s+has\s+now\s+launched/i.test(cleanTitle) ||
     /^(?:vote\s+now\s+on\s+the\s+future|were\s+you\s+one\s+of\s+the\s+\d+\s+superlisten|you[’']re\s+not\s+alone\s+in\s+the\s+deep|we[’']re\s+rooting\s+for\s+you|if\s+you\s+have\s+been\s+listening\s+longer|this\s+is\s+for\s+you\s+if\s+you\s+have\s+been\s+listening|let\s+one\s+person\s+know\s+about\s+the\s+show)/i.test(
       cleanTitle
     );
@@ -1608,6 +1610,27 @@ function subSeriesOrderFor(
       'Tale of the Tape': 1,
       'Silent Films Sleepers': 2,
       Watchalongs: 3,
+    };
+    return orderMap[subSeries] ?? 50;
+  }
+  if (series === 'Theme Parks & Parades With Ray') {
+    const orderMap: Record<string, number> = {
+      'Theme Parks & Rides With Ray': 1,
+      Parades: 2,
+    };
+    return orderMap[subSeries] ?? 50;
+  }
+  if (series === 'Real Time (Recipes, Builds & Shopping)') {
+    const orderMap: Record<string, number> = {
+      'Real Time': 1,
+      'Brick Builder': 2,
+    };
+    return orderMap[subSeries] ?? 50;
+  }
+  if (series === 'Posty Special Editions') {
+    const orderMap: Record<string, number> = {
+      'Super Deluxe': 1,
+      Classic: 2,
     };
     return orderMap[subSeries] ?? 50;
   }

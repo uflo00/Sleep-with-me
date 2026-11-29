@@ -24,12 +24,16 @@ const SUB_SERIES_ARTWORK: Record<string, string> = {
   'star-trek::deep-space-nine': '/artwork/series/star-trek-ds9.webp',
   'star-trek::the-original-series': '/artwork/series/star-trek-tos.webp',
 
-  // Theme Parks, Parades & Brick Builder
-  'theme-parks-parades-and-brick-builder-incl-ray::theme-parks-and-rides-with-ray':
+  // Theme Parks & Parades With Ray
+  'theme-parks-and-parades-with-ray::theme-parks-and-rides-with-ray':
     '/artwork/series/theme-parks-ray.webp',
-  'theme-parks-parades-and-brick-builder-incl-ray::parades':
+  'theme-parks-and-parades-with-ray::parades':
     '/artwork/series/parades.webp',
-  'theme-parks-parades-and-brick-builder-incl-ray::brick-builder':
+
+  // Real Time (Recipes, Builds & Shopping)
+  'real-time-recipes-builds-and-shopping::real-time':
+    '/artwork/series/real-time.webp',
+  'real-time-recipes-builds-and-shopping::brick-builder':
     '/artwork/series/brick-builder.webp',
 
   // On Location, Walk With Me & Scoots on a Balcony
@@ -47,6 +51,10 @@ const SUB_SERIES_ARTWORK: Record<string, string> = {
     '/artwork/series/tale-of-the-tape.webp',
   'tale-of-the-tape-watchalongs-and-silent-films::silent-films-sleepers':
     '/artwork/series/tale-of-the-tape.webp',
+
+  // Posty Special Editions
+  'posty-special-editions::super-deluxe': '/artwork/series/swm-plus-posty.webp',
+  'posty-special-editions::classic': '/artwork/series/swm-plus-posty.webp',
 };
 
 const SERIES_ARTWORK: Record<string, string> = {
@@ -101,7 +109,7 @@ const SERIES_ARTWORK: Record<string, string> = {
   'all-night-marathons': '/artwork/series/all-night-marathons.webp',
   napcasts: '/artwork/series/napcasts.webp',
   'on-location-walk-with-me-and-scoots-on-a-balcony': '/artwork/series/on-location-balcony.webp',
-  'theme-parks-parades-and-brick-builder-incl-ray': '/artwork/series/theme-parks-ray.webp',
+  'theme-parks-and-parades-with-ray': '/artwork/series/theme-parks-ray.webp',
   crossovers: '/artwork/series/crossovers.webp',
   'retrospectives-milestones-and-behind-the-scenes': '/artwork/series/retrospectives-bts.webp',
   'seasonal-holiday-and-state-fair-specials': '/artwork/series/seasonal-fair.webp',
@@ -110,14 +118,11 @@ const SERIES_ARTWORK: Record<string, string> = {
   'bored-game-and-magic-unboxing': '/artwork/series/bored-game-unboxing.webp',
   'nature-talks-back-bernie-the-butterfly': '/artwork/series/bernie-butterfly.webp',
   'live-shows': '/artwork/series/live-shows.webp',
-  'may-the-fourth-specials': '/artwork/series/may-the-fourth.webp',
 
   // Bonus & Posty Editions
-  'posty-super-deluxe': '/artwork/series/swm-plus-posty.webp',
   'posty-special-editions': '/artwork/series/swm-plus-posty.webp',
   'subscriber-summer': '/artwork/series/subscriber-summer.webp',
   'bonus-specials': '/artwork/series/bonus-specials.webp',
-  'borefriends-and-borebesties': '/artwork/series/borefriends.webp',
 
   // Feed Updates & Notices
   'audio-news': '/artwork/series/audio-news.webp',
