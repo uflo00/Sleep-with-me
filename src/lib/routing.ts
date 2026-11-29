@@ -1,26 +1,54 @@
-import type {
-  CatalogResponse,
-  CutKind,
-  EpisodeType,
-  SeriesCategoryId,
-  UnifiedEpisode,
+import {
+  EMPTY_SERIES_PATH,
+  isSeriesCategoryId,
+  type CatalogResponse,
+  type CutFilter,
+  type CutKind,
+  type NavTab,
+  type SeriesCategoryId,
+  type SeriesHierarchyPath,
+  type TypeFilter,
+  type UnifiedEpisode,
 } from '../types/podcast';
-import type { NavTab } from '../components/TopNav';
-import type { SeriesHierarchyPath } from '../components/SeriesDirectory';
-import { slugify } from './catalog';
+import { slugify } from './format';
 
-export type TypeFilter = 'all' | EpisodeType;
-export type CutFilter = 'all' | 'dual' | 'story_only' | 'remastered';
+export const OTHER_SEASON_SENTINEL = '__other__';
+
+const VALID_TYPE_FILTERS = new Set<string>([
+  'main',
+  'bonus',
+  'story_exclusive',
+  'all_night',
+  'announcement',
+]);
+
+const VALID_CUT_FILTERS = new Set<string>(['dual', 'story_only', 'remastered']);
+
+function isTypeFilter(value: string): value is Exclude<TypeFilter, 'all'> {
+  return VALID_TYPE_FILTERS.has(value);
+}
+
+function isCutFilter(value: string): value is Exclude<CutFilter, 'all'> {
+  return VALID_CUT_FILTERS.has(value);
+}
+
+function safeDecodeSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
 
 export interface AppRouteState {
   tab: NavTab;
   episodeLookupId: string | null;
   requestedCut: CutKind | null;
   seriesPath: SeriesHierarchyPath;
-  // Raw slugs before catalog resolves (for initial load on deep link)
+  /** Raw slugs before catalog resolves (for initial load on deep link). */
   rawSeriesSegments: string[];
   rawSeriesShowAll: boolean;
-  // Home filter state
+  /** Home filter state. */
   searchQuery: string;
   selectedCategory: SeriesCategoryId | 'all';
   selectedSeries: string | null;
@@ -28,49 +56,34 @@ export interface AppRouteState {
   cutFilter: CutFilter;
 }
 
-const VALID_CATEGORIES = new Set<SeriesCategoryId>([
-  'tv-film',
-  'original-fiction',
-  'read-along',
-  'non-fiction',
-  'bonus-editions',
-  'feed-meta',
-]);
+export interface RouteLocationLike {
+  pathname: string;
+  search: string;
+}
 
-export function parseRouteFromLocation(loc: Location = window.location): AppRouteState {
-  const pathname = loc.pathname.replace(/\/+$/, '') || '/';
-  const params = new URLSearchParams(loc.search);
-  const parts = pathname.split('/').filter(Boolean).map(decodeURIComponent);
+export function parseRouteFromLocation(loc?: RouteLocationLike): AppRouteState {
+  const effectiveLoc: RouteLocationLike =
+    loc ?? (typeof window !== 'undefined' ? window.location : { pathname: '/', search: '' });
+  const pathname = effectiveLoc.pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(effectiveLoc.search);
+  const parts = pathname.split('/').filter(Boolean).map(safeDecodeSegment);
+
+  const formatParam = params.get('format') ?? '';
+  const typeParam = params.get('type') ?? '';
+  const cutParam = params.get('cut') ?? '';
 
   const base: AppRouteState = {
     tab: 'home',
     episodeLookupId: null,
     requestedCut: null,
-    seriesPath: {
-      categoryId: null,
-      seriesName: null,
-      subSeriesName: null,
-      seasonName: null,
-      showAllEpisodes: false,
-    },
+    seriesPath: { ...EMPTY_SERIES_PATH },
     rawSeriesSegments: [],
     rawSeriesShowAll: params.get('all') === '1',
     searchQuery: params.get('q') ?? '',
-    selectedCategory:
-      VALID_CATEGORIES.has((params.get('format') ?? '') as SeriesCategoryId)
-        ? (params.get('format') as SeriesCategoryId)
-        : 'all',
+    selectedCategory: isSeriesCategoryId(formatParam) ? formatParam : 'all',
     selectedSeries: params.get('series') || null,
-    typeFilter:
-      (['main', 'bonus', 'story_exclusive', 'all_night', 'announcement'].includes(
-        params.get('type') ?? ''
-      )
-        ? (params.get('type') as TypeFilter)
-        : 'all'),
-    cutFilter:
-      (['dual', 'story_only', 'remastered'].includes(params.get('cut') ?? '')
-        ? (params.get('cut') as CutFilter)
-        : 'all'),
+    typeFilter: isTypeFilter(typeParam) ? typeParam : 'all',
+    cutFilter: isCutFilter(cutParam) ? cutParam : 'all',
   };
 
   if (parts[0] === 'continue' || parts[0] === 'in-progress' || parts[0] === 'saved') {
@@ -81,9 +94,8 @@ export function parseRouteFromLocation(loc: Location = window.location): AppRout
   if (parts[0] === 'episode' && parts[1]) {
     base.tab = 'home';
     base.episodeLookupId = parts[1];
-    const cut = params.get('cut');
-    if (cut === 'full' || cut === 'story' || cut === 'original') {
-      base.requestedCut = cut;
+    if (cutParam === 'full' || cutParam === 'story' || cutParam === 'original') {
+      base.requestedCut = cutParam;
     }
     return base;
   }
@@ -92,8 +104,8 @@ export function parseRouteFromLocation(loc: Location = window.location): AppRout
     base.tab = 'series';
     base.rawSeriesSegments = parts.slice(1);
     const maybeCat = parts[1];
-    if (maybeCat && VALID_CATEGORIES.has(maybeCat as SeriesCategoryId)) {
-      base.seriesPath.categoryId = maybeCat as SeriesCategoryId;
+    if (maybeCat && isSeriesCategoryId(maybeCat)) {
+      base.seriesPath.categoryId = maybeCat;
     }
     return base;
   }
@@ -107,20 +119,16 @@ export function resolveSeriesPathFromSegments(
   catalog: CatalogResponse
 ): SeriesHierarchyPath {
   const [catSeg, seriesSeg, seg3, seg4] = segments;
-  if (!catSeg || !VALID_CATEGORIES.has(catSeg as SeriesCategoryId)) {
-    return {
-      categoryId: null,
-      seriesName: null,
-      subSeriesName: null,
-      seasonName: null,
-      showAllEpisodes: false,
-    };
+  if (!catSeg || !isSeriesCategoryId(catSeg)) {
+    return { ...EMPTY_SERIES_PATH };
   }
 
-  const categoryId = catSeg as SeriesCategoryId;
+  const categoryId: SeriesCategoryId = catSeg;
   const seriesObj = seriesSeg
     ? catalog.series.find(
-        (s) => s.slug === seriesSeg || s.name.toLowerCase() === seriesSeg.toLowerCase()
+        (s) =>
+          s.category === categoryId &&
+          (s.slug === seriesSeg || s.name.toLowerCase() === seriesSeg.toLowerCase())
       )
     : undefined;
 
@@ -143,20 +151,20 @@ export function resolveSeriesPathFromSegments(
       if (subObj) {
         subSeriesName = subObj.name;
         if (seg4) {
-          if (seg4 === 'other') {
-            seasonName = '__other__';
-          } else {
-            const seasonObj = subObj.seasons.find((se) => se.slug === seg4);
-            if (seasonObj) seasonName = seasonObj.name;
+          const seasonObj = subObj.seasons.find((se) => se.slug === seg4);
+          if (seasonObj) {
+            seasonName = seasonObj.name;
+          } else if (seg4 === 'other') {
+            seasonName = OTHER_SEASON_SENTINEL;
           }
         }
       }
     } else if (seriesObj.seasons.length >= 2) {
-      if (seg3 === 'other') {
-        seasonName = '__other__';
-      } else {
-        const seasonObj = seriesObj.seasons.find((se) => se.slug === seg3);
-        if (seasonObj) seasonName = seasonObj.name;
+      const seasonObj = seriesObj.seasons.find((se) => se.slug === seg3);
+      if (seasonObj) {
+        seasonName = seasonObj.name;
+      } else if (seg3 === 'other') {
+        seasonName = OTHER_SEASON_SENTINEL;
       }
     }
   }
@@ -177,10 +185,11 @@ export function resolveEpisodeFromLookup(
   const byId = episodes.find((e) => e.id === lookupId);
   if (byId) return byId;
 
-  const byEpNum = episodes.find((e) => e.episodeNumber === lookupId);
+  const lowerLookup = lookupId.toLowerCase();
+  const byEpNum = episodes.find((e) => e.episodeNumber?.toLowerCase() === lowerLookup);
   if (byEpNum) return byEpNum;
 
-  const bySlug = episodes.find((e) => slugify(e.displayTitle) === lookupId);
+  const bySlug = episodes.find((e) => slugify(e.displayTitle) === lowerLookup);
   return bySlug ?? null;
 }
 
@@ -207,13 +216,12 @@ export function buildUrlForState(state: {
     if (p.seriesName) segs.push(slugify(p.seriesName));
     if (p.subSeriesName) segs.push(slugify(p.subSeriesName));
     if (p.seasonName) {
-      segs.push(p.seasonName === '__other__' ? 'other' : slugify(p.seasonName));
+      segs.push(p.seasonName === OTHER_SEASON_SENTINEL ? 'other' : slugify(p.seasonName));
     }
     const base = `/${segs.map(encodeURIComponent).join('/')}`;
     return p.showAllEpisodes ? `${base}?all=1` : base;
   }
 
-  // Home tab (recent episodes)
   const params = new URLSearchParams();
   if (state.searchQuery.trim()) params.set('q', state.searchQuery.trim());
   if (state.selectedCategory !== 'all') params.set('format', state.selectedCategory);

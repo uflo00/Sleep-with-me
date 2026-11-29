@@ -1,9 +1,15 @@
-import React, { useState } from 'react';
+import { memo, useId, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
-import { formatTimecode } from '../hooks/useBedtimePlayer';
-import { formatEpisodeOrderLabel } from '../lib/catalog';
-import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/continuing';
+import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
+import {
+  feedTypeLabel,
+  formatDate,
+  formatEpisodeOrderLabel,
+  formatTimecode,
+} from '../lib/format';
+import { ArtworkImage } from './ArtworkImage';
+import { EpisodeLink } from './EpisodeLink';
 
 interface EpisodeRowProps {
   episode: UnifiedEpisode;
@@ -19,27 +25,7 @@ interface EpisodeRowProps {
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
 }
 
-function formatDate(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!ts) return '';
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(new Date(ts));
-}
-
-function feedTypeLabel(ep: UnifiedEpisode): string {
-  if (ep.episodeType === 'announcement') return 'Update';
-  if (ep.feedOrigin === 'all_night' || ep.episodeType === 'all_night') {
-    return ep.series === 'All Intros Compilations' ? 'All Intros' : 'All-Night';
-  }
-  if (ep.feedOrigin === 'bonus') return 'Bonus';
-  if (ep.feedOrigin === 'story_exclusive') return 'Story Exclusive';
-  return 'Main Feed';
-}
-
-export function EpisodeRow({
+export const EpisodeRow = memo(function EpisodeRow({
   episode,
   activeEpisodeId,
   activeCutKind,
@@ -53,7 +39,7 @@ export function EpisodeRow({
   onOpenEpisode,
 }: EpisodeRowProps) {
   const [expanded, setExpanded] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
+  const notesPanelId = useId();
 
   const isCurrentEp = activeEpisodeId === episode.id;
   const progressSummary = getEpisodeProgressSummary(
@@ -67,17 +53,22 @@ export function EpisodeRow({
   const isListened = listenCount > 0 && !isInProgress;
   const isReListening = isInProgress && listenCount > 0;
   const progressRatio = progressSummary?.ratio ?? 0;
+  const episodeOrderLabel = formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd);
 
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
   const fullLabel = hasRemaster
     ? 'Remaster'
     : episode.feedOrigin === 'all_night' || episode.episodeType === 'all_night'
-    ? episode.series === 'All Intros Compilations'
-      ? 'All Intros'
-      : 'All-Night'
-    : episode.feedOrigin === 'bonus'
-    ? 'Bonus Full'
-    : 'Full';
+      ? episode.series === 'All Intros Compilations'
+        ? 'All Intros'
+        : 'All-Night'
+      : episode.feedOrigin === 'bonus'
+        ? 'Bonus Full'
+        : 'Full';
+
+  const fullPlaying = isCurrentEp && activeCutKind === 'full' && isPlaying;
+  const storyPlaying = isCurrentEp && activeCutKind === 'story' && isPlaying;
+  const originalPlaying = isCurrentEp && activeCutKind === 'original' && isPlaying;
 
   return (
     <article
@@ -85,20 +76,18 @@ export function EpisodeRow({
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'
           : isListened
-          ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
-          : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
+            ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
+            : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
       }`}
     >
       <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
         {/* Left: Artwork + Title + Unboxed Metadata */}
         <div className="flex min-w-0 flex-1 items-start gap-3.5">
           <div className="relative h-13 w-13 shrink-0 overflow-hidden rounded-lg border border-[#B6A5E0]/12 bg-[#181428] sm:h-14 sm:w-14">
-            <img
-              src={imgFailed ? episode.fallbackArtwork : episode.artworkUrl}
+            <ArtworkImage
+              src={episode.artworkUrl}
+              fallbackSrc={episode.fallbackArtwork}
               alt={`${episode.displayTitle} artwork`}
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              onError={() => setImgFailed(true)}
               className={`h-full w-full object-cover transition-opacity ${
                 isListened && !isCurrentEp ? 'opacity-70' : ''
               }`}
@@ -106,10 +95,10 @@ export function EpisodeRow({
             {isListened && (
               <span
                 title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
-                aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                aria-hidden="true"
                 className="absolute bottom-1 right-1 inline-flex h-5 min-w-[20px] items-center justify-center gap-0.5 rounded-full border border-[#7EC8B0]/50 bg-[#0A1816]/90 px-1 font-mono-nums text-[10px] font-semibold text-[#8ED6BE] shadow-sm"
               >
-                <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                <Check className="h-3 w-3 shrink-0" />
                 {listenCount >= 2 && <span>{listenCount}×</span>}
               </span>
             )}
@@ -121,7 +110,7 @@ export function EpisodeRow({
               <button
                 type="button"
                 onClick={() => onSelectSeries(episode.series)}
-                className="font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                className="rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
               >
                 {episode.series}
               </button>
@@ -137,12 +126,10 @@ export function EpisodeRow({
                   <span className="text-[#9D94B4]">{episode.season}</span>
                 </>
               )}
-              {formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd) && (
+              {episodeOrderLabel && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono-nums">
-                    {formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd)}
-                  </span>
+                  <span className="font-mono-nums">{episodeOrderLabel}</span>
                 </>
               )}
               {episode.episodeNumber && (
@@ -191,17 +178,13 @@ export function EpisodeRow({
                 }`}
               >
                 {onOpenEpisode ? (
-                  <a
-                    href={`/episode/${encodeURIComponent(episode.id)}`}
-                    onClick={(e) => {
-                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                      e.preventDefault();
-                      onOpenEpisode(episode);
-                    }}
-                    className="hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                  <EpisodeLink
+                    episode={episode}
+                    onOpenEpisode={onOpenEpisode}
+                    className="rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                   >
                     {episode.displayTitle}
-                  </a>
+                  </EpisodeLink>
                 ) : (
                   episode.displayTitle
                 )}
@@ -221,7 +204,8 @@ export function EpisodeRow({
                   type="button"
                   onClick={() => setExpanded((v) => !v)}
                   aria-expanded={expanded}
-                  className="inline-flex min-h-[28px] items-center gap-1 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                  aria-controls={notesPanelId}
+                  className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                 >
                   <span>Notes</span>
                   {expanded ? (
@@ -244,7 +228,8 @@ export function EpisodeRow({
                     <button
                       type="button"
                       onClick={() => onRestartCut(episode, progressSummary.cutKind)}
-                      className="inline-flex min-h-[28px] items-center gap-1 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                      aria-label={`Restart ${episode.displayTitle}`}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Restart</span>
@@ -254,7 +239,8 @@ export function EpisodeRow({
                     <button
                       type="button"
                       onClick={() => onMarkFinished(episode, progressSummary.cutKind)}
-                      className="inline-flex min-h-[28px] items-center gap-1 hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                      aria-label={`Mark ${episode.displayTitle} finished`}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                     >
                       <Check className="h-3 w-3" />
                       <span>Mark finished</span>
@@ -264,7 +250,8 @@ export function EpisodeRow({
                     <button
                       type="button"
                       onClick={() => onDismissProgress(episode.id, progressSummary.cutKind)}
-                      className="inline-flex min-h-[28px] items-center gap-1 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                      aria-label={`Remove progress for ${episode.displayTitle}`}
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                     >
                       <X className="h-3 w-3" />
                       <span>Remove</span>
@@ -278,18 +265,20 @@ export function EpisodeRow({
 
         {/* Right: Per-Episode Cut Switcher (Remaster/Full vs Story Only vs Original) */}
         <div className="flex shrink-0 items-center gap-2 self-stretch sm:self-center">
-          <div className="inline-flex w-full sm:w-auto flex-wrap items-center rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 gap-1">
+          <div className="inline-flex w-full flex-wrap items-center gap-1 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 sm:w-auto">
             {episode.fullCut ? (
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'full')}
-                className={`inline-flex flex-1 sm:flex-initial min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                aria-label={`${fullPlaying ? 'Pause' : 'Play'} ${fullLabel} — ${episode.displayTitle}`}
+                aria-pressed={fullPlaying}
+                className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   isCurrentEp && activeCutKind === 'full'
                     ? 'bg-[#A288D9] text-[#090711]'
                     : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
-                {isCurrentEp && activeCutKind === 'full' && isPlaying ? (
+                {fullPlaying ? (
                   <Pause className="h-3.5 w-3.5 fill-current" />
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" />
@@ -308,7 +297,7 @@ export function EpisodeRow({
                 )}
               </button>
             ) : (
-              <span className="px-3 py-2 text-xs text-[#6C6384] whitespace-nowrap">
+              <span className="whitespace-nowrap px-3 py-2 text-xs text-[#6C6384]">
                 No full cut
               </span>
             )}
@@ -317,13 +306,15 @@ export function EpisodeRow({
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'story')}
-                className={`inline-flex flex-1 sm:flex-initial min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                aria-label={`${storyPlaying ? 'Pause' : 'Play'} Story Only — ${episode.displayTitle}`}
+                aria-pressed={storyPlaying}
+                className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   isCurrentEp && activeCutKind === 'story'
                     ? 'bg-[#E3C578] text-[#0B0914]'
                     : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
-                {isCurrentEp && activeCutKind === 'story' && isPlaying ? (
+                {storyPlaying ? (
                   <Pause className="h-3.5 w-3.5 fill-current" />
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" />
@@ -342,7 +333,7 @@ export function EpisodeRow({
                 )}
               </button>
             ) : (
-              <span className="px-3 py-2 text-xs text-[#6C6384] whitespace-nowrap">
+              <span className="whitespace-nowrap px-3 py-2 text-xs text-[#6C6384]">
                 No story cut
               </span>
             )}
@@ -351,13 +342,15 @@ export function EpisodeRow({
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'original')}
-                className={`inline-flex flex-1 sm:flex-initial min-h-[40px] items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                aria-label={`${originalPlaying ? 'Pause' : 'Play'} Original — ${episode.displayTitle}`}
+                aria-pressed={originalPlaying}
+                className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   isCurrentEp && activeCutKind === 'original'
                     ? 'bg-[#C9C1DC] text-[#0B0914]'
                     : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
-                {isCurrentEp && activeCutKind === 'original' && isPlaying ? (
+                {originalPlaying ? (
                   <Pause className="h-3.5 w-3.5 fill-current" />
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" />
@@ -382,7 +375,7 @@ export function EpisodeRow({
 
       {/* Thin subtle progress/listened underline */}
       {(isInProgress && progressRatio > 0.01) || isListened ? (
-        <div className="h-[2.5px] w-full bg-[#1C1730] overflow-hidden">
+        <div className="h-[2.5px] w-full overflow-hidden bg-[#1C1730]">
           {isInProgress && progressSummary ? (
             <div
               className={`h-full ${
@@ -398,10 +391,13 @@ export function EpisodeRow({
 
       {/* Expandable Episode Notes */}
       {expanded && episode.description && (
-        <div className="border-t border-[#B6A5E0]/10 px-4 py-3.5 text-sm leading-relaxed text-[#9D94B4]">
+        <div
+          id={notesPanelId}
+          className="border-t border-[#B6A5E0]/10 px-4 py-3.5 text-sm leading-relaxed text-[#9D94B4]"
+        >
           <p className="whitespace-pre-line">{episode.description}</p>
         </div>
       )}
     </article>
   );
-}
+});

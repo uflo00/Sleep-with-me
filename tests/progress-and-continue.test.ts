@@ -1,0 +1,148 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import type { ProgressEntry, UnifiedEpisode } from '../src/types/podcast.ts';
+import { resolveNextAutoPlayTrack } from '../src/lib/autoPlay.ts';
+import { computeContinueSeriesItems } from '../src/lib/continueSeries.ts';
+import {
+  computeScopeLapStats,
+  computeUpdatedProgressEntry,
+  getProgressKey,
+  makeSeriesScopeKey,
+  sortSeriesEpisodesChronologically,
+} from '../src/lib/episodeProgress.ts';
+
+function makeEpisode(overrides: Partial<UnifiedEpisode> & { id: string }): UnifiedEpisode {
+  return {
+    title: overrides.displayTitle ?? overrides.id,
+    displayTitle: overrides.id,
+    episodeNumber: null,
+    vaultNumber: null,
+    category: 'original-fiction',
+    categoryLabel: 'Originals',
+    series: 'Test Saga',
+    subSeries: null,
+    season: 'Season 1',
+    seasonOrder: 1,
+    episodeOrder: 1,
+    episodeOrderEnd: null,
+    tags: [],
+    feedOrigin: 'full',
+    episodeType: 'main',
+    pubDate: '2024-01-01T00:00:00.000Z',
+    timestamp: 1_704_067_200_000,
+    description: '',
+    artworkUrl: '/artwork/art_full.jpg',
+    fallbackArtwork: '/artwork/art_full.jpg',
+    fullCut: {
+      kind: 'full',
+      feed: 'full',
+      title: overrides.id,
+      audioUrl: `https://cdn.example.com/${overrides.id}.mp3`,
+      durationSec: 3600,
+      durationLabel: '1h 00m',
+      pubDate: '2024-01-01T00:00:00.000Z',
+      guid: overrides.id,
+    },
+    storyCut: null,
+    originalCut: null,
+    ...overrides,
+  };
+}
+
+describe('Episode progress, laps & chronological sorting', () => {
+  it('increments playCount on completion and preserves completed state on flush', () => {
+    const first = computeUpdatedProgressEntry(undefined, 3590, 3600, { now: 1000 });
+    assert.equal(first.completed, true);
+    assert.equal(first.playCount, 1);
+    assert.equal(first.lastCompletedAt, 1000);
+
+    // Flushing an already-completed short episode near the end should keep completed=true
+    const shortCompleted: ProgressEntry = {
+      positionSec: 45,
+      durationSec: 45,
+      updatedAt: 1000,
+      completed: true,
+      playCount: 1,
+      lastCompletedAt: 1000,
+    };
+    const flushed = computeUpdatedProgressEntry(shortCompleted, 45, 45, {
+      preserveExistingCompleted: true,
+      now: 2000,
+    });
+    assert.equal(flushed.completed, true);
+    assert.equal(flushed.playCount, 1);
+  });
+
+  it('tracks multi-lap progress consistently with parentTargetLap', () => {
+    const ep1 = makeEpisode({ id: 'ep-1', episodeOrder: 1 });
+    const ep2 = makeEpisode({ id: 'ep-2', episodeOrder: 2 });
+    const progressMap: Record<string, ProgressEntry> = {
+      [getProgressKey('ep-1', 'full')]: {
+        positionSec: 600,
+        durationSec: 3600,
+        updatedAt: 2000,
+        completed: false,
+        playCount: 1,
+        lastCompletedAt: 1000,
+      },
+      [getProgressKey('ep-2', 'full')]: {
+        positionSec: 3600,
+        durationSec: 3600,
+        updatedAt: 1500,
+        completed: true,
+        playCount: 1,
+        lastCompletedAt: 1500,
+      },
+    };
+
+    const stats = computeScopeLapStats([ep1, ep2], progressMap, null, 'full', 1);
+    assert.equal(stats.completedLaps, 1);
+    assert.equal(stats.currentLap, 2);
+    assert.equal(stats.doneThisLap, 0);
+    assert.equal(stats.inProgressCount, 1);
+  });
+
+  it('produces deterministic antisymmetric chronological sorting across seasons with null seasonOrder', () => {
+    const a = makeEpisode({ id: 'a', season: 'Alpha', seasonOrder: null, episodeOrder: 2, timestamp: 100 });
+    const b = makeEpisode({ id: 'b', season: 'Beta', seasonOrder: null, episodeOrder: 1, timestamp: 50 });
+    const forward = sortSeriesEpisodesChronologically([a, b]).map((e) => e.id);
+    const reverse = sortSeriesEpisodesChronologically([b, a]).map((e) => e.id);
+    assert.deepEqual(forward, reverse);
+  });
+});
+
+describe('Continue series & Auto Play resolution', () => {
+  it('ranks live-playing series first with valid timestamps and advances to next episode', () => {
+    const ep1 = makeEpisode({ id: 'ep-1', episodeOrder: 1, timestamp: 1000 });
+    const ep2 = makeEpisode({ id: 'ep-2', episodeOrder: 2, timestamp: 2000 });
+    const likedEp = makeEpisode({ id: 'liked-1', series: 'Liked Saga', episodeOrder: 1, timestamp: 3000 });
+
+    const items = computeContinueSeriesItems(
+      [ep1, ep2, likedEp],
+      {},
+      {},
+      {
+        activeEpisodeId: 'ep-1',
+        activeCutKind: 'full',
+        isPlaying: true,
+        currentTime: 300,
+        duration: 3600,
+      },
+      { [makeSeriesScopeKey('Liked Saga', null)]: Date.now() + 60_000 }
+    );
+
+    assert.equal(items.length, 2);
+    assert.equal(items[0].series, 'Test Saga');
+    assert.equal(items[0].isLivePlaying, true);
+    assert.equal(items[0].nextEpisode?.id, 'ep-2');
+    assert.equal(Number.isNaN(new Date(items[0].lastPlayedAt).getTime()), false);
+  });
+
+  it('resolves next chronological episode in series Auto Play mode', () => {
+    const ep1 = makeEpisode({ id: 'ep-1', episodeOrder: 1, timestamp: 1000 });
+    const ep2 = makeEpisode({ id: 'ep-2', episodeOrder: 2, timestamp: 2000 });
+    const next = resolveNextAutoPlayTrack(ep1, 'full', 'series', [ep2, ep1]);
+    assert.equal(next?.episode.id, 'ep-2');
+    assert.equal(next?.cutKind, 'full');
+  });
+});

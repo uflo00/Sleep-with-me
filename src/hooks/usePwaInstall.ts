@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
@@ -7,6 +7,15 @@ interface BeforeInstallPromptEvent extends Event {
     platform: string;
   }>;
   prompt(): Promise<void>;
+}
+
+// Capture early `beforeinstallprompt` events fired before React mounts
+let earlyDeferredPrompt: BeforeInstallPromptEvent | null = null;
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    earlyDeferredPrompt = event as BeforeInstallPromptEvent;
+  });
 }
 
 function detectStandalone(): boolean {
@@ -31,7 +40,9 @@ function detectIos(): boolean {
 }
 
 export function usePwaInstall() {
-  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
+    () => earlyDeferredPrompt
+  );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => detectStandalone());
   const [isIos] = useState<boolean>(() => detectIos());
 
@@ -40,17 +51,22 @@ export function usePwaInstall() {
 
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
-      setDeferredPrompt(event as BeforeInstallPromptEvent);
+      const promptEvent = event as BeforeInstallPromptEvent;
+      earlyDeferredPrompt = promptEvent;
+      setDeferredPrompt(promptEvent);
     };
 
     const handleAppInstalled = () => {
+      earlyDeferredPrompt = null;
       setIsInstalled(true);
       setDeferredPrompt(null);
     };
 
     const standaloneQuery = window.matchMedia?.('(display-mode: standalone)');
+    const minimalUiQuery = window.matchMedia?.('(display-mode: minimal-ui)');
     const handleDisplayModeChange = (e: MediaQueryListEvent) => {
       if (e.matches) {
+        earlyDeferredPrompt = null;
         setIsInstalled(true);
         setDeferredPrompt(null);
       }
@@ -59,11 +75,13 @@ export function usePwaInstall() {
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
     standaloneQuery?.addEventListener?.('change', handleDisplayModeChange);
+    minimalUiQuery?.addEventListener?.('change', handleDisplayModeChange);
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
       standaloneQuery?.removeEventListener?.('change', handleDisplayModeChange);
+      minimalUiQuery?.removeEventListener?.('change', handleDisplayModeChange);
     };
   }, []);
 
@@ -75,13 +93,20 @@ export function usePwaInstall() {
   > => {
     if (isInstalled) return 'unavailable';
     if (deferredPrompt) {
-      await deferredPrompt.prompt();
-      const choice = await deferredPrompt.userChoice;
-      setDeferredPrompt(null);
-      if (choice.outcome === 'accepted') {
-        setIsInstalled(true);
+      try {
+        await deferredPrompt.prompt();
+        const choice = await deferredPrompt.userChoice;
+        earlyDeferredPrompt = null;
+        setDeferredPrompt(null);
+        if (choice.outcome === 'accepted') {
+          setIsInstalled(true);
+        }
+        return choice.outcome;
+      } catch {
+        earlyDeferredPrompt = null;
+        setDeferredPrompt(null);
+        return 'unavailable';
       }
-      return choice.outcome;
     }
     if (isIos) {
       return 'ios-guide';
@@ -89,11 +114,14 @@ export function usePwaInstall() {
     return 'unavailable';
   }, [deferredPrompt, isInstalled, isIos]);
 
-  return {
-    isInstalled,
-    isIos,
-    canPromptNative,
-    showInstallAction,
-    promptInstall,
-  };
+  return useMemo(
+    () => ({
+      isInstalled,
+      isIos,
+      canPromptNative,
+      showInstallAction,
+      promptInstall,
+    }),
+    [isInstalled, isIos, canPromptNative, showInstallAction, promptInstall]
+  );
 }

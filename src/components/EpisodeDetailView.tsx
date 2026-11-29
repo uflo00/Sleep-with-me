@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -12,9 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
-import { formatTimecode } from '../hooks/useBedtimePlayer';
-import { formatEpisodeOrderLabel } from '../lib/catalog';
-import { getEpisodeProgressSummary } from '../lib/continuing';
+import { getEpisodeProgressSummary } from '../lib/episodeProgress';
+import {
+  feedTypeLabel,
+  formatDate,
+  formatEpisodeOrderLabel,
+  formatTimecode,
+} from '../lib/format';
+import { ArtworkImage } from './ArtworkImage';
 
 interface EpisodeDetailViewProps {
   episode: UnifiedEpisode;
@@ -32,26 +37,6 @@ interface EpisodeDetailViewProps {
   onNavigateSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
 }
 
-function formatDate(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!ts) return '';
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(new Date(ts));
-}
-
-function feedTypeLabel(ep: UnifiedEpisode): string {
-  if (ep.episodeType === 'announcement') return 'Update';
-  if (ep.feedOrigin === 'all_night' || ep.episodeType === 'all_night') {
-    return ep.series === 'All Intros Compilations' ? 'All Intros' : 'All-Night';
-  }
-  if (ep.feedOrigin === 'bonus') return 'Bonus';
-  if (ep.feedOrigin === 'story_exclusive') return 'Story Exclusive';
-  return 'Main Feed';
-}
-
 export function EpisodeDetailView({
   episode,
   activeEpisodeId,
@@ -67,24 +52,30 @@ export function EpisodeDetailView({
   onBack,
   onNavigateSeries,
 }: EpisodeDetailViewProps) {
-  const [imgFailed, setImgFailed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    setImgFailed(false);
-  }, [episode.id, episode.artworkUrl]);
+    setCopied(false);
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, [episode.id]);
 
   const isCurrentEp = activeEpisodeId === episode.id;
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
   const fullLabel = hasRemaster
     ? 'Remaster'
     : episode.feedOrigin === 'all_night' || episode.episodeType === 'all_night'
-    ? episode.series === 'All Intros Compilations'
-      ? 'All Intros'
-      : 'All-Night'
-    : episode.feedOrigin === 'bonus'
-    ? 'Bonus Full'
-    : 'Full Episode';
+      ? episode.series === 'All Intros Compilations'
+        ? 'All Intros'
+        : 'All-Night'
+      : episode.feedOrigin === 'bonus'
+        ? 'Bonus Full'
+        : 'Full Episode';
 
   const progressSummary = getEpisodeProgressSummary(
     episode,
@@ -93,13 +84,27 @@ export function EpisodeDetailView({
     activeCutKind
   );
   const progressRatio = progressSummary?.ratio ?? 0;
+  const listenCount = progressSummary?.listenCount ?? 0;
+  const isInProgress = Boolean(progressSummary?.inProgress);
+  const episodeOrderLabel = formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd);
+
+  const defaultCut: CutKind = episode.fullCut
+    ? 'full'
+    : episode.storyCut
+      ? 'story'
+      : 'original';
+  const targetCut = progressSummary?.cutKind ?? defaultCut;
 
   const handleCopyPermalink = async () => {
     const url = `${window.location.origin}/episode/${encodeURIComponent(episode.id)}`;
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        copyTimerRef.current = null;
+      }, 2000);
     } catch {
       // ignore clipboard errors
     }
@@ -112,7 +117,7 @@ export function EpisodeDetailView({
         <button
           type="button"
           onClick={onBack}
-          className="-ml-2 inline-flex min-h-[44px] items-center gap-1 rounded-xl px-2 py-2 text-sm font-medium text-[#C4B3EB] transition-colors hover:bg-[#161226] hover:text-[#E4DFF0] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          className="-ml-2 inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-2 py-2 text-sm font-medium text-[#C4B3EB] transition-colors hover:bg-[#161226] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
         >
           <ChevronLeft className="h-5 w-5 shrink-0" />
           <span>Back</span>
@@ -122,7 +127,8 @@ export function EpisodeDetailView({
           <button
             type="button"
             onClick={handleCopyPermalink}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-3 py-2 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] whitespace-nowrap shrink-0"
+            aria-label={copied ? 'Episode link copied' : `Copy link to ${episode.displayTitle}`}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-3 py-2 text-xs font-medium text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
           >
             {copied ? (
               <Check className="h-3.5 w-3.5 text-[#E3C578]" />
@@ -136,13 +142,20 @@ export function EpisodeDetailView({
             type="button"
             onClick={() => onToggleLikeSeries(episode.series, episode.subSeries)}
             aria-pressed={isSeriesLiked}
-            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            aria-label={
+              isSeriesLiked
+                ? `Remove ${episode.subSeries ?? episode.series} from liked series`
+                : `Like ${episode.subSeries ?? episode.series}`
+            }
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
               isSeriesLiked
                 ? 'border-[#E087A8]/45 bg-[#E087A8]/15 text-[#F2A7C3]'
                 : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
             }`}
           >
-            <Heart className={`h-3.5 w-3.5 ${isSeriesLiked ? 'fill-current text-[#E087A8]' : ''}`} />
+            <Heart
+              className={`h-3.5 w-3.5 ${isSeriesLiked ? 'fill-current text-[#E087A8]' : ''}`}
+            />
             <span>{isSeriesLiked ? 'Liked Series' : 'Like Series'}</span>
           </button>
         </div>
@@ -151,11 +164,11 @@ export function EpisodeDetailView({
       <div className="rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-5 sm:p-8">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_1fr] lg:gap-8">
           <div className="aspect-square w-36 overflow-hidden rounded-xl border border-[#B6A5E0]/15 bg-[#181428] sm:w-48 md:w-full">
-            <img
-              src={imgFailed ? episode.fallbackArtwork : episode.artworkUrl}
+            <ArtworkImage
+              src={episode.artworkUrl}
+              fallbackSrc={episode.fallbackArtwork}
               alt={`${episode.displayTitle} artwork`}
-              referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
+              loading="eager"
               className="h-full w-full object-cover"
             />
           </div>
@@ -166,7 +179,7 @@ export function EpisodeDetailView({
               <button
                 type="button"
                 onClick={() => onNavigateSeries(episode.series)}
-                className="font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline"
+                className="rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
               >
                 {episode.series}
               </button>
@@ -176,7 +189,7 @@ export function EpisodeDetailView({
                   <button
                     type="button"
                     onClick={() => onNavigateSeries(episode.series, episode.subSeries)}
-                    className="text-[#B8A3E3]/90 hover:text-[#E4DFF0] hover:underline"
+                    className="rounded text-[#B8A3E3]/90 hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                   >
                     {episode.subSeries}
                   </button>
@@ -190,18 +203,16 @@ export function EpisodeDetailView({
                     onClick={() =>
                       onNavigateSeries(episode.series, episode.subSeries, episode.season)
                     }
-                    className="text-[#C9C1DC] hover:text-[#E4DFF0] hover:underline"
+                    className="rounded text-[#C9C1DC] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                   >
                     {episode.season}
                   </button>
                 </>
               )}
-              {formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd) && (
+              {episodeOrderLabel && (
                 <>
                   <span aria-hidden="true">·</span>
-                  <span className="font-mono-nums">
-                    {formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd)}
-                  </span>
+                  <span className="font-mono-nums">{episodeOrderLabel}</span>
                 </>
               )}
               {episode.episodeNumber && (
@@ -235,7 +246,7 @@ export function EpisodeDetailView({
               )}
             </div>
 
-            <h1 className="font-display text-2xl font-semibold leading-snug text-[#E4DFF0] text-balance sm:text-3xl">
+            <h1 className="text-balance font-display text-2xl font-semibold leading-snug text-[#E4DFF0] sm:text-3xl">
               {episode.displayTitle}
             </h1>
 
@@ -262,7 +273,8 @@ export function EpisodeDetailView({
                 <button
                   type="button"
                   onClick={() => onPlayCut(episode, 'full')}
-                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  aria-pressed={isCurrentEp && activeCutKind === 'full' && isPlaying}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0] ${
                     isCurrentEp && activeCutKind === 'full' && isPlaying
                       ? 'bg-[#E3C578] text-[#0B0914]'
                       : 'bg-[#A288D9] text-[#090711] hover:bg-[#B49EE0]'
@@ -274,8 +286,8 @@ export function EpisodeDetailView({
                     <Play className="h-4 w-4 fill-current" />
                   )}
                   <span>
-                    {progressSummary?.inProgress &&
-                    progressSummary.cutKind === 'full' &&
+                    {isInProgress &&
+                    progressSummary?.cutKind === 'full' &&
                     !(isCurrentEp && activeCutKind === 'full' && isPlaying)
                       ? `Resume ${fullLabel}`
                       : fullLabel}
@@ -292,7 +304,8 @@ export function EpisodeDetailView({
                 <button
                   type="button"
                   onClick={() => onPlayCut(episode, 'story')}
-                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  aria-pressed={isCurrentEp && activeCutKind === 'story' && isPlaying}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                     isCurrentEp && activeCutKind === 'story' && isPlaying
                       ? 'border-[#E3C578]/70 bg-[#E3C578]/20 text-[#E3C578]'
                       : 'border-[#A288D9]/35 bg-[#181428] text-[#E4DFF0] hover:border-[#A288D9]/70'
@@ -304,8 +317,8 @@ export function EpisodeDetailView({
                     <Sparkles className="h-4 w-4 text-[#A288D9]" />
                   )}
                   <span>
-                    {progressSummary?.inProgress &&
-                    progressSummary.cutKind === 'story' &&
+                    {isInProgress &&
+                    progressSummary?.cutKind === 'story' &&
                     !(isCurrentEp && activeCutKind === 'story' && isPlaying)
                       ? 'Resume Story Only'
                       : 'Story Only'}
@@ -322,7 +335,8 @@ export function EpisodeDetailView({
                 <button
                   type="button"
                   onClick={() => onPlayCut(episode, 'original')}
-                  className={`inline-flex min-h-[44px] items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  aria-pressed={isCurrentEp && activeCutKind === 'original' && isPlaying}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                     isCurrentEp && activeCutKind === 'original' && isPlaying
                       ? 'border-[#C9C1DC]/70 bg-[#C9C1DC]/20 text-[#E4DFF0]'
                       : 'border-[#B6A5E0]/20 bg-[#07060D] text-[#C9C1DC] hover:border-[#B6A5E0]/45 hover:text-[#E4DFF0]'
@@ -334,8 +348,8 @@ export function EpisodeDetailView({
                     <History className="h-4 w-4 text-[#9D94B4]" />
                   )}
                   <span>
-                    {progressSummary?.inProgress &&
-                    progressSummary.cutKind === 'original' &&
+                    {isInProgress &&
+                    progressSummary?.cutKind === 'original' &&
                     !(isCurrentEp && activeCutKind === 'original' && isPlaying)
                       ? 'Resume Original'
                       : 'Original'}
@@ -349,95 +363,83 @@ export function EpisodeDetailView({
               )}
             </div>
 
-            {(() => {
-              const listenCount = progressSummary?.listenCount ?? 0;
-              const isInProgress = Boolean(progressSummary?.inProgress);
-              const defaultCut: CutKind = episode.fullCut
-                ? 'full'
-                : episode.storyCut
-                ? 'story'
-                : 'original';
-              const targetCut = progressSummary?.cutKind ?? defaultCut;
-
-              return (
-                <div className="max-w-lg space-y-2 pt-1">
-                  {isInProgress && progressSummary ? (
-                    <>
-                      <div className="flex items-center justify-between text-xs font-mono-nums text-[#C9C1DC]">
-                        <span>
-                          {listenCount > 0 ? `Lap ${listenCount + 1} · ` : ''}
-                          {formatTimecode(progressSummary.entry.positionSec)} played
-                        </span>
-                        {progressSummary.remainingSec > 0 && (
-                          <span className="text-[#9D94B4]">
-                            {formatTimecode(progressSummary.remainingSec)} left
-                          </span>
-                        )}
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C1730]">
-                        <div
-                          className={`h-full rounded-full ${
-                            progressSummary.cutKind === 'story' ? 'bg-[#E3C578]' : 'bg-[#A288D9]'
-                          }`}
-                          style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
-                        />
-                      </div>
-                    </>
-                  ) : listenCount > 0 ? (
-                    <div className="inline-flex items-center gap-1.5 rounded-full border border-[#7EC8B0]/30 bg-[#7EC8B0]/12 px-2.5 py-1 font-mono-nums text-xs font-medium text-[#8ED6BE]">
-                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+            {/* Listening progress & lap history */}
+            <div className="max-w-lg space-y-2 pt-1">
+              {isInProgress && progressSummary ? (
+                <>
+                  <div className="flex items-center justify-between font-mono-nums text-xs text-[#C9C1DC]">
+                    <span>
+                      {listenCount > 0 ? `Lap ${listenCount + 1} · ` : ''}
+                      {formatTimecode(progressSummary.entry.positionSec)} played
+                    </span>
+                    {progressSummary.remainingSec > 0 && (
+                      <span className="text-[#9D94B4]">
+                        {formatTimecode(progressSummary.remainingSec)} left
                       </span>
-                    </div>
-                  ) : null}
+                    )}
+                  </div>
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C1730]">
+                    <div
+                      className={`h-full rounded-full ${
+                        progressSummary.cutKind === 'story' ? 'bg-[#E3C578]' : 'bg-[#A288D9]'
+                      }`}
+                      style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
+                    />
+                  </div>
+                </>
+              ) : listenCount > 0 ? (
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-[#7EC8B0]/30 bg-[#7EC8B0]/12 px-2.5 py-1 font-mono-nums text-xs font-medium text-[#8ED6BE]">
+                  <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                  </span>
+                </div>
+              ) : null}
 
-                  {(onRestartCut || onMarkFinished || onDismissProgress) && (
-                    <div className="flex flex-wrap items-center gap-1 text-xs text-[#9D94B4]">
-                      {isInProgress && onRestartCut && (
-                        <button
-                          type="button"
-                          onClick={() => onRestartCut(episode, targetCut)}
-                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
-                        >
-                          <RotateCcw className="h-3.5 w-3.5" />
-                          <span>Restart from 0:00</span>
-                        </button>
-                      )}
-                      {onMarkFinished && (
-                        <button
-                          type="button"
-                          onClick={() => onMarkFinished(episode, targetCut)}
-                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#8ED6BE]"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          <span>
-                            {isInProgress
-                              ? 'Mark finished'
-                              : listenCount > 0
-                              ? `Log Lap ${listenCount + 1}`
-                              : 'Mark listened'}
-                          </span>
-                        </button>
-                      )}
-                      {(isInProgress || listenCount > 0) && onDismissProgress && (
-                        <button
-                          type="button"
-                          onClick={() => onDismissProgress(episode.id, targetCut)}
-                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          <span>{listenCount > 0 ? 'Reset history' : 'Clear progress'}</span>
-                        </button>
-                      )}
-                    </div>
+              {(onRestartCut || onMarkFinished || onDismissProgress) && (
+                <div className="flex flex-wrap items-center gap-1 text-xs text-[#9D94B4]">
+                  {isInProgress && onRestartCut && (
+                    <button
+                      type="button"
+                      onClick={() => onRestartCut(episode, targetCut)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>Restart from 0:00</span>
+                    </button>
+                  )}
+                  {onMarkFinished && (
+                    <button
+                      type="button"
+                      onClick={() => onMarkFinished(episode, targetCut)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#8ED6BE] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>
+                        {isInProgress
+                          ? 'Mark finished'
+                          : listenCount > 0
+                            ? `Log Lap ${listenCount + 1}`
+                            : 'Mark listened'}
+                      </span>
+                    </button>
+                  )}
+                  {(isInProgress || listenCount > 0) && onDismissProgress && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissProgress(episode.id, targetCut)}
+                      className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                      <span>{listenCount > 0 ? 'Reset history' : 'Clear progress'}</span>
+                    </button>
                   )}
                 </div>
-              );
-            })()}
+              )}
+            </div>
 
             {episode.description && (
-              <div className="border-t border-[#B6A5E0]/10 pt-4 text-sm leading-relaxed text-[#B6AFC9] whitespace-pre-line">
+              <div className="whitespace-pre-line border-t border-[#B6A5E0]/10 pt-4 text-sm leading-relaxed text-[#B6AFC9]">
                 {episode.description}
               </div>
             )}

@@ -1,16 +1,55 @@
+export type FeedKind = 'full' | 'bonus' | 'story' | 'all_night';
+
 export type FeedOrigin = 'full' | 'bonus' | 'story_exclusive' | 'all_night';
 
 export type EpisodeType = 'main' | 'bonus' | 'story_exclusive' | 'all_night' | 'announcement';
 
-export type SeriesCategoryId =
-  | 'tv-film'
-  | 'original-fiction'
-  | 'read-along'
-  | 'non-fiction'
-  | 'bonus-editions'
-  | 'feed-meta';
+export const SERIES_CATEGORY_IDS = [
+  'tv-film',
+  'original-fiction',
+  'read-along',
+  'non-fiction',
+  'bonus-editions',
+  'feed-meta',
+] as const;
+
+export type SeriesCategoryId = (typeof SERIES_CATEGORY_IDS)[number];
+
+const SERIES_CATEGORY_SET = new Set<string>(SERIES_CATEGORY_IDS);
+
+export function isSeriesCategoryId(value: string): value is SeriesCategoryId {
+  return SERIES_CATEGORY_SET.has(value);
+}
 
 export type CutKind = 'full' | 'story' | 'original';
+
+export const CUT_KINDS: readonly CutKind[] = ['full', 'story', 'original'] as const;
+
+export type NavTab = 'home' | 'series' | 'continue';
+
+export type TypeFilter = 'all' | EpisodeType;
+
+export type CutFilter = 'all' | 'dual' | 'story_only' | 'remastered';
+
+export type ListenFilter = 'all' | 'unplayed';
+
+export type SleepTimerOption = 'off' | 15 | 30 | 45 | 60 | 'end';
+
+export interface SeriesHierarchyPath {
+  categoryId: SeriesCategoryId | null;
+  seriesName: string | null;
+  subSeriesName: string | null;
+  seasonName: string | null;
+  showAllEpisodes: boolean;
+}
+
+export const EMPTY_SERIES_PATH: SeriesHierarchyPath = {
+  categoryId: null,
+  seriesName: null,
+  subSeriesName: null,
+  seasonName: null,
+  showAllEpisodes: false,
+};
 
 export type MatchMethod =
   | 'exact_title'
@@ -22,7 +61,7 @@ export type MatchMethod =
 
 export interface AudioCut {
   kind: CutKind;
-  feed: 'full' | 'bonus' | 'story' | 'all_night';
+  feed: FeedKind;
   title: string;
   audioUrl: string;
   durationSec: number;
@@ -145,7 +184,7 @@ export interface CatalogResponse {
 
 export interface UnmappedFeedItem {
   id: string;
-  feed: 'full' | 'bonus' | 'story' | 'all_night';
+  feed: FeedKind;
   title: string;
   pubDate: string;
   durationSec: number;
@@ -154,7 +193,7 @@ export interface UnmappedFeedItem {
 
 export interface EpisodeMappingEntry {
   id: string;
-  feed: 'full' | 'bonus' | 'story' | 'all_night';
+  feed: FeedKind;
   rawTitle: string;
   displayTitle: string;
   category: SeriesCategoryId;

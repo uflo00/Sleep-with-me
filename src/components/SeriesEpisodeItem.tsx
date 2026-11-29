@@ -1,8 +1,9 @@
-import React from 'react';
+import { memo } from 'react';
 import { Check, Info, Pause, Play, RotateCcw } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
-import { formatEpisodeOrderLabel } from '../lib/catalog';
-import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/continuing';
+import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
+import { formatEpisodeOrderLabel } from '../lib/format';
+import { EpisodeLink } from './EpisodeLink';
 
 interface SeriesEpisodeItemProps {
   episode: UnifiedEpisode;
@@ -16,7 +17,7 @@ interface SeriesEpisodeItemProps {
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
 }
 
-export function SeriesEpisodeItem({
+export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
   episode,
   activeEpisodeId,
   activeCutKind,
@@ -42,6 +43,12 @@ export function SeriesEpisodeItem({
 
   const episodeTag = formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd);
 
+  const primaryCutKind: CutKind | null = episode.fullCut
+    ? 'full'
+    : !episode.storyCut && episode.originalCut
+      ? 'original'
+      : null;
+
   const fullActive =
     isCurrentEp && (activeCutKind === 'full' || activeCutKind === 'original');
   const storyActive = isCurrentEp && activeCutKind === 'story';
@@ -52,8 +59,8 @@ export function SeriesEpisodeItem({
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'
           : doneThisLap
-          ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
-          : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
+            ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
+            : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
       }`}
     >
       <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
@@ -108,17 +115,13 @@ export function SeriesEpisodeItem({
               }`}
             >
               {onOpenEpisode ? (
-                <a
-                  href={`/episode/${encodeURIComponent(episode.id)}`}
-                  onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                    e.preventDefault();
-                    onOpenEpisode(episode);
-                  }}
-                  className="line-clamp-2 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                <EpisodeLink
+                  episode={episode}
+                  onOpenEpisode={onOpenEpisode}
+                  className="line-clamp-2 rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                 >
                   {episode.displayTitle}
-                </a>
+                </EpisodeLink>
               ) : (
                 <span className="line-clamp-2">{episode.displayTitle}</span>
               )}
@@ -139,27 +142,30 @@ export function SeriesEpisodeItem({
               onClick={() => onOpenEpisode(episode)}
               aria-label={`Episode info for ${episode.displayTitle}`}
               title="Episode info"
-              className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-lg text-[#8C82A6] transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] sm:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+              className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-lg text-[#8C82A6] transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:hidden"
             >
               <Info className="h-4 w-4" />
             </button>
           )}
         </div>
 
-        {/* Story vs Full (uses remaster automatically via fullCut) + desktop Info button */}
+        {/* Story vs Full (or Original fallback) + desktop Info button */}
         <div className="flex shrink-0 items-center gap-1.5">
           <div className="inline-flex w-full items-center gap-1 rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] p-0.5 sm:w-auto">
-            {episode.fullCut && (
+            {primaryCutKind && (
               <button
                 type="button"
-                onClick={() => onPlayCut(episode, 'full')}
-                aria-label={`${fullActive && isPlaying ? 'Pause' : 'Play'} full episode ${episode.displayTitle}`}
-                className={`inline-flex flex-1 min-h-[38px] items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                onClick={() => onPlayCut(episode, primaryCutKind)}
+                aria-label={`${fullActive && isPlaying ? 'Pause' : 'Play'} ${
+                  primaryCutKind === 'original' ? 'original' : 'full episode'
+                } ${episode.displayTitle}`}
+                aria-pressed={fullActive && isPlaying}
+                className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   fullActive
                     ? 'bg-[#A288D9] text-[#090711]'
                     : doneThisLap
-                    ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
-                    : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
+                      ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
+                      : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
                 {fullActive && isPlaying ? (
@@ -167,7 +173,7 @@ export function SeriesEpisodeItem({
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" />
                 )}
-                <span>Full</span>
+                <span>{primaryCutKind === 'original' ? 'Original' : 'Full'}</span>
               </button>
             )}
 
@@ -176,12 +182,13 @@ export function SeriesEpisodeItem({
                 type="button"
                 onClick={() => onPlayCut(episode, 'story')}
                 aria-label={`${storyActive && isPlaying ? 'Pause' : 'Play'} story only ${episode.displayTitle}`}
-                className={`inline-flex flex-1 min-h-[38px] items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                aria-pressed={storyActive && isPlaying}
+                className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   storyActive
                     ? 'bg-[#E3C578] text-[#0B0914]'
                     : doneThisLap
-                    ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
-                    : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
+                      ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
+                      : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
                 {storyActive && isPlaying ? (
@@ -201,7 +208,7 @@ export function SeriesEpisodeItem({
               onClick={() => onOpenEpisode(episode)}
               aria-label={`Episode info for ${episode.displayTitle}`}
               title="Episode info"
-              className="hidden sm:flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] text-[#9D94B4] transition-colors hover:border-[#A288D9]/40 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+              className="hidden min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] text-[#9D94B4] transition-colors hover:border-[#A288D9]/40 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex"
             >
               <Info className="h-4 w-4" />
             </button>
@@ -223,4 +230,4 @@ export function SeriesEpisodeItem({
       </div>
     </article>
   );
-}
+});

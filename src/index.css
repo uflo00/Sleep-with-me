@@ -1,9 +1,10 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(162, 136, 217, 0.22) #07060d;
   }
 
   body {
@@ -30,6 +31,11 @@ input[type="range"].sleep-scrubber {
   appearance: none;
   background: transparent;
   cursor: pointer;
+}
+
+input[type="range"].sleep-scrubber:focus-visible {
+  outline: 2px solid #a288d9;
+  outline-offset: 4px;
 }
 
 input[type="range"].sleep-scrubber::-webkit-slider-runnable-track {
@@ -65,9 +71,15 @@ input[type="range"].sleep-scrubber::-moz-range-thumb {
   border-radius: 9999px;
   background: #e4dff0;
   border: 2px solid #a288d9;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Subtle nocturnal scrollbar */
+input[type="range"].sleep-scrubber:hover::-moz-range-thumb,
+input[type="range"].sleep-scrubber:focus-visible::-moz-range-thumb {
+  transform: scale(1.2);
+}
+
+/* Subtle nocturnal scrollbar (Chromium / Safari) */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;

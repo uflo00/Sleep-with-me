@@ -9,6 +9,22 @@ export interface FeedConfig {
   gbboUrl: string;
 }
 
+export type FeedConfigKey = keyof FeedConfig;
+
+interface FeedFieldDescriptor {
+  key: FeedConfigKey;
+  hashParam: string;
+}
+
+export const FEED_FIELD_DESCRIPTORS: readonly FeedFieldDescriptor[] = [
+  { key: 'fullUrl', hashParam: 'full' },
+  { key: 'bonusUrl', hashParam: 'bonus' },
+  { key: 'storyUrl', hashParam: 'story' },
+  { key: 'allIntroAllNightUrl', hashParam: 'allnight' },
+  { key: 'snoreTrekUrl', hashParam: 'tng' },
+  { key: 'gbboUrl', hashParam: 'gbbo' },
+] as const;
+
 export const EMPTY_FEED_CONFIG: FeedConfig = {
   fullUrl: '',
   bonusUrl: '',
@@ -30,7 +46,7 @@ export const FREE_PUBLIC_FEEDS: FeedConfig = {
 const STORAGE_FEEDS_KEY = 'swm_feed_urls_v1';
 const STORAGE_FEED_MODE_KEY = 'swm_feed_mode_v1';
 
-function isValidHttpUrl(value: string): boolean {
+export function isValidHttpUrl(value: string): boolean {
   try {
     const u = new URL(value.trim());
     return u.protocol === 'https:' || u.protocol === 'http:';
@@ -56,59 +72,53 @@ export function getPublicFeedProxyPath(url: string): string | null {
 
 export function isUsingFreeFeeds(config: FeedConfig): boolean {
   const normFull = normalizeComparableUrl(config.fullUrl);
-  const normBonus = normalizeComparableUrl(config.bonusUrl);
   const normStory = normalizeComparableUrl(config.storyUrl);
-  const normAllNight = normalizeComparableUrl(config.allIntroAllNightUrl);
-  const normSnoreTrek = normalizeComparableUrl(config.snoreTrekUrl);
-  const normGbbo = normalizeComparableUrl(config.gbboUrl);
   return (
     normFull === normalizeComparableUrl(FREE_PUBLIC_FULL_URL) &&
-    normBonus === '' &&
-    normAllNight === '' &&
-    normSnoreTrek === '' &&
-    normGbbo === '' &&
+    normalizeComparableUrl(config.bonusUrl) === '' &&
+    normalizeComparableUrl(config.allIntroAllNightUrl) === '' &&
+    normalizeComparableUrl(config.snoreTrekUrl) === '' &&
+    normalizeComparableUrl(config.gbboUrl) === '' &&
     (normStory === '' || normStory === normalizeComparableUrl(FREE_PUBLIC_STORY_URL))
   );
 }
 
-export function normalizeFeedConfig(input: Partial<FeedConfig>): FeedConfig {
-  return {
-    fullUrl: (input.fullUrl ?? '').trim(),
-    bonusUrl: (input.bonusUrl ?? '').trim(),
-    storyUrl: (input.storyUrl ?? '').trim(),
-    allIntroAllNightUrl: (input.allIntroAllNightUrl ?? '').trim(),
-    snoreTrekUrl: (input.snoreTrekUrl ?? '').trim(),
-    gbboUrl: (input.gbboUrl ?? '').trim(),
-  };
+export function normalizeFeedConfig(input: Partial<FeedConfig> | null | undefined): FeedConfig {
+  const source = input && typeof input === 'object' ? input : {};
+  const result = { ...EMPTY_FEED_CONFIG };
+  for (const { key } of FEED_FIELD_DESCRIPTORS) {
+    const val = source[key];
+    result[key] = typeof val === 'string' ? val.trim() : '';
+  }
+  return result;
+}
+
+/** Strips any non-HTTP(S) values so invalid or unsafe URLs are never persisted. */
+export function sanitizeFeedConfigUrls(
+  config: Partial<FeedConfig> | null | undefined
+): FeedConfig {
+  const clean = normalizeFeedConfig(config);
+  for (const { key } of FEED_FIELD_DESCRIPTORS) {
+    if (clean[key] && !isValidHttpUrl(clean[key])) {
+      clean[key] = '';
+    }
+  }
+  return clean;
 }
 
 export function hasAnyFeedConfigured(config: FeedConfig): boolean {
-  return (
-    isValidHttpUrl(config.fullUrl) ||
-    isValidHttpUrl(config.bonusUrl) ||
-    isValidHttpUrl(config.storyUrl) ||
-    isValidHttpUrl(config.allIntroAllNightUrl) ||
-    isValidHttpUrl(config.snoreTrekUrl) ||
-    isValidHttpUrl(config.gbboUrl)
-  );
+  return FEED_FIELD_DESCRIPTORS.some(({ key }) => isValidHttpUrl(config[key]));
 }
 
 export function getFeedSignature(config: FeedConfig): string {
-  return [
-    config.fullUrl,
-    config.bonusUrl,
-    config.storyUrl,
-    config.allIntroAllNightUrl,
-    config.snoreTrekUrl,
-    config.gbboUrl,
-  ].join('|');
+  return FEED_FIELD_DESCRIPTORS.map(({ key }) => encodeURIComponent(config[key].trim())).join('|');
 }
 
 export function loadSavedPaidFeeds(): FeedConfig {
   try {
     const raw = localStorage.getItem(STORAGE_FEEDS_KEY);
     if (raw) {
-      const parsed = normalizeFeedConfig(JSON.parse(raw) as Partial<FeedConfig>);
+      const parsed = sanitizeFeedConfigUrls(JSON.parse(raw) as Partial<FeedConfig>);
       if (hasAnyFeedConfigured(parsed) && !isUsingFreeFeeds(parsed)) {
         return parsed;
       }
@@ -118,7 +128,7 @@ export function loadSavedPaidFeeds(): FeedConfig {
   }
 
   if (typeof __DEV_SWM_FEEDS__ !== 'undefined' && __DEV_SWM_FEEDS__) {
-    const devFeeds = normalizeFeedConfig(__DEV_SWM_FEEDS__);
+    const devFeeds = sanitizeFeedConfigUrls(__DEV_SWM_FEEDS__);
     if (hasAnyFeedConfigured(devFeeds) && !isUsingFreeFeeds(devFeeds)) {
       return devFeeds;
     }
@@ -128,7 +138,7 @@ export function loadSavedPaidFeeds(): FeedConfig {
 }
 
 export function savePaidFeeds(config: FeedConfig, activatePaid = true): void {
-  const clean = normalizeFeedConfig(config);
+  const clean = sanitizeFeedConfigUrls(config);
   try {
     if (hasAnyFeedConfigured(clean) && !isUsingFreeFeeds(clean)) {
       localStorage.setItem(STORAGE_FEEDS_KEY, JSON.stringify(clean));
@@ -158,52 +168,66 @@ export function clearSavedPaidFeeds(): void {
   }
 }
 
-export function readHashFeedConfig(): FeedConfig | null {
-  if (typeof window === 'undefined' || !window.location.hash) return null;
-  const rawHash = window.location.hash.replace(/^#/, '');
-  if (
-    !rawHash.includes('full=') &&
-    !rawHash.includes('bonus=') &&
-    !rawHash.includes('story=') &&
-    !rawHash.includes('allnight=') &&
-    !rawHash.includes('tng=') &&
-    !rawHash.includes('gbbo=')
-  ) {
-    return null;
-  }
-  const params = new URLSearchParams(rawHash);
-  const parsed = normalizeFeedConfig({
-    fullUrl: params.get('full') ?? '',
-    bonusUrl: params.get('bonus') ?? '',
-    storyUrl: params.get('story') ?? '',
-    allIntroAllNightUrl: params.get('allnight') ?? '',
-    snoreTrekUrl: params.get('tng') ?? '',
-    gbboUrl: params.get('gbbo') ?? '',
-  });
-  if (!hasAnyFeedConfigured(parsed)) return null;
+/**
+ * Purely parses a `#full=...&bonus=...` bookmark hash without mutating browser history or storage.
+ * Call `scrubFeedHashFromLocation()` inside a `useEffect` after reading.
+ */
+export function parseHashFeedConfig(hash?: string): FeedConfig | null {
+  const raw =
+    hash !== undefined
+      ? hash
+      : typeof window !== 'undefined'
+        ? window.location.hash
+        : '';
+  if (!raw) return null;
 
-  // Save locally as paid feeds, activate paid mode, and scrub hash immediately
-  savePaidFeeds(parsed, true);
+  const trimmed = raw.replace(/^#/, '');
+  const hasKnownParam = FEED_FIELD_DESCRIPTORS.some(({ hashParam }) =>
+    trimmed.includes(`${hashParam}=`)
+  );
+  if (!hasKnownParam) return null;
+
+  const params = new URLSearchParams(trimmed);
+  const candidate: Partial<FeedConfig> = {};
+  for (const { key, hashParam } of FEED_FIELD_DESCRIPTORS) {
+    candidate[key] = params.get(hashParam) ?? '';
+  }
+
+  const sanitized = sanitizeFeedConfigUrls(normalizeFeedConfig(candidate));
+  return hasAnyFeedConfigured(sanitized) ? sanitized : null;
+}
+
+export function scrubFeedHashFromLocation(): void {
+  if (typeof window === 'undefined' || !window.location.hash) return;
   try {
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
   } catch {
     // ignore
   }
-  return parsed;
 }
 
 export function loadFeedState(): {
   mode: FeedMode;
   paidFeeds: FeedConfig;
   activeConfig: FeedConfig;
+  importedFromHash: FeedConfig | null;
 } {
-  // 1. Check URL fragment (#full=...&bonus=...&story=...&allnight=...&tng=...&gbbo=...)
-  const fromHash = readHashFeedConfig();
+  const fromHash = parseHashFeedConfig();
   if (fromHash) {
+    if (isUsingFreeFeeds(fromHash)) {
+      const savedPaid = loadSavedPaidFeeds();
+      return {
+        mode: 'free',
+        paidFeeds: savedPaid,
+        activeConfig: { ...FREE_PUBLIC_FEEDS },
+        importedFromHash: fromHash,
+      };
+    }
     return {
       mode: 'paid',
       paidFeeds: fromHash,
       activeConfig: fromHash,
+      importedFromHash: fromHash,
     };
   }
 
@@ -222,36 +246,31 @@ export function loadFeedState(): {
 
   // Respect explicit mode choice; if none stored yet, default to paid when paid URLs exist, else free
   const mode: FeedMode =
-    storedMode === 'free' ? 'free' : storedMode === 'paid' && hasPaid ? 'paid' : hasPaid ? 'paid' : 'free';
+    storedMode === 'free'
+      ? 'free'
+      : storedMode === 'paid' && hasPaid
+        ? 'paid'
+        : hasPaid
+          ? 'paid'
+          : 'free';
 
   return {
     mode,
     paidFeeds: savedPaid,
     activeConfig: mode === 'paid' && hasPaid ? savedPaid : { ...FREE_PUBLIC_FEEDS },
+    importedFromHash: null,
   };
-}
-
-export function loadFeedConfig(): FeedConfig {
-  return loadFeedState().activeConfig;
-}
-
-export function saveFeedConfig(config: FeedConfig): void {
-  const clean = normalizeFeedConfig(config);
-  if (isUsingFreeFeeds(clean)) {
-    setFeedMode('free');
-  } else {
-    savePaidFeeds(clean, true);
-  }
 }
 
 export function buildBookmarkHashUrl(config: FeedConfig): string {
   const params = new URLSearchParams();
-  if (config.fullUrl) params.set('full', config.fullUrl.trim());
-  if (config.bonusUrl) params.set('bonus', config.bonusUrl.trim());
-  if (config.storyUrl) params.set('story', config.storyUrl.trim());
-  if (config.allIntroAllNightUrl) params.set('allnight', config.allIntroAllNightUrl.trim());
-  if (config.snoreTrekUrl) params.set('tng', config.snoreTrekUrl.trim());
-  if (config.gbboUrl) params.set('gbbo', config.gbboUrl.trim());
-  const base = `${window.location.origin}${window.location.pathname}`;
+  for (const { key, hashParam } of FEED_FIELD_DESCRIPTORS) {
+    const trimmed = config[key].trim();
+    if (trimmed) params.set(hashParam, trimmed);
+  }
+  const base =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}${window.location.pathname}`
+      : '';
   return `${base}#${params.toString()}`;
 }

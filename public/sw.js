@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'swm-pwa-v2';
+const CACHE_VERSION = 'swm-pwa-v3';
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -63,15 +63,33 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Static build bundles, artwork, and icons: cache-first with background refresh for artwork
-  const isStaticAsset =
-    url.pathname.startsWith('/assets/') ||
+  // Content-hashed Vite build bundles are immutable: pure cache-first avoids redundant network fetches
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request)
+          .then((response) => {
+            if (response && response.ok && response.type === 'basic') {
+              const copy = response.clone();
+              caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy)).catch(() => {});
+            }
+            return response;
+          })
+          .catch(() => Response.error());
+      })
+    );
+    return;
+  }
+
+  // Artwork, icons, and manifest: stale-while-revalidate
+  const isRevalidatingAsset =
     url.pathname.startsWith('/artwork/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname === '/favicon.svg' ||
     url.pathname === '/manifest.webmanifest';
 
-  if (!isStaticAsset) return;
+  if (!isRevalidatingAsset) return;
 
   event.respondWith(
     caches.match(request).then((cached) => {

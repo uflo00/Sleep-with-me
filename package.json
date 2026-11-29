@@ -1,7 +1,8 @@
 {
-  "name": "react-example",
+  "name": "sleep-with-me-player",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "A calm dark-mode bedtime PWA player for the Sleep With Me podcast — browse by series, track re-listen laps, and switch between Full, Bonus, and Story-Only cuts.",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -12,7 +13,8 @@
     "start": "NODE_ENV=production tsx server.ts",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -21,7 +23,6 @@
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
-    "motion": "^12.23.24",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tsx": "^4.21.0",
@@ -32,7 +33,6 @@
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
-    "autoprefixer": "^10.4.21",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2"
   }

@@ -15,7 +15,13 @@ function normalizeKey(value: string): string {
     .replace(/^-+|-+$/g, '');
 }
 
-const SUB_SERIES_ARTWORK: Record<string, string> = {
+function stripUrlQueryAndHash(url: string): string {
+  const trimmed = url.trim().toLowerCase();
+  const cutIdx = trimmed.search(/[?#]/);
+  return cutIdx >= 0 ? trimmed.slice(0, cutIdx) : trimmed;
+}
+
+const SUB_SERIES_ARTWORK: Readonly<Record<string, string>> = {
   // Star Trek shows
   'star-trek::the-next-generation': '/artwork/series/star-trek-tng.webp',
   'star-trek::discovery': '/artwork/series/star-trek-discovery.webp',
@@ -27,14 +33,11 @@ const SUB_SERIES_ARTWORK: Record<string, string> = {
   // Theme Parks & Parades With Ray
   'theme-parks-and-parades-with-ray::theme-parks-and-rides-with-ray':
     '/artwork/series/theme-parks-ray.webp',
-  'theme-parks-and-parades-with-ray::parades':
-    '/artwork/series/parades.webp',
+  'theme-parks-and-parades-with-ray::parades': '/artwork/series/parades.webp',
 
   // Real Time (Recipes, Builds & Shopping)
-  'real-time-recipes-builds-and-shopping::real-time':
-    '/artwork/series/real-time.webp',
-  'real-time-recipes-builds-and-shopping::brick-builder':
-    '/artwork/series/brick-builder.webp',
+  'real-time-recipes-builds-and-shopping::real-time': '/artwork/series/real-time.webp',
+  'real-time-recipes-builds-and-shopping::brick-builder': '/artwork/series/brick-builder.webp',
 
   // On Location, Walk With Me & Scoots on a Balcony
   'on-location-walk-with-me-and-scoots-on-a-balcony::on-location':
@@ -57,7 +60,7 @@ const SUB_SERIES_ARTWORK: Record<string, string> = {
   'posty-special-editions::classic': '/artwork/series/swm-plus-posty.webp',
 };
 
-const SERIES_ARTWORK: Record<string, string> = {
+const SERIES_ARTWORK: Readonly<Record<string, string>> = {
   // TV & Film Recaps
   'star-trek': '/artwork/series/star-trek-tng.webp',
   'sleeping-with-doctor-who': '/artwork/series/doctor-who.webp',
@@ -121,6 +124,7 @@ const SERIES_ARTWORK: Record<string, string> = {
 
   // Bonus & Posty Editions
   'posty-special-editions': '/artwork/series/swm-plus-posty.webp',
+  'posty-total-request': '/artwork/series/swm-plus-posty.webp',
   'subscriber-summer': '/artwork/series/subscriber-summer.webp',
   'bonus-specials': '/artwork/series/bonus-specials.webp',
 
@@ -148,7 +152,10 @@ export function isGenericArtworkUrl(
   if (!url) return true;
   const trimmed = url.trim();
   if (!trimmed) return true;
-  if (channelArtworks.some((ch) => ch && ch.trim() === trimmed)) return true;
+  const normalizedUrl = stripUrlQueryAndHash(trimmed);
+  if (channelArtworks.some((ch) => ch && stripUrlQueryAndHash(ch) === normalizedUrl)) {
+    return true;
+  }
   return GENERIC_FEED_ARTWORK_PATTERNS.some((re) => re.test(trimmed));
 }
 
@@ -162,11 +169,11 @@ export function getCuratedSeriesArtwork(
   const sKey = normalizeKey(seriesName);
   if (subSeriesName) {
     const subKey = `${sKey}::${normalizeKey(subSeriesName)}`;
-    if (SUB_SERIES_ARTWORK[subKey]) {
+    if (Object.hasOwn(SUB_SERIES_ARTWORK, subKey)) {
       return SUB_SERIES_ARTWORK[subKey];
     }
   }
-  return SERIES_ARTWORK[sKey] ?? null;
+  return Object.hasOwn(SERIES_ARTWORK, sKey) ? SERIES_ARTWORK[sKey] : null;
 }
 
 /**
