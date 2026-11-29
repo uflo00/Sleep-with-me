@@ -349,67 +349,92 @@ export function EpisodeDetailView({
               )}
             </div>
 
-            {progressSummary && (progressSummary.inProgress || progressSummary.entry.completed) && (
-              <div className="max-w-lg space-y-2 pt-1">
-                {progressSummary.inProgress ? (
-                  <>
-                    <div className="flex items-center justify-between text-xs font-mono-nums text-[#C9C1DC]">
-                      <span>{formatTimecode(progressSummary.entry.positionSec)} played</span>
-                      {progressSummary.remainingSec > 0 && (
-                        <span className="text-[#9D94B4]">
-                          {formatTimecode(progressSummary.remainingSec)} left
+            {(() => {
+              const listenCount = progressSummary?.listenCount ?? 0;
+              const isInProgress = Boolean(progressSummary?.inProgress);
+              const defaultCut: CutKind = episode.fullCut
+                ? 'full'
+                : episode.storyCut
+                ? 'story'
+                : 'original';
+              const targetCut = progressSummary?.cutKind ?? defaultCut;
+
+              return (
+                <div className="max-w-lg space-y-2 pt-1">
+                  {isInProgress && progressSummary ? (
+                    <>
+                      <div className="flex items-center justify-between text-xs font-mono-nums text-[#C9C1DC]">
+                        <span>
+                          {listenCount > 0 ? `Lap ${listenCount + 1} · ` : ''}
+                          {formatTimecode(progressSummary.entry.positionSec)} played
                         </span>
+                        {progressSummary.remainingSec > 0 && (
+                          <span className="text-[#9D94B4]">
+                            {formatTimecode(progressSummary.remainingSec)} left
+                          </span>
+                        )}
+                      </div>
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C1730]">
+                        <div
+                          className={`h-full rounded-full ${
+                            progressSummary.cutKind === 'story' ? 'bg-[#E3C578]' : 'bg-[#A288D9]'
+                          }`}
+                          style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
+                        />
+                      </div>
+                    </>
+                  ) : listenCount > 0 ? (
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-[#7EC8B0]/30 bg-[#7EC8B0]/12 px-2.5 py-1 font-mono-nums text-xs font-medium text-[#8ED6BE]">
+                      <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {(onRestartCut || onMarkFinished || onDismissProgress) && (
+                    <div className="flex flex-wrap items-center gap-1 text-xs text-[#9D94B4]">
+                      {isInProgress && onRestartCut && (
+                        <button
+                          type="button"
+                          onClick={() => onRestartCut(episode, targetCut)}
+                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          <span>Restart from 0:00</span>
+                        </button>
+                      )}
+                      {onMarkFinished && (
+                        <button
+                          type="button"
+                          onClick={() => onMarkFinished(episode, targetCut)}
+                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#8ED6BE]"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>
+                            {isInProgress
+                              ? 'Mark finished'
+                              : listenCount > 0
+                              ? `Log Lap ${listenCount + 1}`
+                              : 'Mark listened'}
+                          </span>
+                        </button>
+                      )}
+                      {(isInProgress || listenCount > 0) && onDismissProgress && (
+                        <button
+                          type="button"
+                          onClick={() => onDismissProgress(episode.id, targetCut)}
+                          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          <span>{listenCount > 0 ? 'Reset history' : 'Clear progress'}</span>
+                        </button>
                       )}
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1C1730]">
-                      <div
-                        className={`h-full rounded-full ${
-                          progressSummary.cutKind === 'story' ? 'bg-[#E3C578]' : 'bg-[#A288D9]'
-                        }`}
-                        style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-[#9D94B4]">Finished</p>
-                )}
-
-                {(onRestartCut || onMarkFinished || onDismissProgress) && (
-                  <div className="flex flex-wrap items-center gap-1 text-xs text-[#9D94B4]">
-                    {onRestartCut && (
-                      <button
-                        type="button"
-                        onClick={() => onRestartCut(episode, progressSummary.cutKind)}
-                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        <span>Restart from 0:00</span>
-                      </button>
-                    )}
-                    {progressSummary.inProgress && onMarkFinished && (
-                      <button
-                        type="button"
-                        onClick={() => onMarkFinished(episode, progressSummary.cutKind)}
-                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E3C578]"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        <span>Mark finished</span>
-                      </button>
-                    )}
-                    {onDismissProgress && (
-                      <button
-                        type="button"
-                        onClick={() => onDismissProgress(episode.id, progressSummary.cutKind)}
-                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0]"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                        <span>Clear progress</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              );
+            })()}
 
             {episode.description && (
               <div className="border-t border-[#B6A5E0]/10 pt-4 text-sm leading-relaxed text-[#B6AFC9] whitespace-pre-line">

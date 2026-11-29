@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowUpDown,
   BookOpen,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -21,10 +22,13 @@ import type {
   UnifiedEpisode,
 } from '../types/podcast';
 import {
+  computeScopeLapStats,
   getEffectiveReleaseTimestamp,
+  getEpisodeListenCount,
   getEpisodeProgressSummary,
   makeSeriesScopeKey,
   sortSeriesEpisodesChronologically,
+  type ScopeLapStats,
 } from '../lib/continuing';
 import { SeriesEpisodeItem } from './SeriesEpisodeItem';
 
@@ -106,6 +110,7 @@ export function SeriesDirectory({
   const scopeMemoryKey = `${path.categoryId ?? ''}::${path.seriesName ?? ''}::${path.subSeriesName ?? ''}`;
 
   const [sortMode, setSortMode] = useState<'chronological' | 'newest'>('chronological');
+  const [hideDoneThisLap, setHideDoneThisLap] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [expandedSeasons, setExpandedSeasons] = useState<Set<string>>(() => {
     const remembered = expandedSeasonsMemory.get(scopeMemoryKey);
@@ -160,36 +165,68 @@ export function SeriesDirectory({
     path.showAllEpisodes,
   ]);
 
-  // Sync expanded season zippies when switching series or deep-linking to a season
+  // Sync expanded season zippies and reset filter when switching series or deep-linking
   useEffect(() => {
     const remembered = expandedSeasonsMemory.get(scopeMemoryKey);
     const next = new Set<string>(remembered ?? []);
     if (path.seasonName) next.add(path.seasonName);
     setExpandedSeasons(next);
+    setHideDoneThisLap(false);
   }, [scopeMemoryKey, path.seasonName]);
 
-  // Precompute per-series & per-subSeries listening counts so 2-up cards can show subtle progress
-  const listeningCounts = useMemo(() => {
-    const bySeries = new Map<string, { touched: number; completed: number }>();
-    const bySubSeries = new Map<string, { touched: number; completed: number }>();
+  // Precompute lap-aware listening stats per series and sub-series for 2-up cards and headers
+  const lapStatsByScope = useMemo(() => {
+    const epsBySeries = new Map<string, UnifiedEpisode[]>();
+    const epsBySubSeries = new Map<string, UnifiedEpisode[]>();
+
     for (const ep of episodes) {
-      const summary = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
-      if (!summary || (!summary.inProgress && !summary.entry.completed)) continue;
-      const sEntry = bySeries.get(ep.series) ?? { touched: 0, completed: 0 };
-      sEntry.touched++;
-      if (summary.entry.completed) sEntry.completed++;
-      bySeries.set(ep.series, sEntry);
+      const sList = epsBySeries.get(ep.series);
+      if (sList) sList.push(ep);
+      else epsBySeries.set(ep.series, [ep]);
 
       if (ep.subSeries) {
         const subKey = `${ep.series}::${ep.subSeries}`;
-        const subEntry = bySubSeries.get(subKey) ?? { touched: 0, completed: 0 };
-        subEntry.touched++;
-        if (summary.entry.completed) subEntry.completed++;
-        bySubSeries.set(subKey, subEntry);
+        const subList = epsBySubSeries.get(subKey);
+        if (subList) subList.push(ep);
+        else epsBySubSeries.set(subKey, [ep]);
       }
     }
+
+    const bySeries = new Map<string, ScopeLapStats>();
+    for (const [seriesName, list] of epsBySeries.entries()) {
+      bySeries.set(
+        seriesName,
+        computeScopeLapStats(list, progressMap, activeEpisodeId, activeCutKind)
+      );
+    }
+
+    const bySubSeries = new Map<string, ScopeLapStats>();
+    for (const [subKey, list] of epsBySubSeries.entries()) {
+      bySubSeries.set(
+        subKey,
+        computeScopeLapStats(list, progressMap, activeEpisodeId, activeCutKind)
+      );
+    }
+
     return { bySeries, bySubSeries };
   }, [episodes, progressMap, activeEpisodeId, activeCutKind]);
+
+  // Active series/sub-series lap stats so seasons and episode rows stay synchronized on Lap 2+
+  const activeScopeLapStats: ScopeLapStats | null = useMemo(() => {
+    if (selectedSeriesObj && selectedSubSeriesObj) {
+      return (
+        lapStatsByScope.bySubSeries.get(
+          `${selectedSeriesObj.name}::${selectedSubSeriesObj.name}`
+        ) ?? null
+      );
+    }
+    if (selectedSeriesObj) {
+      return lapStatsByScope.bySeries.get(selectedSeriesObj.name) ?? null;
+    }
+    return null;
+  }, [selectedSeriesObj, selectedSubSeriesObj, lapStatsByScope]);
+
+  const activeTargetLap = activeScopeLapStats?.currentLap ?? 1;
 
   // Group episodes by season for expandable season zippies
   const seasonGroups = useMemo(() => {
@@ -217,9 +254,9 @@ export function SeriesDirectory({
       key: string;
       label: string;
       episodes: UnifiedEpisode[];
+      visibleEpisodes: UnifiedEpisode[];
       latestTimestamp: number;
-      completedCount: number;
-      inProgressCount: number;
+      lapStats: ScopeLapStats;
     }> = [];
 
     const pushGroup = (key: string, label: string, latestTs: number) => {
@@ -234,21 +271,29 @@ export function SeriesDirectory({
             )
           : sortSeriesEpisodesChronologically(raw);
 
-      let completedCount = 0;
-      let inProgressCount = 0;
-      for (const ep of sorted) {
-        const sum = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
-        if (sum?.inProgress) inProgressCount++;
-        else if (sum?.entry.completed) completedCount++;
-      }
+      const lapStats = computeScopeLapStats(
+        sorted,
+        progressMap,
+        activeEpisodeId,
+        activeCutKind,
+        activeTargetLap
+      );
+
+      const visibleEpisodes = hideDoneThisLap
+        ? sorted.filter((ep) => {
+            const sum = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
+            if (sum?.inProgress) return true;
+            return getEpisodeListenCount(ep, progressMap) < activeTargetLap;
+          })
+        : sorted;
 
       groups.push({
         key,
         label,
         episodes: sorted,
+        visibleEpisodes,
         latestTimestamp: latestTs,
-        completedCount,
-        inProgressCount,
+        lapStats,
       });
     };
 
@@ -269,6 +314,8 @@ export function SeriesDirectory({
     progressMap,
     activeEpisodeId,
     activeCutKind,
+    activeTargetLap,
+    hideDoneThisLap,
   ]);
 
   const levelEpisodes = useMemo(() => {
@@ -278,6 +325,12 @@ export function SeriesDirectory({
       if (ep.category !== selectedCategory.id) return false;
       if (selectedSeriesObj && ep.series !== selectedSeriesObj.name) return false;
       if (selectedSubSeriesObj && ep.subSeries !== selectedSubSeriesObj.name) return false;
+      if (hideDoneThisLap) {
+        const sum = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
+        if (!sum?.inProgress && getEpisodeListenCount(ep, progressMap) >= activeTargetLap) {
+          return false;
+        }
+      }
       return true;
     });
 
@@ -297,6 +350,11 @@ export function SeriesDirectory({
     selectedSeriesObj,
     selectedSubSeriesObj,
     sortMode,
+    hideDoneThisLap,
+    progressMap,
+    activeEpisodeId,
+    activeCutKind,
+    activeTargetLap,
   ]);
 
   const navigate = (next: SeriesHierarchyPath, defaultSort?: 'chronological' | 'newest') => {
@@ -352,6 +410,19 @@ export function SeriesDirectory({
     setExpandedSeasons(next);
   };
 
+  const formatLapProgressSummary = (stats: ScopeLapStats | null): string => {
+    if (!stats || !stats.hasActivity) return '';
+    if (stats.isAllCaughtUpOnLap) {
+      return stats.completedLaps >= 2
+        ? `✓ ${stats.completedLaps} laps completed`
+        : `✓ All ${stats.total} listened`;
+    }
+    if (stats.currentLap >= 2) {
+      return `Lap ${stats.currentLap} · ${stats.doneThisLap}/${stats.total}`;
+    }
+    return `${stats.doneThisLap}/${stats.total} listened`;
+  };
+
   const headingInfo = useMemo(() => {
     if (!selectedCategory) {
       return {
@@ -365,10 +436,13 @@ export function SeriesDirectory({
         subtitle: `${selectedCategory.seriesCount} series · ${selectedCategory.episodeCount.toLocaleString()} episodes`,
       };
     }
+    const lapSummary = formatLapProgressSummary(activeScopeLapStats);
+    const lapSuffix = lapSummary ? ` · ${lapSummary}` : '';
+
     if (currentLevel === 'subSeries' && selectedSeriesObj) {
       return {
         title: selectedSeriesObj.name,
-        subtitle: `${selectedSeriesObj.subSeries.length} shows & books · ${selectedSeriesObj.count} episodes`,
+        subtitle: `${selectedSeriesObj.subSeries.length} shows & books · ${selectedSeriesObj.count} episodes${lapSuffix}`,
       };
     }
     if (currentLevel === 'seasons' && selectedSeriesObj) {
@@ -378,13 +452,13 @@ export function SeriesDirectory({
       const total = selectedSubSeriesObj ? selectedSubSeriesObj.count : selectedSeriesObj.count;
       return {
         title: targetName,
-        subtitle: `${seasonGroups.length} seasons · ${total} episodes`,
+        subtitle: `${seasonGroups.length} seasons · ${total} episodes${lapSuffix}`,
       };
     }
     const leafParts = [selectedSeriesObj?.name, selectedSubSeriesObj?.name].filter(Boolean);
     return {
       title: leafParts.length > 0 ? leafParts.join(' · ') : selectedCategory.label,
-      subtitle: `${levelEpisodes.length.toLocaleString()} episode${levelEpisodes.length === 1 ? '' : 's'}`,
+      subtitle: `${levelEpisodes.length.toLocaleString()} episode${levelEpisodes.length === 1 ? '' : 's'}${lapSuffix}`,
     };
   }, [
     selectedCategory,
@@ -394,6 +468,7 @@ export function SeriesDirectory({
     currentLevel,
     levelEpisodes.length,
     series.length,
+    activeScopeLapStats,
   ]);
 
   const scopeEpisodeCount = useMemo(() => {
@@ -462,6 +537,27 @@ export function SeriesDirectory({
                   {allSeasonsExpanded ? 'Collapse all' : 'Expand all'}
                 </button>
               )}
+
+              {(currentLevel === 'episodes' || currentLevel === 'seasons') &&
+                activeScopeLapStats &&
+                activeScopeLapStats.doneThisLap > 0 &&
+                !activeScopeLapStats.isAllCaughtUpOnLap && (
+                  <button
+                    type="button"
+                    onClick={() => setHideDoneThisLap((v) => !v)}
+                    aria-pressed={hideDoneThisLap}
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                      hideDoneThisLap
+                        ? 'border-[#7EC8B0]/45 bg-[#7EC8B0]/14 text-[#8ED6BE]'
+                        : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
+                    }`}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>
+                      {activeTargetLap >= 2 ? `Left on Lap ${activeTargetLap}` : 'Unplayed'}
+                    </span>
+                  </button>
+                )}
 
               {(currentLevel === 'episodes' || currentLevel === 'seasons') && (
                 <button
@@ -671,8 +767,9 @@ export function SeriesDirectory({
           {categorySeries.map((item, idx) => {
             const subCount = item.subSeries.length >= 2 ? item.subSeries.length : 0;
             const seasonCount = item.seasons.length >= 2 ? item.seasons.length : 0;
-            const stats = listeningCounts.bySeries.get(item.name);
-            const ratio = stats && item.count > 0 ? Math.min(1, stats.completed / item.count) : 0;
+            const stats = lapStatsByScope.bySeries.get(item.name);
+            const ratio =
+              stats && stats.total > 0 ? Math.min(1, stats.doneThisLap / stats.total) : 0;
             const liked = Boolean(likedSeries[makeSeriesScopeKey(item.name, null)]);
 
             return (
@@ -709,6 +806,31 @@ export function SeriesDirectory({
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
+
+                    {stats && stats.hasActivity && (
+                      <span
+                        className={`pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono-nums text-[10px] sm:text-[11px] font-medium backdrop-blur-md ${
+                          stats.isAllCaughtUpOnLap
+                            ? 'border-[#7EC8B0]/45 bg-[#0C1917]/85 text-[#8ED6BE]'
+                            : stats.currentLap >= 2
+                            ? 'border-[#E3C578]/45 bg-[#1B150B]/85 text-[#E3C578]'
+                            : 'border-[#A288D9]/40 bg-[#120D1E]/85 text-[#D0C1F0]'
+                        }`}
+                      >
+                        {stats.isAllCaughtUpOnLap && (
+                          <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {stats.isAllCaughtUpOnLap
+                            ? stats.completedLaps >= 2
+                              ? `${stats.completedLaps} laps`
+                              : 'Finished'
+                            : stats.currentLap >= 2
+                            ? `Lap ${stats.currentLap} · ${stats.doneThisLap}/${stats.total}`
+                            : `${stats.doneThisLap}/${stats.total} listened`}
+                        </span>
+                      </span>
+                    )}
                   </div>
 
                   {/* Card Body */}
@@ -761,10 +883,16 @@ export function SeriesDirectory({
                   <Heart className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} />
                 </button>
 
-                {stats && stats.touched > 0 && (
+                {stats && stats.hasActivity && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
                     <div
-                      className="h-full bg-[#A288D9]"
+                      className={`h-full ${
+                        stats.isAllCaughtUpOnLap
+                          ? 'bg-[#7EC8B0]/85'
+                          : stats.currentLap >= 2
+                          ? 'bg-[#E3C578]'
+                          : 'bg-[#A288D9]'
+                      }`}
                       style={{ width: `${Math.max(8, Math.round(ratio * 100))}%` }}
                     />
                   </div>
@@ -775,15 +903,17 @@ export function SeriesDirectory({
         </div>
       )}
 
-      {/* LEVEL 3: 2-Up Illustrated Sub-Series Cards (e.g. Star Trek shows, Read With Me books) */}
+      {/* LEVEL 3: 2-Up Illustrated Sub-Series Cards (e.g. Star Trek shows) */}
       {currentLevel === 'subSeries' && selectedSeriesObj && (
         <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
           {selectedSeriesObj.subSeries.map((sub, idx) => {
-            const subStats = listeningCounts.bySubSeries.get(
+            const subStats = lapStatsByScope.bySubSeries.get(
               `${selectedSeriesObj.name}::${sub.name}`
             );
             const ratio =
-              subStats && sub.count > 0 ? Math.min(1, subStats.completed / sub.count) : 0;
+              subStats && subStats.total > 0
+                ? Math.min(1, subStats.doneThisLap / subStats.total)
+                : 0;
             const liked = Boolean(
               likedSeries[makeSeriesScopeKey(selectedSeriesObj.name, sub.name)]
             );
@@ -822,6 +952,31 @@ export function SeriesDirectory({
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#100E1B] via-[#100E1B]/20 to-transparent" />
+
+                    {subStats && subStats.hasActivity && (
+                      <span
+                        className={`pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono-nums text-[10px] sm:text-[11px] font-medium backdrop-blur-md ${
+                          subStats.isAllCaughtUpOnLap
+                            ? 'border-[#7EC8B0]/45 bg-[#0C1917]/85 text-[#8ED6BE]'
+                            : subStats.currentLap >= 2
+                            ? 'border-[#E3C578]/45 bg-[#1B150B]/85 text-[#E3C578]'
+                            : 'border-[#A288D9]/40 bg-[#120D1E]/85 text-[#D0C1F0]'
+                        }`}
+                      >
+                        {subStats.isAllCaughtUpOnLap && (
+                          <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                        )}
+                        <span>
+                          {subStats.isAllCaughtUpOnLap
+                            ? subStats.completedLaps >= 2
+                              ? `${subStats.completedLaps} laps`
+                              : 'Finished'
+                            : subStats.currentLap >= 2
+                            ? `Lap ${subStats.currentLap} · ${subStats.doneThisLap}/${subStats.total}`
+                            : `${subStats.doneThisLap}/${subStats.total} listened`}
+                        </span>
+                      </span>
+                    )}
                   </div>
 
                   {/* Card Body */}
@@ -862,10 +1017,16 @@ export function SeriesDirectory({
                   <Heart className={`h-4 w-4 ${liked ? 'fill-current' : ''}`} />
                 </button>
 
-                {subStats && subStats.touched > 0 && (
+                {subStats && subStats.hasActivity && (
                   <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
                     <div
-                      className="h-full bg-[#A288D9]"
+                      className={`h-full ${
+                        subStats.isAllCaughtUpOnLap
+                          ? 'bg-[#7EC8B0]/85'
+                          : subStats.currentLap >= 2
+                          ? 'bg-[#E3C578]'
+                          : 'bg-[#A288D9]'
+                      }`}
                       style={{ width: `${Math.max(8, Math.round(ratio * 100))}%` }}
                     />
                   </div>
@@ -879,83 +1040,119 @@ export function SeriesDirectory({
       {/* SEASONS: Expandable Zippies (Accordions) Revealing Clean SeriesEpisodeItems */}
       {currentLevel === 'seasons' && selectedSeriesObj && (
         <div className="space-y-2.5">
-          {seasonGroups.map((group) => {
-            const isOpen = expandedSeasons.has(group.key);
-            const total = group.episodes.length;
-            const completionRatio = total > 0 ? Math.min(1, group.completedCount / total) : 0;
-            const hasActivity = group.completedCount > 0 || group.inProgressCount > 0;
+          {seasonGroups
+            .filter((group) => !hideDoneThisLap || group.visibleEpisodes.length > 0)
+            .map((group) => {
+              const isOpen = expandedSeasons.has(group.key);
+              const { lapStats } = group;
+              const total = lapStats.total;
+              const completionRatio =
+                total > 0 ? Math.min(1, lapStats.doneThisLap / total) : 0;
 
-            return (
-              <div
-                key={group.key}
-                className="overflow-hidden rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B]"
-              >
-                <button
-                  type="button"
-                  onClick={() => toggleSeasonZippy(group.key)}
-                  aria-expanded={isOpen}
-                  className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9]"
+              return (
+                <div
+                  key={group.key}
+                  className={`overflow-hidden rounded-2xl border ${
+                    lapStats.isAllCaughtUpOnLap
+                      ? 'border-[#7EC8B0]/20 bg-[#0D0B17]'
+                      : 'border-[#B6A5E0]/12 bg-[#100E1B]'
+                  }`}
                 >
-                  <div className="min-w-0 flex-1">
-                    <h3 className="truncate font-display text-base font-semibold text-[#E4DFF0]">
-                      {group.label}
-                    </h3>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-nums text-xs text-[#9D94B4]">
-                      <span>
-                        {total} ep{total === 1 ? '' : 's'}
-                      </span>
-                      {hasActivity && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-[#B8A3E3]">
-                            {group.completedCount}/{total} finished
+                  <button
+                    type="button"
+                    onClick={() => toggleSeasonZippy(group.key)}
+                    aria-expanded={isOpen}
+                    className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3
+                          className={`truncate font-display text-base font-semibold ${
+                            lapStats.isAllCaughtUpOnLap ? 'text-[#B8B0CC]' : 'text-[#E4DFF0]'
+                          }`}
+                        >
+                          {group.label}
+                        </h3>
+                        {lapStats.isAllCaughtUpOnLap && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#7EC8B0]/30 bg-[#7EC8B0]/14 px-2 py-0.5 font-mono-nums text-[11px] font-medium text-[#8ED6BE]">
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                            <span>
+                              {lapStats.currentLap >= 2
+                                ? `Lap ${lapStats.currentLap} done`
+                                : 'Listened'}
+                            </span>
                           </span>
-                        </>
-                      )}
-                      {group.latestTimestamp > 0 && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="font-sans">{formatYearMonth(group.latestTimestamp)}</span>
-                        </>
-                      )}
+                        )}
+                      </div>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-nums text-xs text-[#9D94B4]">
+                        <span>
+                          {total} ep{total === 1 ? '' : 's'}
+                        </span>
+                        {lapStats.hasActivity && !lapStats.isAllCaughtUpOnLap && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span
+                              className={
+                                lapStats.currentLap >= 2 ? 'text-[#E3C578]' : 'text-[#B8A3E3]'
+                              }
+                            >
+                              {lapStats.currentLap >= 2
+                                ? `Lap ${lapStats.currentLap} · ${lapStats.doneThisLap}/${total}`
+                                : `${lapStats.doneThisLap}/${total} listened`}
+                            </span>
+                          </>
+                        )}
+                        {group.latestTimestamp > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-sans">{formatYearMonth(group.latestTimestamp)}</span>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
 
-                  <ChevronDown
-                    className={`h-5 w-5 shrink-0 text-[#9D94B4] transition-transform duration-200 ${
-                      isOpen ? 'rotate-180 text-[#E4DFF0]' : ''
-                    }`}
-                  />
-                </button>
-
-                {hasActivity && !isOpen && (
-                  <div className="h-[2px] w-full bg-[#1C1730]">
-                    <div
-                      className="h-full bg-[#A288D9]/70"
-                      style={{ width: `${Math.max(5, Math.round(completionRatio * 100))}%` }}
+                    <ChevronDown
+                      className={`h-5 w-5 shrink-0 text-[#9D94B4] transition-transform duration-200 ${
+                        isOpen ? 'rotate-180 text-[#E4DFF0]' : ''
+                      }`}
                     />
-                  </div>
-                )}
+                  </button>
 
-                {isOpen && (
-                  <div className="space-y-2 border-t border-[#B6A5E0]/10 bg-[#0B0914]/60 p-2.5 sm:p-3">
-                    {group.episodes.map((ep) => (
-                      <SeriesEpisodeItem
-                        key={ep.id}
-                        episode={ep}
-                        activeEpisodeId={activeEpisodeId}
-                        activeCutKind={activeCutKind}
-                        isPlaying={isPlaying}
-                        progressMap={progressMap}
-                        onPlayCut={onPlayCut}
-                        onOpenEpisode={onOpenEpisode}
+                  {lapStats.hasActivity && !isOpen && (
+                    <div className="h-[2.5px] w-full bg-[#1C1730]">
+                      <div
+                        className={`h-full ${
+                          lapStats.isAllCaughtUpOnLap
+                            ? 'bg-[#7EC8B0]/70'
+                            : lapStats.currentLap >= 2
+                            ? 'bg-[#E3C578]/85'
+                            : 'bg-[#A288D9]/80'
+                        }`}
+                        style={{ width: `${Math.max(5, Math.round(completionRatio * 100))}%` }}
                       />
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                    </div>
+                  )}
+
+                  {isOpen && (
+                    <div className="space-y-2 border-t border-[#B6A5E0]/10 bg-[#0B0914]/60 p-2.5 sm:p-3">
+                      {group.visibleEpisodes.map((ep) => (
+                        <SeriesEpisodeItem
+                          key={ep.id}
+                          episode={ep}
+                          activeEpisodeId={activeEpisodeId}
+                          activeCutKind={activeCutKind}
+                          isPlaying={isPlaying}
+                          progressMap={progressMap}
+                          targetLap={activeTargetLap}
+                          onPlayCut={onPlayCut}
+                          onOpenEpisode={onOpenEpisode}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
         </div>
       )}
 
@@ -970,6 +1167,7 @@ export function SeriesDirectory({
               activeCutKind={activeCutKind}
               isPlaying={isPlaying}
               progressMap={progressMap}
+              targetLap={activeTargetLap}
               onPlayCut={onPlayCut}
               onOpenEpisode={onOpenEpisode}
             />

@@ -188,4 +188,8 @@ export interface ProgressEntry {
   durationSec: number;
   updatedAt: number;
   completed: boolean;
+  /** Number of completed listens for this episode cut (for tracking re-listens / laps). */
+  playCount?: number;
+  /** Timestamp (ms) of the most recent completed listen. */
+  lastCompletedAt?: number;
 }

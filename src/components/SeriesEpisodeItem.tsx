@@ -1,8 +1,8 @@
 import React from 'react';
-import { Check, Info, Pause, Play } from 'lucide-react';
+import { Check, Info, Pause, Play, RotateCcw } from 'lucide-react';
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
 import { formatEpisodeOrderLabel } from '../lib/catalog';
-import { getEpisodeProgressSummary } from '../lib/continuing';
+import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/continuing';
 
 interface SeriesEpisodeItemProps {
   episode: UnifiedEpisode;
@@ -10,6 +10,8 @@ interface SeriesEpisodeItemProps {
   activeCutKind: CutKind;
   isPlaying: boolean;
   progressMap: Record<string, ProgressEntry>;
+  /** Active lap number for the enclosing series/season (1 = first listen, 2+ = re-listen lap). */
+  targetLap?: number;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
 }
@@ -20,6 +22,7 @@ export function SeriesEpisodeItem({
   activeCutKind,
   isPlaying,
   progressMap,
+  targetLap = 1,
   onPlayCut,
   onOpenEpisode,
 }: SeriesEpisodeItemProps) {
@@ -30,8 +33,11 @@ export function SeriesEpisodeItem({
     activeEpisodeId,
     activeCutKind
   );
+  const listenCount = progressSummary?.listenCount ?? getEpisodeListenCount(episode, progressMap);
   const isInProgress = Boolean(progressSummary?.inProgress);
-  const isCompleted = Boolean(progressSummary?.entry.completed && !isInProgress);
+  const doneThisLap = listenCount >= targetLap && !isInProgress;
+  const heardPreviousLap = listenCount > 0 && listenCount < targetLap && !isInProgress;
+  const isReListening = isInProgress && listenCount > 0;
   const progressRatio = progressSummary?.ratio ?? 0;
 
   const episodeTag = formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd);
@@ -45,50 +51,86 @@ export function SeriesEpisodeItem({
       className={`overflow-hidden rounded-xl border transition-colors ${
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'
+          : doneThisLap
+          ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
           : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
       }`}
     >
       <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        {/* Episode label + Title (+ mobile Info button) */}
+        {/* Episode label + Listened state + Title (+ mobile Info button) */}
         <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
           {episodeTag ? (
             <span
+              title={
+                doneThisLap
+                  ? listenCount >= 2
+                    ? `Listened ${listenCount} times`
+                    : 'Listened'
+                  : undefined
+              }
               className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono-nums text-[11px] font-medium sm:mt-0 ${
-                isCompleted
-                  ? 'bg-[#A288D9]/15 text-[#B8A3E3]'
+                doneThisLap
+                  ? 'border border-[#7EC8B0]/25 bg-[#7EC8B0]/14 text-[#8ED6BE]'
                   : 'bg-[#19152B] text-[#9D94B4]'
               }`}
             >
-              {isCompleted && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+              {doneThisLap && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
               <span>{episodeTag}</span>
+              {doneThisLap && listenCount >= 2 && (
+                <span className="text-[10px] opacity-90">· {listenCount}×</span>
+              )}
             </span>
-          ) : isCompleted ? (
+          ) : doneThisLap ? (
             <span
-              title="Finished"
-              aria-label="Finished"
-              className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-[#A288D9]/15 text-[#B8A3E3] sm:mt-0"
+              title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+              aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md border border-[#7EC8B0]/25 bg-[#7EC8B0]/14 px-1.5 py-0.5 font-mono-nums text-[11px] font-medium text-[#8ED6BE] sm:mt-0"
             >
-              <Check className="h-3 w-3" aria-hidden="true" />
+              <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+              <span>{listenCount >= 2 ? `${listenCount}×` : 'Listened'}</span>
             </span>
           ) : null}
 
-          <h4 className="min-w-0 flex-1 text-sm font-medium leading-snug text-[#E4DFF0] sm:text-[15px]">
-            {onOpenEpisode ? (
-              <a
-                href={`/episode/${encodeURIComponent(episode.id)}`}
-                onClick={(e) => {
-                  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                  e.preventDefault();
-                  onOpenEpisode(episode);
-                }}
-                className="line-clamp-2 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
-              >
-                {episode.displayTitle}
-              </a>
-            ) : (
-              <span className="line-clamp-2">{episode.displayTitle}</span>
+          {heardPreviousLap && (
+            <span
+              title={`Listened ${listenCount}× on an earlier lap · still up on Lap ${targetLap}`}
+              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E3C578]/25 bg-[#E3C578]/10 px-1.5 py-0.5 font-mono-nums text-[10px] font-medium text-[#E3C578] sm:mt-0"
+            >
+              <RotateCcw className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+              <span>{listenCount}×</span>
+            </span>
+          )}
+
+          <div className="min-w-0 flex-1">
+            <h4
+              className={`text-sm font-medium leading-snug sm:text-[15px] ${
+                doneThisLap && !isCurrentEp ? 'text-[#9E96B5]' : 'text-[#E4DFF0]'
+              }`}
+            >
+              {onOpenEpisode ? (
+                <a
+                  href={`/episode/${encodeURIComponent(episode.id)}`}
+                  onClick={(e) => {
+                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                    e.preventDefault();
+                    onOpenEpisode(episode);
+                  }}
+                  className="line-clamp-2 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                >
+                  {episode.displayTitle}
+                </a>
+              ) : (
+                <span className="line-clamp-2">{episode.displayTitle}</span>
+              )}
+            </h4>
+
+            {isInProgress && (
+              <p className="mt-0.5 font-mono-nums text-[11px] text-[#B8A3E3]">
+                {isReListening ? `Lap ${listenCount + 1} · ` : ''}
+                {Math.round(progressRatio * 100)}% played
+              </p>
             )}
-          </h4>
+          </div>
 
           {/* Info button on mobile top-right */}
           {onOpenEpisode && (
@@ -115,6 +157,8 @@ export function SeriesEpisodeItem({
                 className={`inline-flex flex-1 min-h-[38px] items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                   fullActive
                     ? 'bg-[#A288D9] text-[#090711]'
+                    : doneThisLap
+                    ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                     : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
@@ -135,6 +179,8 @@ export function SeriesEpisodeItem({
                 className={`inline-flex flex-1 min-h-[38px] items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap sm:flex-initial focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                   storyActive
                     ? 'bg-[#E3C578] text-[#0B0914]'
+                    : doneThisLap
+                    ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                     : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
@@ -173,7 +219,7 @@ export function SeriesEpisodeItem({
             style={{ width: `${Math.max(4, Math.round(progressRatio * 100))}%` }}
           />
         )}
-        {isCompleted && <div className="h-full w-full bg-[#A288D9]/35" />}
+        {doneThisLap && <div className="h-full w-full bg-[#7EC8B0]/45" />}
       </div>
     </article>
   );

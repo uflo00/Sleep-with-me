@@ -21,6 +21,117 @@ export interface EpisodeProgressSummary {
   ratio: number;
   remainingSec: number;
   inProgress: boolean;
+  /** Total completed listens across all cuts of this episode. */
+  listenCount: number;
+}
+
+export interface ScopeLapStats {
+  total: number;
+  /** Minimum listen count across all episodes in this scope (completed full laps). */
+  completedLaps: number;
+  /** Active lap number being tracked (1 for first pass, 2 for second lap, etc.). */
+  currentLap: number;
+  /** Number of episodes finished on `currentLap` (listenCount >= currentLap). */
+  doneThisLap: number;
+  /** Number of episodes listened to at least once (listenCount >= 1). */
+  everListened: number;
+  /** Number of episodes currently mid-playback (inProgress). */
+  inProgressCount: number;
+  /** True when every episode in scope has been completed on `currentLap` and none are mid-replay. */
+  isAllCaughtUpOnLap: boolean;
+  /** True when at least one episode has been started or completed. */
+  hasActivity: boolean;
+}
+
+export function getEntryListenCount(entry: ProgressEntry | undefined): number {
+  if (!entry) return 0;
+  if (typeof entry.playCount === 'number' && Number.isFinite(entry.playCount) && entry.playCount >= 0) {
+    return Math.max(Math.floor(entry.playCount), entry.completed ? 1 : 0);
+  }
+  return entry.completed ? 1 : 0;
+}
+
+export function getEpisodeListenCount(
+  episode: UnifiedEpisode,
+  progressMap: Record<string, ProgressEntry>
+): number {
+  let total = 0;
+  for (const cutKind of ['full', 'story', 'original'] as const) {
+    if (!hasCut(episode, cutKind)) continue;
+    total += getEntryListenCount(progressMap[getProgressKey(episode.id, cutKind)]);
+  }
+  return total;
+}
+
+export function computeScopeLapStats(
+  episodes: UnifiedEpisode[],
+  progressMap: Record<string, ProgressEntry>,
+  activeEpisodeId: string | null = null,
+  activeCutKind: CutKind = 'full',
+  parentTargetLap?: number
+): ScopeLapStats {
+  const total = episodes.length;
+  if (total === 0) {
+    return {
+      total: 0,
+      completedLaps: 0,
+      currentLap: parentTargetLap ?? 1,
+      doneThisLap: 0,
+      everListened: 0,
+      inProgressCount: 0,
+      isAllCaughtUpOnLap: false,
+      hasActivity: false,
+    };
+  }
+
+  let minCount = Infinity;
+  let maxCount = 0;
+  let everListened = 0;
+  let inProgressCount = 0;
+
+  const counts: number[] = new Array(total);
+  for (let i = 0; i < total; i++) {
+    const ep = episodes[i];
+    const c = getEpisodeListenCount(ep, progressMap);
+    counts[i] = c;
+    if (c < minCount) minCount = c;
+    if (c > maxCount) maxCount = c;
+    if (c >= 1) everListened++;
+    const summary = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
+    if (summary?.inProgress) inProgressCount++;
+  }
+
+  const completedLaps = Number.isFinite(minCount) ? minCount : 0;
+
+  let currentLap: number;
+  if (parentTargetLap && parentTargetLap >= 1) {
+    currentLap = Math.max(parentTargetLap, completedLaps > 0 && maxCount > completedLaps ? completedLaps + 1 : parentTargetLap);
+  } else if (completedLaps === 0) {
+    currentLap = 1;
+  } else if (maxCount > completedLaps || inProgressCount > 0) {
+    currentLap = completedLaps + 1;
+  } else {
+    currentLap = completedLaps;
+  }
+
+  let doneThisLap = 0;
+  for (let i = 0; i < total; i++) {
+    if (counts[i] >= currentLap) doneThisLap++;
+  }
+
+  const isAllCaughtUpOnLap = doneThisLap === total && inProgressCount === 0;
+  const hasActivity = everListened > 0 || inProgressCount > 0;
+
+  return {
+    total,
+    completedLaps,
+    currentLap,
+    doneThisLap,
+    everListened,
+    inProgressCount,
+    isAllCaughtUpOnLap,
+    hasActivity,
+  };
 }
 
 export function getEffectiveReleaseTimestamp(ep: UnifiedEpisode): number {
@@ -102,18 +213,21 @@ export function getEpisodeProgressSummary(
 ): EpisodeProgressSummary | null {
   const isCurrentEp = activeEpisodeId === episode.id;
   const cuts: CutKind[] = ['full', 'story', 'original'];
+  const listenCount = getEpisodeListenCount(episode, progressMap);
 
   const build = (cutKind: CutKind, entry: ProgressEntry): EpisodeProgressSummary => {
     const totalDur = entry.durationSec || getCutDurationSec(episode, cutKind);
     const ratio = totalDur > 0 ? Math.min(1, entry.positionSec / totalDur) : 0;
     const remainingSec = totalDur > 0 ? Math.max(0, totalDur - entry.positionSec) : 0;
     const inProgress = entry.positionSec >= 5 && !entry.completed;
-    return { cutKind, entry, ratio, remainingSec, inProgress };
+    return { cutKind, entry, ratio, remainingSec, inProgress, listenCount };
   };
 
   if (isCurrentEp && hasCut(episode, activeCutKind)) {
     const activeEntry = progressMap[getProgressKey(episode.id, activeCutKind)];
-    if (activeEntry) return build(activeCutKind, activeEntry);
+    if (activeEntry && (activeEntry.positionSec >= 5 || activeEntry.completed || listenCount > 0)) {
+      return build(activeCutKind, activeEntry);
+    }
   }
 
   const availableEntries: Array<{ cutKind: CutKind; entry: ProgressEntry }> = [];
@@ -134,8 +248,12 @@ export function getEpisodeProgressSummary(
   }
 
   const completed = availableEntries
-    .filter(({ entry }) => entry.completed)
-    .sort((a, b) => b.entry.updatedAt - a.entry.updatedAt);
+    .filter(({ entry }) => entry.completed || getEntryListenCount(entry) > 0)
+    .sort(
+      (a, b) =>
+        (b.entry.lastCompletedAt ?? b.entry.updatedAt) -
+        (a.entry.lastCompletedAt ?? a.entry.updatedAt)
+    );
 
   if (completed.length > 0) {
     return build(completed[0].cutKind, completed[0].entry);
@@ -497,6 +615,12 @@ export function computeContinueSeriesItems(
       mostRecent.isLivePlaying ||
       (mostRecent.entry.positionSec >= 5 && !mostRecent.entry.completed);
 
+    // Determine target lap for this series so re-listening (Lap 2+) advances cleanly through every episode
+    const mostRecentListenCount = getEpisodeListenCount(mostRecent.ep, progressMap);
+    const activeLap = isCurrentInProgress
+      ? Math.max(1, mostRecentListenCount + 1)
+      : Math.max(1, mostRecentListenCount);
+
     // Find the next chronological episode in this season/series when sequential
     let nextEpisode: UnifiedEpisode | null = null;
     let nextPreferredCut: CutKind | null = null;
@@ -514,15 +638,16 @@ export function computeContinueSeriesItems(
       if (currentIdx >= 0 && currentIdx < ordered.length - 1) {
         for (let i = currentIdx + 1; i < ordered.length; i++) {
           const candidate = ordered[i];
-          if (isEpisodeCompleted(candidate, progressMap)) continue;
+          if (getEpisodeListenCount(candidate, progressMap) >= activeLap) continue;
           nextEpisode = candidate;
           nextPreferredCut = getPreferredCutForEpisode(candidate, mostRecent.cutKind);
+          const lapSuffix = activeLap >= 2 ? ` · Lap ${activeLap}` : '';
           if (mostRecent.ep.season && candidate.season === mostRecent.ep.season) {
-            nextLabel = `Next in ${mostRecent.ep.season}`;
+            nextLabel = `Next in ${mostRecent.ep.season}${lapSuffix}`;
           } else if (candidate.season) {
-            nextLabel = `Next · ${candidate.season}`;
+            nextLabel = `Next · ${candidate.season}${lapSuffix}`;
           } else {
-            nextLabel = 'Up next';
+            nextLabel = `Up next${lapSuffix}`;
           }
           break;
         }
@@ -530,23 +655,24 @@ export function computeContinueSeriesItems(
     }
 
     // For liked series that finished the last episode (or a non-sequential series),
-    // keep them visible by offering the next unplayed episode or a replay option.
+    // keep them visible by offering the next unplayed episode on this lap or a replay option.
     if (isLiked && !isCurrentInProgress && !nextEpisode) {
       const ordered = sortSeriesEpisodesChronologically(effectiveScope);
       const fallbackUnplayed = isSequentialSeries
-        ? ordered.find((e) => !isEpisodeCompleted(e, progressMap))
+        ? ordered.find((e) => getEpisodeListenCount(e, progressMap) < activeLap)
         : [...effectiveScope]
             .sort(
               (a, b) =>
                 getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
                 b.timestamp - a.timestamp
             )
-            .find((e) => !isEpisodeCompleted(e, progressMap));
+            .find((e) => getEpisodeListenCount(e, progressMap) < activeLap);
 
       if (fallbackUnplayed) {
         nextEpisode = fallbackUnplayed;
         nextPreferredCut = getPreferredCutForEpisode(fallbackUnplayed, mostRecent.cutKind);
-        nextLabel = isSequentialSeries ? 'Up next' : 'Latest unplayed';
+        const lapSuffix = activeLap >= 2 ? ` · Lap ${activeLap}` : '';
+        nextLabel = isSequentialSeries ? `Up next${lapSuffix}` : 'Latest unplayed';
       } else {
         const replayTarget = isSequentialSeries
           ? ordered[0]
@@ -558,7 +684,10 @@ export function computeContinueSeriesItems(
         if (replayTarget) {
           nextEpisode = replayTarget;
           nextPreferredCut = getPreferredCutForEpisode(replayTarget, mostRecent.cutKind);
-          nextLabel = 'All caught up · Play again';
+          nextLabel =
+            activeLap >= 1 && isSequentialSeries
+              ? `All caught up · Start Lap ${activeLap + 1}`
+              : 'All caught up · Play again';
         }
       }
     }

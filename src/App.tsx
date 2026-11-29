@@ -11,6 +11,8 @@ import { loadClientCatalog, updateMappingViaGemini } from './lib/catalog';
 import {
   computeContinueSeriesItems,
   getEffectiveReleaseTimestamp,
+  getEpisodeListenCount,
+  getEpisodeProgressSummary,
   makeSeriesScopeKey,
 } from './lib/continuing';
 import {
@@ -91,6 +93,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState(initialRoute.searchQuery);
   const [typeFilter, setTypeFilter] = useState<TypeFilter>(initialRoute.typeFilter);
   const [cutFilter, setCutFilter] = useState<CutFilter>(initialRoute.cutFilter);
+  const [listenFilter, setListenFilter] = useState<'all' | 'unplayed' | 'in_progress' | 'listened'>(
+    'all'
+  );
   const [selectedCategory, setSelectedCategory] = useState<SeriesCategoryId | 'all'>(
     initialRoute.selectedCategory
   );
@@ -414,7 +419,8 @@ export default function App() {
     (selectedCategory !== 'all' ? 1 : 0) +
     (selectedSeries ? 1 : 0) +
     (typeFilter !== 'all' ? 1 : 0) +
-    (cutFilter !== 'all' ? 1 : 0);
+    (cutFilter !== 'all' ? 1 : 0) +
+    (listenFilter !== 'all' ? 1 : 0);
 
   const resetAllFilters = useCallback(() => {
     setSelectedCategory('all');
@@ -422,13 +428,36 @@ export default function App() {
     setSearchQuery('');
     setTypeFilter('all');
     setCutFilter('all');
+    setListenFilter('all');
   }, []);
 
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [activeTab, searchQuery, typeFilter, cutFilter, selectedCategory, selectedSeries]);
+  }, [activeTab, searchQuery, typeFilter, cutFilter, listenFilter, selectedCategory, selectedSeries]);
 
-  const filteredEpisodes = homeRecentEpisodes;
+  const filteredEpisodes = useMemo(() => {
+    if (listenFilter === 'all') return homeRecentEpisodes;
+    return homeRecentEpisodes.filter((ep) => {
+      const summary = getEpisodeProgressSummary(
+        ep,
+        player.progressMap,
+        player.activeEpisode?.id ?? null,
+        player.activeCutKind
+      );
+      const isInProgress = Boolean(summary?.inProgress);
+      const listenCount = summary?.listenCount ?? getEpisodeListenCount(ep, player.progressMap);
+      if (listenFilter === 'in_progress') return isInProgress;
+      if (listenFilter === 'listened') return listenCount > 0 && !isInProgress;
+      // 'unplayed'
+      return listenCount === 0 && !isInProgress;
+    });
+  }, [
+    homeRecentEpisodes,
+    listenFilter,
+    player.progressMap,
+    player.activeEpisode?.id,
+    player.activeCutKind,
+  ]);
 
   const homePlaySource = activeTab === 'home' && !selectedSeries ? 'recent' : 'series';
 
@@ -814,6 +843,22 @@ export default function App() {
                               <X className="h-3 w-3 text-[#9D94B4]" />
                             </button>
                           )}
+                          {listenFilter !== 'all' && (
+                            <button
+                              type="button"
+                              onClick={() => setListenFilter('all')}
+                              className="inline-flex min-h-[30px] items-center gap-1.5 rounded-lg border border-[#7EC8B0]/35 bg-[#7EC8B0]/10 px-2.5 py-1 text-[#8ED6BE] hover:border-[#7EC8B0]/60"
+                            >
+                              <span>
+                                {listenFilter === 'unplayed'
+                                  ? 'Unplayed'
+                                  : listenFilter === 'in_progress'
+                                  ? 'In Progress'
+                                  : 'Listened'}
+                              </span>
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={resetAllFilters}
@@ -891,6 +936,22 @@ export default function App() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-2">
+                              <select
+                                aria-label="Filter by listening status"
+                                value={listenFilter}
+                                onChange={(e) =>
+                                  setListenFilter(
+                                    e.target.value as 'all' | 'unplayed' | 'in_progress' | 'listened'
+                                  )
+                                }
+                                className="min-h-[40px] rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-xs font-medium text-[#E4DFF0] focus:border-[#A288D9] focus:outline-none"
+                              >
+                                <option value="all">All Statuses</option>
+                                <option value="unplayed">Unplayed</option>
+                                <option value="in_progress">In Progress</option>
+                                <option value="listened">Listened</option>
+                              </select>
+
                               <select
                                 aria-label="Filter by series"
                                 value={selectedSeries ?? ''}

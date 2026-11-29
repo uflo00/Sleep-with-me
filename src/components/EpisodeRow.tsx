@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
 import { formatTimecode } from '../hooks/useBedtimePlayer';
 import { formatEpisodeOrderLabel } from '../lib/catalog';
-import { getEpisodeProgressSummary } from '../lib/continuing';
+import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/continuing';
 
 interface EpisodeRowProps {
   episode: UnifiedEpisode;
@@ -62,7 +62,10 @@ export function EpisodeRow({
     activeEpisodeId,
     activeCutKind
   );
-  const activeProgress = progressSummary?.entry;
+  const listenCount = progressSummary?.listenCount ?? getEpisodeListenCount(episode, progressMap);
+  const isInProgress = Boolean(progressSummary?.inProgress);
+  const isListened = listenCount > 0 && !isInProgress;
+  const isReListening = isInProgress && listenCount > 0;
   const progressRatio = progressSummary?.ratio ?? 0;
 
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
@@ -78,9 +81,11 @@ export function EpisodeRow({
 
   return (
     <article
-      className={`rounded-xl border transition-colors ${
+      className={`overflow-hidden rounded-xl border transition-colors ${
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'
+          : isListened
+          ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
           : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
       }`}
     >
@@ -94,8 +99,20 @@ export function EpisodeRow({
               referrerPolicy="no-referrer"
               loading="lazy"
               onError={() => setImgFailed(true)}
-              className="h-full w-full object-cover"
+              className={`h-full w-full object-cover transition-opacity ${
+                isListened && !isCurrentEp ? 'opacity-70' : ''
+              }`}
             />
+            {isListened && (
+              <span
+                title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                className="absolute bottom-1 right-1 inline-flex h-5 min-w-[20px] items-center justify-center gap-0.5 rounded-full border border-[#7EC8B0]/50 bg-[#0A1816]/90 px-1 font-mono-nums text-[10px] font-semibold text-[#8ED6BE] shadow-sm"
+              >
+                <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                {listenCount >= 2 && <span>{listenCount}×</span>}
+              </span>
+            )}
           </div>
 
           <div className="min-w-0 flex-1">
@@ -167,25 +184,37 @@ export function EpisodeRow({
               )}
             </div>
 
-            <h3 className="mt-1 text-base font-medium leading-snug text-[#E4DFF0]">
-              {onOpenEpisode ? (
-                <a
-                  href={`/episode/${encodeURIComponent(episode.id)}`}
-                  onClick={(e) => {
-                    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                    e.preventDefault();
-                    onOpenEpisode(episode);
-                  }}
-                  className="hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
-                >
-                  {episode.displayTitle}
-                </a>
-              ) : (
-                episode.displayTitle
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <h3
+                className={`text-base font-medium leading-snug ${
+                  isListened && !isCurrentEp ? 'text-[#ABA3C0]' : 'text-[#E4DFF0]'
+                }`}
+              >
+                {onOpenEpisode ? (
+                  <a
+                    href={`/episode/${encodeURIComponent(episode.id)}`}
+                    onClick={(e) => {
+                      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                      e.preventDefault();
+                      onOpenEpisode(episode);
+                    }}
+                    className="hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] rounded"
+                  >
+                    {episode.displayTitle}
+                  </a>
+                ) : (
+                  episode.displayTitle
+                )}
+              </h3>
+              {isListened && (
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#7EC8B0]/25 bg-[#7EC8B0]/12 px-2 py-0.5 font-mono-nums text-[11px] font-medium text-[#8ED6BE]">
+                  <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>{listenCount >= 2 ? `Listened ${listenCount}×` : 'Listened'}</span>
+                </span>
               )}
-            </h3>
+            </div>
 
-            {/* Secondary action links: Notes, Save & Progress Controls */}
+            {/* Secondary action links: Notes & Progress Controls */}
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-[#8C82A6]">
               {episode.description && (
                 <button
@@ -202,9 +231,10 @@ export function EpisodeRow({
                   )}
                 </button>
               )}
-              {progressSummary?.inProgress && (
+              {isInProgress && progressSummary && (
                 <>
-                  <span className="font-mono-nums text-[#A288D9]">
+                  <span className="font-mono-nums text-[#B8A3E3]">
+                    {isReListening ? `Lap ${listenCount + 1} · ` : ''}
                     {Math.round(progressRatio * 100)}%
                     {progressSummary.remainingSec > 0
                       ? ` · ${formatTimecode(progressSummary.remainingSec)} left`
@@ -242,7 +272,6 @@ export function EpisodeRow({
                   )}
                 </>
               )}
-              {activeProgress?.completed && <span className="text-[#7D7496]">Finished</span>}
             </div>
           </div>
         </div>
@@ -351,17 +380,21 @@ export function EpisodeRow({
         </div>
       </div>
 
-      {/* Thin subtle progress underline if partially played */}
-      {progressSummary?.inProgress && progressRatio > 0.01 && (
-        <div className="h-[2px] w-full bg-[#1C1730] overflow-hidden rounded-b-xl">
-          <div
-            className={`h-full ${
-              progressSummary.cutKind === 'story' ? 'bg-[#E3C578]/80' : 'bg-[#A288D9]/75'
-            }`}
-            style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
-          />
+      {/* Thin subtle progress/listened underline */}
+      {(isInProgress && progressRatio > 0.01) || isListened ? (
+        <div className="h-[2.5px] w-full bg-[#1C1730] overflow-hidden">
+          {isInProgress && progressSummary ? (
+            <div
+              className={`h-full ${
+                progressSummary.cutKind === 'story' ? 'bg-[#E3C578]/80' : 'bg-[#A288D9]/75'
+              }`}
+              style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
+            />
+          ) : (
+            <div className="h-full w-full bg-[#7EC8B0]/45" />
+          )}
         </div>
-      )}
+      ) : null}
 
       {/* Expandable Episode Notes */}
       {expanded && episode.description && (

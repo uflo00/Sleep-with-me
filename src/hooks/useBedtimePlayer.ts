@@ -216,17 +216,44 @@ export function useBedtimePlayer(
   }, [clearPendingSeek]);
 
   const persistProgress = useCallback(
-    (epId: string, cut: CutKind, pos: number, dur: number, completed = false) => {
+    (
+      epId: string,
+      cut: CutKind,
+      pos: number,
+      dur: number,
+      completed = false,
+      forceIncrement = false
+    ) => {
       if (!epId || !Number.isFinite(pos)) return;
       const key = getProgressKey(epId, cut);
       setProgressMap((prev) => {
+        const existing = prev[key];
+        const prevCount = existing
+          ? typeof existing.playCount === 'number' && Number.isFinite(existing.playCount)
+            ? Math.max(Math.floor(existing.playCount), existing.completed ? 1 : 0)
+            : existing.completed
+            ? 1
+            : 0
+          : 0;
+        const wasCompleted = Boolean(existing?.completed);
+        const nowCompleted = completed || (dur > 60 && pos >= dur - 25);
+        const shouldIncrement =
+          (nowCompleted && !wasCompleted) || (nowCompleted && forceIncrement);
+        const now = Date.now();
+        const nextPlayCount = shouldIncrement ? prevCount + 1 : prevCount;
+        const nextLastCompletedAt = shouldIncrement
+          ? now
+          : existing?.lastCompletedAt ?? (wasCompleted ? existing?.updatedAt : undefined);
+
         const next: Record<string, ProgressEntry> = {
           ...prev,
           [key]: {
             positionSec: Math.max(0, Math.floor(pos)),
             durationSec: Math.max(0, Math.floor(dur)),
-            updatedAt: Date.now(),
-            completed: completed || (dur > 60 && pos >= dur - 25),
+            updatedAt: now,
+            completed: nowCompleted,
+            ...(nextPlayCount > 0 ? { playCount: nextPlayCount } : {}),
+            ...(nextLastCompletedAt ? { lastCompletedAt: nextLastCompletedAt } : {}),
           },
         };
         try {
@@ -354,11 +381,30 @@ export function useBedtimePlayer(
       const key = getProgressKey(episodeId, cut.kind);
       try {
         const stored = readJsonStorage<Record<string, ProgressEntry>>(STORAGE_PROGRESS_KEY, {});
+        const existing = stored[key];
+        const prevCount = existing
+          ? typeof existing.playCount === 'number' && Number.isFinite(existing.playCount)
+            ? Math.max(Math.floor(existing.playCount), existing.completed ? 1 : 0)
+            : existing.completed
+            ? 1
+            : 0
+          : 0;
+        const wasCompleted = Boolean(existing?.completed);
+        const nowCompleted = dur > 60 && pos >= dur - 25;
+        const now = Date.now();
+        const nextPlayCount = nowCompleted && !wasCompleted ? prevCount + 1 : prevCount;
+        const nextLastCompletedAt =
+          nowCompleted && !wasCompleted
+            ? now
+            : existing?.lastCompletedAt ?? (wasCompleted ? existing?.updatedAt : undefined);
+
         stored[key] = {
           positionSec: Math.max(0, Math.floor(pos)),
           durationSec: Math.max(0, Math.floor(dur)),
-          updatedAt: Date.now(),
-          completed: dur > 60 && pos >= dur - 25,
+          updatedAt: now,
+          completed: nowCompleted,
+          ...(nextPlayCount > 0 ? { playCount: nextPlayCount } : {}),
+          ...(nextLastCompletedAt ? { lastCompletedAt: nextLastCompletedAt } : {}),
         };
         localStorage.setItem(STORAGE_PROGRESS_KEY, JSON.stringify(stored));
       } catch {
@@ -556,6 +602,15 @@ export function useBedtimePlayer(
 
       const saved = progressMap[getProgressKey(episode.id, resolvedCut.kind)];
       const resumePos = saved && !saved.completed ? saved.positionSec : 0;
+      if (saved?.completed) {
+        persistProgress(
+          episode.id,
+          resolvedCut.kind,
+          0,
+          resolvedCut.durationSec || saved.durationSec,
+          false
+        );
+      }
       await startTrackAtPosition(episode, resolvedCut, resumePos, source);
     },
     [
@@ -660,7 +715,7 @@ export function useBedtimePlayer(
         existing?.durationSec ||
         Math.max(existing?.positionSec ?? 0, 60);
 
-      persistProgress(episode.id, targetKind, dur, dur, true);
+      persistProgress(episode.id, targetKind, dur, dur, true, Boolean(existing?.completed));
     },
     [activeEpisodeId, activeCut, persistProgress, progressMap]
   );
