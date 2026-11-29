@@ -519,6 +519,19 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                       <SkipForward className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>{nextLabel ?? 'Up next'}</span>
                     </span>
+                    <span aria-hidden="true" className="text-[#564E6B]">
+                      ·
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 font-medium ${
+                        primaryNextCut === 'story' ? 'text-[#E3C578]' : 'text-[#B8A3E3]'
+                      }`}
+                    >
+                      {primaryNextCut === 'story' && (
+                        <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>{getCutLabel(nextEpisode, primaryNextCut)}</span>
+                    </span>
                     {nextPrimaryDuration && (
                       <>
                         <span aria-hidden="true" className="text-[#564E6B]">
@@ -584,12 +597,8 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                         <Play className="h-3.5 w-3.5 fill-current" />
                         <span>
                           {hasPlayHistory
-                            ? hasDualNextCuts
-                              ? `Play Next · ${getShortCutLabel(primaryNextCut)}`
-                              : 'Play Next'
-                            : hasDualNextCuts
-                              ? `Play · ${getShortCutLabel(primaryNextCut)}`
-                              : 'Play'}
+                            ? `Play Next · ${getCutLabel(nextEpisode, primaryNextCut)}`
+                            : `Play · ${getCutLabel(nextEpisode, primaryNextCut)}`}
                         </span>
                       </>
                     )}
