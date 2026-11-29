@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -16,6 +16,13 @@ import type { CutKind, UnifiedEpisode } from '../types/podcast';
 import { formatTimecode } from '../hooks/useBedtimePlayer';
 import { formatEpisodeOrderLabel } from '../lib/catalog';
 import type { ContinueSeriesItem } from '../lib/continuing';
+
+interface PendingHeartTarget {
+  seriesTitle: string;
+  likeTargetSeries: string;
+  likeTargetSubSeries: string | null;
+  isLiked: boolean;
+}
 
 interface ContinueSeriesViewProps {
   items: ContinueSeriesItem[];
@@ -77,6 +84,26 @@ export function ContinueSeriesView({
   onBrowseSeries,
   onBrowseHome,
 }: ContinueSeriesViewProps) {
+  const [pendingHeartTarget, setPendingHeartTarget] = useState<PendingHeartTarget | null>(null);
+
+  useEffect(() => {
+    if (!pendingHeartTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPendingHeartTarget(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [pendingHeartTarget]);
+
+  const handleConfirmHeartToggle = () => {
+    if (!pendingHeartTarget) return;
+    onToggleLikeSeries(
+      pendingHeartTarget.likeTargetSeries,
+      pendingHeartTarget.likeTargetSubSeries
+    );
+    setPendingHeartTarget(null);
+  };
+
   return (
     <section aria-label="Continue listening by series" className="space-y-5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -249,7 +276,14 @@ export function ContinueSeriesView({
 
                     <button
                       type="button"
-                      onClick={() => onToggleLikeSeries(likeTargetSeries, likeTargetSubSeries)}
+                      onClick={() =>
+                        setPendingHeartTarget({
+                          seriesTitle,
+                          likeTargetSeries,
+                          likeTargetSubSeries,
+                          isLiked,
+                        })
+                      }
                       aria-pressed={isLiked}
                       aria-label={isLiked ? `Unlike ${seriesTitle}` : `Like ${seriesTitle}`}
                       title={isLiked ? 'Liked · always shown on Continue' : 'Like series'}
@@ -628,6 +662,74 @@ export function ContinueSeriesView({
               </article>
             );
           })}
+        </div>
+      )}
+
+      {pendingHeartTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="continue-heart-confirm-title"
+          onClick={() => setPendingHeartTarget(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-[#B6A5E0]/20 bg-[#100E1B] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <div
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border ${
+                  pendingHeartTarget.isLiked
+                    ? 'border-[#E087A8]/30 bg-[#E087A8]/12 text-[#E087A8]'
+                    : 'border-[#A288D9]/30 bg-[#A288D9]/12 text-[#E087A8]'
+                }`}
+              >
+                <Heart
+                  className={`h-5 w-5 ${pendingHeartTarget.isLiked ? 'fill-current' : ''}`}
+                />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3
+                  id="continue-heart-confirm-title"
+                  className="font-display text-base font-semibold text-[#EAE6F3]"
+                >
+                  {pendingHeartTarget.isLiked
+                    ? `Unlike ${pendingHeartTarget.seriesTitle}?`
+                    : `Like ${pendingHeartTarget.seriesTitle}?`}
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#9D94B4]">
+                  {pendingHeartTarget.isLiked
+                    ? 'This series will no longer stay pinned on your Continue tab automatically. Your listening progress will be kept.'
+                    : 'Liked series stay pinned on your Continue tab so you can always jump right back in.'}
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingHeartTarget(null)}
+                className="inline-flex min-h-[42px] items-center rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-4 text-xs font-medium text-[#D3CCE3] transition-colors hover:border-[#A288D9]/45 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmHeartToggle}
+                className={`inline-flex min-h-[42px] items-center gap-1.5 rounded-xl px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                  pendingHeartTarget.isLiked
+                    ? 'bg-[#E087A8] text-[#0B0914] hover:bg-[#EA9BB8]'
+                    : 'bg-[#A288D9] text-[#090711] hover:bg-[#B49EE0]'
+                }`}
+              >
+                <Heart
+                  className={`h-3.5 w-3.5 ${pendingHeartTarget.isLiked ? '' : 'fill-current'}`}
+                />
+                <span>{pendingHeartTarget.isLiked ? 'Unlike' : 'Like Series'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>
