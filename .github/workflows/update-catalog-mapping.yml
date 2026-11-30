@@ -85,5 +85,6 @@ jobs:
       id-token: write
     uses: ./.github/workflows/deploy-production.yml
     with:
-      ref: ${{ needs.sync-mapping.outputs.sha }}
+      code_ref: production
+      data_ref: ${{ needs.sync-mapping.outputs.sha }}
     secrets: inherit

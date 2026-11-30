@@ -1,12 +1,27 @@
 name: Deploy Production to Cloud Run
 
 on:
+  push:
+    branches:
+      - production
   workflow_dispatch:
+    inputs:
+      data_ref:
+        description: 'Git ref or SHA to overlay data/ from (defaults to main)'
+        required: false
+        default: 'main'
+        type: string
   workflow_call:
     inputs:
-      ref:
-        description: 'Git ref or commit SHA to deploy'
+      code_ref:
+        description: 'Git branch or commit SHA for application code (defaults to production)'
         required: false
+        default: 'production'
+        type: string
+      data_ref:
+        description: 'Git branch or commit SHA for data/ catalog overlay (defaults to main)'
+        required: false
+        default: 'main'
         type: string
 
 concurrency:
@@ -43,10 +58,21 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout repository
+      - name: Checkout production code
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ inputs.code_ref || (github.event_name == 'push' && github.sha) || 'production' }}
+
+      - name: Overlay latest catalog data from main
+        env:
+          DATA_REF: ${{ inputs.data_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          CODE_SHA=$(git rev-parse --short HEAD)
+          git fetch --depth=1 origin "$DATA_REF"
+          DATA_SHA=$(git rev-parse --short FETCH_HEAD)
+          git checkout FETCH_HEAD -- data/
+          echo "Deploying production code (${CODE_SHA}) with catalog data/ from ${DATA_REF} (${DATA_SHA})."
 
       - name: Authenticate to Google Cloud (Workload Identity Federation)
         if: steps.check.outputs.auth_mode == 'wif'
