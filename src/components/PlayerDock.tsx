@@ -7,10 +7,11 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  SkipForward,
 } from 'lucide-react';
 import type { AudioCut, CutKind, SleepTimerOption, UnifiedEpisode } from '../types/podcast';
 import type { AutoPlayCandidate } from '../lib/autoPlay';
-import { formatTimecode } from '../lib/format';
+import { formatTimecode, getCutLabel } from '../lib/format';
 import { ArtworkImage } from './ArtworkImage';
 import { BedtimePlayerSheet } from './BedtimePlayerSheet';
 
@@ -29,6 +30,8 @@ interface PlayerDockProps {
   sleepRemainingSec: number | null;
   autoPlay: boolean;
   nextAutoPlay: AutoPlayCandidate | null;
+  isEpisodeDone: boolean;
+  nextSameType: AutoPlayCandidate | null;
   onTogglePlayPause: () => void;
   onSeek: (sec: number) => void;
   onSkip: (deltaSec: number) => void;
@@ -37,6 +40,7 @@ interface PlayerDockProps {
   onChangeSleepTimer: (mode: SleepTimerOption) => void;
   onToggleAutoPlay: () => void;
   onPlayNext: () => void;
+  onPlayNextSameType: () => void;
 }
 
 export function PlayerDock({
@@ -54,6 +58,8 @@ export function PlayerDock({
   sleepRemainingSec,
   autoPlay,
   nextAutoPlay,
+  isEpisodeDone,
+  nextSameType,
   onTogglePlayPause,
   onSeek,
   onSkip,
@@ -62,6 +68,7 @@ export function PlayerDock({
   onChangeSleepTimer,
   onToggleAutoPlay,
   onPlayNext,
+  onPlayNextSameType,
 }: PlayerDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
 
@@ -81,6 +88,11 @@ export function PlayerDock({
 
   const hasMultipleCuts =
     [episode.fullCut, episode.storyCut, episode.originalCut].filter(Boolean).length > 1;
+
+  const showFinishedNext = isEpisodeDone && !autoPlay && Boolean(nextSameType);
+  const nextSameTypeCutLabel = nextSameType
+    ? getCutLabel(nextSameType.episode, nextSameType.cutKind)
+    : null;
 
   return (
     <>
@@ -104,6 +116,8 @@ export function PlayerDock({
         sleepRemainingSec={sleepRemainingSec}
         autoPlay={autoPlay}
         nextAutoPlay={nextAutoPlay}
+        isEpisodeDone={isEpisodeDone}
+        nextSameType={nextSameType}
         onTogglePlayPause={onTogglePlayPause}
         onSeek={onSeek}
         onSkip={onSkip}
@@ -112,6 +126,7 @@ export function PlayerDock({
         onChangeSleepTimer={onChangeSleepTimer}
         onToggleAutoPlay={onToggleAutoPlay}
         onPlayNext={onPlayNext}
+        onPlayNextSameType={onPlayNextSameType}
       />
 
       {/* Persistent Compact Bottom Dock */}
@@ -264,6 +279,23 @@ export function PlayerDock({
             >
               <RotateCw className="h-4 w-4" />
             </button>
+
+            {showFinishedNext && nextSameType && (
+              <button
+                type="button"
+                onClick={onPlayNextSameType}
+                title={`Next (${nextSameTypeCutLabel}): ${nextSameType.episode.displayTitle}`}
+                aria-label={`Play next ${nextSameTypeCutLabel} episode: ${nextSameType.episode.displayTitle}`}
+                className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:min-h-[38px] sm:px-2.5 sm:text-xs ${
+                  nextSameType.cutKind === 'story'
+                    ? 'border-[#E3C578]/40 bg-[#E3C578]/14 text-[#E3C578] hover:border-[#E3C578]/65 hover:bg-[#E3C578]/22'
+                    : 'border-[#A288D9]/40 bg-[#A288D9]/15 text-[#E4DFF0] hover:border-[#A288D9]/65 hover:bg-[#A288D9]/25'
+                }`}
+              >
+                <SkipForward className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Next</span>
+              </button>
+            )}
 
             <button
               type="button"

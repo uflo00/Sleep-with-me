@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import type { CutKind, SleepTimerOption, UnifiedEpisode } from '../types/podcast';
 import type { AutoPlayCandidate } from '../lib/autoPlay';
-import { formatEpisodeOrderLabel, formatTimecode } from '../lib/format';
+import { formatEpisodeOrderLabel, formatTimecode, getCutLabel } from '../lib/format';
 import { ArtworkImage } from './ArtworkImage';
 import { ModalDialog } from './ModalDialog';
 
@@ -45,6 +45,8 @@ interface BedtimePlayerSheetProps {
   sleepRemainingSec: number | null;
   autoPlay: boolean;
   nextAutoPlay: AutoPlayCandidate | null;
+  isEpisodeDone: boolean;
+  nextSameType: AutoPlayCandidate | null;
   onTogglePlayPause: () => void;
   onSeek: (sec: number) => void;
   onSkip: (deltaSec: number) => void;
@@ -53,6 +55,7 @@ interface BedtimePlayerSheetProps {
   onChangeSleepTimer: (mode: SleepTimerOption) => void;
   onToggleAutoPlay: () => void;
   onPlayNext: () => void;
+  onPlayNextSameType: () => void;
 }
 
 export function BedtimePlayerSheet({
@@ -75,6 +78,8 @@ export function BedtimePlayerSheet({
   sleepRemainingSec,
   autoPlay,
   nextAutoPlay,
+  isEpisodeDone,
+  nextSameType,
   onTogglePlayPause,
   onSeek,
   onSkip,
@@ -83,6 +88,7 @@ export function BedtimePlayerSheet({
   onChangeSleepTimer,
   onToggleAutoPlay,
   onPlayNext,
+  onPlayNextSameType,
 }: BedtimePlayerSheetProps) {
   const nextEpTag = nextAutoPlay
     ? formatEpisodeOrderLabel(
@@ -96,6 +102,17 @@ export function BedtimePlayerSheet({
       : nextAutoPlay.episode.originalCut && nextAutoPlay.episode.fullCut?.isRemaster
         ? 'Remastered'
         : 'Full'
+    : null;
+
+  const showFinishedNext = isEpisodeDone && !autoPlay && Boolean(nextSameType);
+  const nextSameTypeEpTag = nextSameType
+    ? formatEpisodeOrderLabel(
+        nextSameType.episode.episodeOrder,
+        nextSameType.episode.episodeOrderEnd
+      )
+    : null;
+  const nextSameTypeCutLabel = nextSameType
+    ? getCutLabel(nextSameType.episode, nextSameType.cutKind)
     : null;
 
   return (
@@ -165,7 +182,11 @@ export function BedtimePlayerSheet({
       </div>
 
       {/* Primary Transport */}
-      <div className="mt-4 flex items-center justify-center gap-6">
+      <div
+        className={`mt-4 flex items-center justify-center ${
+          showFinishedNext ? 'gap-4 sm:gap-6' : 'gap-6'
+        }`}
+      >
         <button
           type="button"
           onClick={() => onSkip(-15)}
@@ -200,7 +221,40 @@ export function BedtimePlayerSheet({
           <RotateCw className="h-5 w-5" />
           <span className="mt-0.5 font-mono-nums text-[10px]">30s</span>
         </button>
+
+        {showFinishedNext && nextSameType && (
+          <button
+            type="button"
+            onClick={onPlayNextSameType}
+            title={`Next (${nextSameTypeCutLabel}): ${nextSameType.episode.displayTitle}`}
+            aria-label={`Play next ${nextSameTypeCutLabel} episode: ${nextSameType.episode.displayTitle}`}
+            className={`flex min-h-[48px] min-w-[52px] flex-col items-center justify-center rounded-xl border px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+              nextSameType.cutKind === 'story'
+                ? 'border-[#E3C578]/35 bg-[#E3C578]/12 text-[#E3C578] hover:border-[#E3C578]/60 hover:bg-[#E3C578]/20'
+                : 'border-[#A288D9]/35 bg-[#A288D9]/14 text-[#E4DFF0] hover:border-[#A288D9]/60 hover:bg-[#A288D9]/24'
+            }`}
+          >
+            <SkipForward className="h-5 w-5" aria-hidden="true" />
+            <span className="mt-0.5 text-[10px] font-medium">Next</span>
+          </button>
+        )}
       </div>
+
+      {showFinishedNext && nextSameType && (
+        <p className="mt-2 truncate text-center text-[11px] text-[#9D94B4]">
+          <span className="text-[#8C82A6]">Up next: </span>
+          {nextSameTypeEpTag && (
+            <span className="mr-1 font-mono-nums text-[#B8A3E3]">{nextSameTypeEpTag}</span>
+          )}
+          <span className="text-[#D3CCE3]">{nextSameType.episode.displayTitle}</span>
+          <span className="text-[#8C82A6]"> · </span>
+          <span
+            className={nextSameType.cutKind === 'story' ? 'text-[#E3C578]' : 'text-[#B8A3E3]'}
+          >
+            {nextSameTypeCutLabel}
+          </span>
+        </p>
+      )}
 
       {/* Cut Switcher inside Player */}
       {hasMultipleCuts && (

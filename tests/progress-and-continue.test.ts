@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProgressEntry, UnifiedEpisode } from '../src/types/podcast.ts';
-import { resolveNextAutoPlayTrack } from '../src/lib/autoPlay.ts';
+import { resolveNextAutoPlayTrack, resolveNextSameTypeTrack } from '../src/lib/autoPlay.ts';
 import { computeContinueSeriesItems } from '../src/lib/continueSeries.ts';
 import {
   computeScopeLapStats,
@@ -235,5 +235,103 @@ describe('Continue series & Auto Play resolution', () => {
     assert.equal(bbItems[0].nextEpisode?.id, 'bb-19');
     assert.equal(bbItems[0].nextStoryEpisode, null);
     assert.equal(bbItems[0].nextFullEpisode?.id, 'bb-23');
+  });
+
+  it('resolves next episode strictly matching the same cut type in series and recent modes', () => {
+    const storyCut = (id: string) => ({
+      kind: 'story' as const,
+      feed: 'story' as const,
+      title: `${id} story`,
+      audioUrl: `https://cdn.example.com/${id}-story.mp3`,
+      durationSec: 2400,
+      durationLabel: '40m',
+      pubDate: '2024-01-01T00:00:00.000Z',
+      guid: `${id}-story`,
+    });
+    const originalCut = (id: string) => ({
+      kind: 'original' as const,
+      feed: 'full' as const,
+      title: `${id} original`,
+      audioUrl: `https://cdn.example.com/${id}-orig.mp3`,
+      durationSec: 3600,
+      durationLabel: '1h 00m',
+      pubDate: '2024-01-01T00:00:00.000Z',
+      guid: `${id}-orig`,
+    });
+
+    const ep1 = makeEpisode({
+      id: 'ep-1',
+      episodeOrder: 1,
+      timestamp: 1000,
+      storyCut: storyCut('ep-1'),
+      originalCut: originalCut('ep-1'),
+    });
+    const ep2FullOnly = makeEpisode({
+      id: 'ep-2',
+      episodeOrder: 2,
+      timestamp: 2000,
+      storyCut: null,
+    });
+    const ep3StoryOnly = makeEpisode({
+      id: 'ep-3',
+      episodeOrder: 3,
+      timestamp: 3000,
+      fullCut: null,
+      storyCut: storyCut('ep-3'),
+    });
+    const ep4Both = makeEpisode({
+      id: 'ep-4',
+      episodeOrder: 4,
+      timestamp: 4000,
+      storyCut: storyCut('ep-4'),
+    });
+    const all = [ep4Both, ep2FullOnly, ep1, ep3StoryOnly];
+
+    // Story Only skips Full-only ep-2 and advances to ep-3 (Story Only)
+    const nextStory = resolveNextSameTypeTrack(ep1, 'story', 'series', all);
+    assert.equal(nextStory?.episode.id, 'ep-3');
+    assert.equal(nextStory?.cutKind, 'story');
+
+    // Full skips Story-only ep-3 and advances to ep-4 (Full)
+    const nextFull = resolveNextSameTypeTrack(ep2FullOnly, 'full', 'series', all);
+    assert.equal(nextFull?.episode.id, 'ep-4');
+    assert.equal(nextFull?.cutKind, 'full');
+
+    // Original advances to Full when next episode has no Original cut, never to Story-only
+    const nextOrig = resolveNextSameTypeTrack(ep1, 'original', 'series', all);
+    assert.equal(nextOrig?.episode.id, 'ep-2');
+    assert.equal(nextOrig?.cutKind, 'full');
+
+    // No later episode with Story Only returns null instead of falling back to Full
+    const noMoreStory = resolveNextSameTypeTrack(ep1, 'story', 'series', [ep1, ep2FullOnly]);
+    assert.equal(noMoreStory, null);
+
+    // Recent mode walks newest-to-oldest, skipping announcements and mismatched cuts
+    const announcement = makeEpisode({
+      id: 'ann-1',
+      series: 'Audio News',
+      episodeType: 'announcement',
+      timestamp: 3500,
+      storyCut: storyCut('ann-1'),
+    });
+    const recentNextStory = resolveNextSameTypeTrack(ep4Both, 'story', 'recent', [
+      ep4Both,
+      announcement,
+      ep3StoryOnly,
+      ep2FullOnly,
+      ep1,
+    ]);
+    assert.equal(recentNextStory?.episode.id, 'ep-3');
+    assert.equal(recentNextStory?.cutKind, 'story');
+
+    const recentNextFull = resolveNextSameTypeTrack(ep4Both, 'full', 'recent', [
+      ep4Both,
+      announcement,
+      ep3StoryOnly,
+      ep2FullOnly,
+      ep1,
+    ]);
+    assert.equal(recentNextFull?.episode.id, 'ep-2');
+    assert.equal(recentNextFull?.cutKind, 'full');
   });
 });

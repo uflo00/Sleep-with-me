@@ -127,3 +127,94 @@ export function resolveNextAutoPlayTrack(
     contextLabel,
   };
 }
+
+function matchSameCutKind(ep: UnifiedEpisode, currentCutKind: CutKind): CutKind | null {
+  if (currentCutKind === 'story') {
+    return ep.storyCut ? 'story' : null;
+  }
+  if (currentCutKind === 'original') {
+    if (ep.originalCut) return 'original';
+    if (ep.fullCut) return 'full';
+    return null;
+  }
+  if (ep.fullCut) return 'full';
+  if (ep.originalCut) return 'original';
+  return null;
+}
+
+/**
+ * Resolves the next episode strictly matching the same cut type (Story Only vs Full/Original)
+ * in the current playback context (same series/sub-series or Latest list), without falling back
+ * to a different cut type.
+ */
+export function resolveNextSameTypeTrack(
+  currentEpisode: UnifiedEpisode | null,
+  currentCutKind: CutKind,
+  source: AutoPlaySource,
+  allEpisodes: UnifiedEpisode[],
+  recentOrderedEpisodes?: UnifiedEpisode[]
+): AutoPlayCandidate | null {
+  if (!currentEpisode || allEpisodes.length < 2) return null;
+
+  const allowAnnouncements = currentEpisode.episodeType === 'announcement';
+
+  if (source === 'recent') {
+    const ordered =
+      recentOrderedEpisodes &&
+      recentOrderedEpisodes.some((ep) => ep.id === currentEpisode.id)
+        ? recentOrderedEpisodes
+        : sortEpisodesNewestFirst(allEpisodes);
+
+    const idx = ordered.findIndex((ep) => ep.id === currentEpisode.id);
+    if (idx < 0 || idx >= ordered.length - 1) return null;
+
+    for (let i = idx + 1; i < ordered.length; i++) {
+      const candidate = ordered[i];
+      if (!allowAnnouncements && candidate.episodeType === 'announcement') continue;
+      const matchedCut = matchSameCutKind(candidate, currentCutKind);
+      if (matchedCut) {
+        return {
+          episode: candidate,
+          cutKind: matchedCut,
+          source: 'recent',
+          contextLabel: 'Latest',
+        };
+      }
+    }
+
+    return null;
+  }
+
+  const scopeKey = getSeriesScopeKey(currentEpisode);
+  const scopeEpisodes = allEpisodes.filter(
+    (ep) =>
+      getSeriesScopeKey(ep) === scopeKey &&
+      (allowAnnouncements || ep.episodeType !== 'announcement')
+  );
+
+  if (scopeEpisodes.length < 2) return null;
+
+  const ordered = sortSeriesEpisodesChronologically(scopeEpisodes);
+  const idx = ordered.findIndex((ep) => ep.id === currentEpisode.id);
+  if (idx < 0 || idx >= ordered.length - 1) return null;
+
+  const contextLabel = currentEpisode.subSeries
+    ? `${currentEpisode.series} · ${currentEpisode.subSeries}`
+    : currentEpisode.series;
+
+  for (let i = idx + 1; i < ordered.length; i++) {
+    const candidate = ordered[i];
+    const matchedCut = matchSameCutKind(candidate, currentCutKind);
+    if (matchedCut) {
+      return {
+        episode: candidate,
+        cutKind: matchedCut,
+        source: 'series',
+        contextLabel,
+      };
+    }
+  }
+
+  return null;
+}
+

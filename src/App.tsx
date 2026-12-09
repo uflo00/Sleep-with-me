@@ -644,6 +644,8 @@ export default function App() {
         sleepRemainingSec={player.sleepRemainingSec}
         autoPlay={player.autoPlay}
         nextAutoPlay={player.nextAutoPlay}
+        isEpisodeDone={player.isEpisodeDone}
+        nextSameType={player.nextSameType}
         onTogglePlayPause={player.togglePlayPause}
         onSeek={player.seekTo}
         onSkip={player.skipBy}
@@ -652,6 +654,7 @@ export default function App() {
         onChangeSleepTimer={player.setSleepTimerMode}
         onToggleAutoPlay={player.toggleAutoPlay}
         onPlayNext={player.playNextAutoPlay}
+        onPlayNextSameType={player.playNextSameType}
       />
 
       {/* Non-interactive Bedside Dim overlay (avoids CSS filter on ancestor breaking position: fixed) */}
