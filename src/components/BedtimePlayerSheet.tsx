@@ -97,11 +97,7 @@ export function BedtimePlayerSheet({
       )
     : null;
   const nextCutLabel = nextAutoPlay
-    ? nextAutoPlay.cutKind === 'story'
-      ? 'Story Only'
-      : nextAutoPlay.episode.originalCut && nextAutoPlay.episode.fullCut?.isRemaster
-        ? 'Remastered'
-        : 'Full'
+    ? getCutLabel(nextAutoPlay.episode, nextAutoPlay.cutKind)
     : null;
 
   const showFinishedNext = isEpisodeDone && !autoPlay && Boolean(nextSameType);
@@ -293,7 +289,7 @@ export function BedtimePlayerSheet({
                     : 'text-[#C9C1DC] hover:bg-[#19152B]'
                 }`}
               >
-                Story Only
+                {getCutLabel(episode, 'story')}
                 {episode.storyCut.durationLabel ? ` · ${episode.storyCut.durationLabel}` : ''}
               </button>
             )}

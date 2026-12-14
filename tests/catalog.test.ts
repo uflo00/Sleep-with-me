@@ -131,4 +131,100 @@ describe('Catalog classification & assembly', () => {
     assert.equal(catalog.stats.mergedRemasterCount, 1);
     assert.equal(catalog.stats.linkedStoryCount, 1);
   });
+
+  it('synthesizes SWM+ Story ✨ cuts only when enabled and automatically replaces them if a real story cut exists', async () => {
+    const { getCutLabel } = await import('../src/lib/format.ts');
+
+    const fullXml = `
+      <rss><channel>
+        <item>
+          <title>431 - Cup of Chaos | Nuns in Space #3</title>
+          <pubDate>Tue, 18 Oct 2016 08:00:00 GMT</pubDate>
+          <itunes:duration>3582</itunes:duration>
+          <guid>379635</guid>
+          <enclosure url="https://cdn.example.com/431-full.mp3" type="audio/mpeg"/>
+        </item>
+      </channel></rss>
+    `;
+    const realStoryXml = `
+      <rss><channel>
+        <item>
+          <title>(Story Only) 431 - Cup of Chaos | Nuns in Space #3</title>
+          <pubDate>Tue, 18 Oct 2016 08:05:00 GMT</pubDate>
+          <itunes:duration>2750</itunes:duration>
+          <guid>story-431</guid>
+          <enclosure url="https://cdn.example.com/431-real-story.mp3" type="audio/mpeg"/>
+        </item>
+      </channel></rss>
+    `;
+    const mapping = {
+      version: 1,
+      updatedAt: '2026-12-14T00:00:00Z',
+      taxonomy: { categories: [], series: [] },
+      episodes: {
+        'full-379635': {
+          id: 'full-379635',
+          feed: 'full' as const,
+          rawTitle: '431 - Cup of Chaos | Nuns in Space #3',
+          displayTitle: 'Cup of Chaos',
+          episodeNumber: '431',
+          vaultNumber: null,
+          category: 'original-fiction' as const,
+          series: 'Nuns in Space',
+          subSeries: null,
+          season: null,
+          seasonOrder: null,
+          episodeOrder: 3,
+          episodeType: 'main' as const,
+          storyStartSec: 620,
+          storyEndSec: 3360,
+        },
+      },
+    };
+    const emptyBonus = { channelArtwork: '/artwork/art_bonus.png', items: [] };
+    const emptyStory = { channelArtwork: '/artwork/art_story.jpg', items: [] };
+
+    // 1) Disabled (free public feed) -> no synthetic Story cut
+    const freeCatalog = buildCatalogFromParsedFeeds(
+      parseRssFeed(fullXml, 'full'),
+      emptyBonus,
+      emptyStory,
+      mapping,
+      undefined,
+      { enableSyntheticStoryCuts: false }
+    );
+    assert.equal(freeCatalog.episodes[0].storyCut, null);
+
+    // 2) Enabled (SWM+ paid feeds) with no official story cut -> synthetic Story ✨ cut
+    const swmPlusCatalog = buildCatalogFromParsedFeeds(
+      parseRssFeed(fullXml, 'full'),
+      emptyBonus,
+      emptyStory,
+      mapping,
+      undefined,
+      { enableSyntheticStoryCuts: true }
+    );
+    const synthEp = swmPlusCatalog.episodes[0];
+    assert.equal(synthEp.storyCut?.isSynthetic, true);
+    assert.equal(synthEp.storyCut?.clipStartSec, 620);
+    assert.equal(synthEp.storyCut?.clipEndSec, 3360);
+    assert.equal(synthEp.storyCut?.durationSec, 2740);
+    assert.equal(synthEp.storyCut?.audioUrl, 'https://cdn.example.com/431-full.mp3');
+    assert.equal(getCutLabel(synthEp, 'story'), 'Story ✨');
+
+    // 3) Enabled (SWM+ paid feeds) when a real Story-Only cut exists/arrives -> real cut wins automatically
+    const realStoryCatalog = buildCatalogFromParsedFeeds(
+      parseRssFeed(fullXml, 'full'),
+      emptyBonus,
+      parseRssFeed(realStoryXml, 'story'),
+      mapping,
+      undefined,
+      { enableSyntheticStoryCuts: true }
+    );
+    const realEp = realStoryCatalog.episodes[0];
+    assert.equal(realEp.storyCut?.isSynthetic, undefined);
+    assert.equal(realEp.storyCut?.audioUrl, 'https://cdn.example.com/431-real-story.mp3');
+    assert.equal(realEp.storyCut?.durationSec, 2750);
+    assert.equal(getCutLabel(realEp, 'story'), 'Story Only');
+  });
 });

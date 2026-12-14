@@ -81,7 +81,9 @@ export function getCutLabel(
   cutKind: CutKind,
   variant: 'short' | 'full' = 'short'
 ): string {
-  if (cutKind === 'story') return 'Story Only';
+  if (cutKind === 'story') {
+    return episode.storyCut?.isSynthetic ? 'Story ✨' : 'Story Only';
+  }
   if (cutKind === 'original') {
     return variant === 'full' ? 'Original Release' : 'Original';
   }

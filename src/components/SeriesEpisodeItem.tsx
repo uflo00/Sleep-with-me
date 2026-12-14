@@ -8,7 +8,7 @@ import type {
   UnifiedEpisode,
 } from '../types/podcast';
 import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
-import { formatEpisodeOrderLabel } from '../lib/format';
+import { formatEpisodeOrderLabel, getCutLabel } from '../lib/format';
 import { makeOfflineKey } from '../lib/offlinePlanner';
 import { EpisodeLink } from './EpisodeLink';
 import { OfflineDownloadButton } from './OfflineDownloadButton';
@@ -74,7 +74,10 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
   const primaryOffline = Boolean(
     primaryCutKind && downloadedMap[makeOfflineKey(episode.id, primaryCutKind)]
   );
-  const storyOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'story')]);
+  const storyOffline = Boolean(
+    downloadedMap[makeOfflineKey(episode.id, 'story')] ||
+      (episode.storyCut?.isSynthetic && downloadedMap[makeOfflineKey(episode.id, 'full')])
+  );
   const showOfflineBtn = Boolean(
     onRequestEpisodeDownload && onManageEpisodeDownloads && onCancelDownload
   );
@@ -213,7 +216,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'story')}
-                aria-label={`${storyActive && isPlaying ? 'Pause' : 'Play'} story only ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
+                aria-label={`${storyActive && isPlaying ? 'Pause' : 'Play'} ${getCutLabel(episode, 'story')} ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={storyActive && isPlaying}
                 className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   storyActive
@@ -228,7 +231,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" />
                 )}
-                <span>Story</span>
+                <span>{episode.storyCut.isSynthetic ? 'Story ✨' : 'Story'}</span>
                 {storyOffline && (
                   <span
                     aria-hidden="true"

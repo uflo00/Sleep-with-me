@@ -79,7 +79,9 @@ export function PlayerDock({
 
   const cutDisplayLabel =
     cutKind === 'story'
-      ? 'Story Only Cut'
+      ? episode.storyCut?.isSynthetic
+        ? 'Story ✨'
+        : 'Story Only Cut'
       : cutKind === 'original'
         ? 'Original Cut'
         : hasRemaster
@@ -225,7 +227,7 @@ export function PlayerDock({
                       : 'text-[#9D94B4] hover:text-[#E4DFF0]'
                   }`}
                 >
-                  Story
+                  {episode.storyCut.isSynthetic ? 'Story ✨' : 'Story'}
                 </button>
               )}
               {episode.originalCut && (

@@ -124,9 +124,18 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
       isPlaying
   );
   const primaryNextOffline = Boolean(
-    nextEpisode && downloadedMap[makeOfflineKey(nextEpisode.id, primaryNextCut)]
+    nextEpisode &&
+      (downloadedMap[makeOfflineKey(nextEpisode.id, primaryNextCut)] ||
+        (primaryNextCut === 'story' &&
+          nextEpisode.storyCut?.isSynthetic &&
+          downloadedMap[makeOfflineKey(nextEpisode.id, 'full')]))
   );
-  const currentOffline = Boolean(downloadedMap[makeOfflineKey(currentEpisode.id, currentCutKind)]);
+  const currentOffline = Boolean(
+    downloadedMap[makeOfflineKey(currentEpisode.id, currentCutKind)] ||
+      (currentCutKind === 'story' &&
+        currentEpisode.storyCut?.isSynthetic &&
+        downloadedMap[makeOfflineKey(currentEpisode.id, 'full')])
+  );
 
   const heroEpisode = showUpNextHero && nextEpisode ? nextEpisode : currentEpisode;
   const activeDownloadJob = [
@@ -238,7 +247,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                     primaryNextCut === 'story' ? 'text-[#E3C578]' : 'text-[#B8A3E3]'
                   }`}
                 >
-                  {primaryNextCut === 'story' && (
+                  {primaryNextCut === 'story' && !nextEpisode.storyCut?.isSynthetic && (
                     <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
                   )}
                   <span>{getCutLabel(nextEpisode, primaryNextCut)}</span>

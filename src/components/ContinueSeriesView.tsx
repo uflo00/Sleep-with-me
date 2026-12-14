@@ -125,7 +125,7 @@ export function ContinueSeriesView({
           episode: item.nextStoryEpisode,
           cutKind: 'story' as CutKind,
           isStory: true,
-          label: 'Play Next Story Only',
+          label: `Play Next ${getCutLabel(item.nextStoryEpisode, 'story')}`,
           duration: getCutDurationLabel(item.nextStoryEpisode, 'story'),
           epTag: formatEpisodeOrderLabel(
             item.nextStoryEpisode.episodeOrder,

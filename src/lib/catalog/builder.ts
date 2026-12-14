@@ -12,7 +12,7 @@ import type {
   UnifiedEpisode,
   UnmappedFeedItem,
 } from '../../types/podcast';
-import { slugify } from '../format';
+import { formatDurationLabel, slugify } from '../format';
 import { isGenericArtworkUrl, resolveSeriesArtwork } from '../seriesArtwork';
 import { LOCAL_ARTWORK, type ParsedFeed, type RawFeedItem } from './rssParser';
 import { CATEGORY_META, subSeriesOrderFor } from './taxonomy';
@@ -822,6 +822,11 @@ function aggregateCatalogSummaries(
   return { series, categories };
 }
 
+export interface BuildCatalogOptions {
+  /** When true (SWM+ ad-free paid feeds), synthesize clipped Story ✨ cuts for episodes with precomputed storyStartSec and no real Story-Only cut. */
+  enableSyntheticStoryCuts?: boolean;
+}
+
 export function buildCatalogFromParsedFeeds(
   fullParsed: ParsedFeed,
   bonusParsed: ParsedFeed,
@@ -830,7 +835,8 @@ export function buildCatalogFromParsedFeeds(
   allNightParsed: ParsedFeed = {
     channelArtwork: LOCAL_ARTWORK.all_night,
     items: [],
-  }
+  },
+  options?: BuildCatalogOptions
 ): CatalogResponse {
   const mappedEpisodes = mapping?.episodes ?? {};
   const mappingLookup = buildMappingIndex(mappedEpisodes);
@@ -839,6 +845,7 @@ export function buildCatalogFromParsedFeeds(
 
   const unifiedList: UnifiedEpisode[] = [];
   const episodeById = new Map<string, UnifiedEpisode>();
+  const mappedByEpisodeId = new Map<string, EpisodeMappingEntry>();
   const targetItems: TargetItemRecord[] = [];
 
   for (const raw of [...fullParsed.items, ...bonusParsed.items, ...allNightParsed.items]) {
@@ -849,6 +856,7 @@ export function buildCatalogFromParsedFeeds(
 
     if (mapped) {
       mappedEpisodeCount++;
+      mappedByEpisodeId.set(raw.id, mapped);
     } else {
       unmappedItems.push({
         id: raw.id,
@@ -923,6 +931,52 @@ export function buildCatalogFromParsedFeeds(
   const finalEpisodes = unifiedList.filter(
     (ep) => !mergedVaultIds.has(ep.id) && !dedupedIds.has(ep.id)
   );
+
+  // Synthesize SWM+ Story ✨ cuts ONLY for episodes that still have no real Story-Only cut
+  // from any feed (if a real story cut exists now or arrives later, it always wins automatically).
+  if (options?.enableSyntheticStoryCuts) {
+    for (const ep of finalEpisodes) {
+      if (ep.storyCut) continue;
+      const sourceCut = ep.fullCut?.isRemaster ? ep.originalCut : ep.fullCut;
+      if (!sourceCut) continue;
+      const mapped = mappedByEpisodeId.get(ep.id) ?? mappedEpisodes[ep.id];
+      const startSec = mapped?.storyStartSec;
+      if (typeof startSec !== 'number' || !Number.isFinite(startSec) || startSec <= 0) continue;
+
+      const rawEnd = mapped?.storyEndSec;
+      const validEnd =
+        typeof rawEnd === 'number' && Number.isFinite(rawEnd) && rawEnd > startSec
+          ? rawEnd
+          : undefined;
+      const fullDur = sourceCut.durationSec;
+      const clipEndSec =
+        validEnd != null
+          ? fullDur > startSec
+            ? Math.min(validEnd, fullDur)
+            : validEnd
+          : undefined;
+      const clipDur =
+        clipEndSec != null
+          ? Math.max(0, Math.round(clipEndSec - startSec))
+          : fullDur > startSec
+            ? Math.max(0, Math.round(fullDur - startSec))
+            : 0;
+
+      ep.storyCut = {
+        kind: 'story',
+        feed: sourceCut.feed,
+        title: sourceCut.title,
+        audioUrl: sourceCut.audioUrl,
+        durationSec: clipDur,
+        durationLabel: formatDurationLabel(clipDur),
+        pubDate: sourceCut.pubDate,
+        guid: `${sourceCut.guid}#synthetic-story`,
+        isSynthetic: true,
+        clipStartSec: Math.round(startSec),
+        ...(clipEndSec != null ? { clipEndSec: Math.round(clipEndSec) } : {}),
+      };
+    }
+  }
 
   // Sort chronologically BEFORE disambiguating duplicate IDs so suffixes remain deterministic
   finalEpisodes.sort((a, b) => a.timestamp - b.timestamp || a.id.localeCompare(b.id));

@@ -9,9 +9,12 @@ import {
 import {
   computeScopeLapStats,
   computeUpdatedProgressEntry,
+  getCutClipBounds,
   getProgressKey,
   makeSeriesScopeKey,
   sortSeriesEpisodesChronologically,
+  toRawAudioTime,
+  toRelativeClipTime,
 } from '../src/lib/episodeProgress.ts';
 
 function makeEpisode(overrides: Partial<UnifiedEpisode> & { id: string }): UnifiedEpisode {
@@ -372,5 +375,49 @@ describe('Continue series & Auto Play resolution', () => {
     };
     const afterResume = computeContinueSeriesItems([ep1, ep2], newerProgressMap, dismissed);
     assert.equal(afterResume.length, 1);
+  });
+
+  it('converts between raw MP3 seconds and relative clip seconds for synthetic Story ✨ cuts', () => {
+    const syntheticStory = {
+      kind: 'story' as const,
+      feed: 'full' as const,
+      title: 'Cup of Chaos',
+      audioUrl: 'https://cdn.example.com/431.mp3',
+      durationSec: 2740,
+      durationLabel: '46m',
+      pubDate: '2016-10-18T08:00:00Z',
+      guid: '431#synthetic-story',
+      isSynthetic: true,
+      clipStartSec: 620,
+      clipEndSec: 3360,
+    };
+
+    const bounds = getCutClipBounds(syntheticStory, 3582);
+    assert.deepEqual(bounds, {
+      startSec: 620,
+      endSec: 3360,
+      durationSec: 2740,
+      hasClipEnd: true,
+    });
+
+    assert.equal(toRelativeClipTime(0, syntheticStory, 3582), 0);
+    assert.equal(toRelativeClipTime(620, syntheticStory, 3582), 0);
+    assert.equal(toRelativeClipTime(920, syntheticStory, 3582), 300);
+    assert.equal(toRelativeClipTime(3500, syntheticStory, 3582), 2740);
+
+    assert.equal(toRawAudioTime(0, syntheticStory, 3582), 620);
+    assert.equal(toRawAudioTime(300, syntheticStory, 3582), 920);
+    assert.equal(toRawAudioTime(9999, syntheticStory, 3582), 3360);
+
+    // Normal full cut has 0 start and full duration
+    const fullCut = makeEpisode({ id: 'full-normal' }).fullCut!;
+    assert.deepEqual(getCutClipBounds(fullCut, 3600), {
+      startSec: 0,
+      endSec: 3600,
+      durationSec: 3600,
+      hasClipEnd: false,
+    });
+    assert.equal(toRelativeClipTime(123, fullCut, 3600), 123);
+    assert.equal(toRawAudioTime(123, fullCut, 3600), 123);
   });
 });

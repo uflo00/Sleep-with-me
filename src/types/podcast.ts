@@ -70,6 +70,12 @@ export interface AudioCut {
   guid: string;
   isRemaster?: boolean;
   matchMethod?: MatchMethod;
+  /** True when synthesized from a Full episode using precomputed intro/outro timestamps (SWM+ only). */
+  isSynthetic?: boolean;
+  /** Start offset in seconds within `audioUrl` for clipped/synthetic cuts. */
+  clipStartSec?: number;
+  /** Optional end offset in seconds within `audioUrl` for clipped/synthetic cuts. */
+  clipEndSec?: number;
 }
 
 export interface RemasterInfo {
@@ -208,6 +214,10 @@ export interface EpisodeMappingEntry {
   episodeType: EpisodeType;
   linkedToFullId?: string | null;
   remasterOfId?: string | null;
+  /** Precomputed story start offset (seconds) in the ad-free SWM+ Full/Bonus MP3 for synthetic Story ✨ cuts. */
+  storyStartSec?: number;
+  /** Optional precomputed story end offset (seconds) before credits/thank-yous in the ad-free SWM+ MP3. */
+  storyEndSec?: number;
   source?: 'seed' | 'gemini';
   updatedAt?: string;
 }

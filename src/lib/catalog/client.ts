@@ -4,7 +4,12 @@ import type {
   FeedKind,
 } from '../../types/podcast';
 import { readCachedCatalog, writeCachedCatalog } from '../catalogCache';
-import { getFeedSignature, getPublicFeedProxyPath, type FeedConfig } from '../feedConfig';
+import {
+  getFeedSignature,
+  getPublicFeedProxyPath,
+  isUsingFreeFeeds,
+  type FeedConfig,
+} from '../feedConfig';
 import { buildCatalogFromParsedFeeds, mergeCuratedSeriesFeed } from './builder';
 import { LOCAL_ARTWORK, parseRssFeed, type ParsedFeed } from './rssParser';
 
@@ -214,7 +219,8 @@ export async function loadClientCatalog(
     bonusParsed,
     storyParsed,
     serverMapping,
-    allNightParsed
+    allNightParsed,
+    { enableSyntheticStoryCuts: !isUsingFreeFeeds(config) }
   );
 
   await writeCachedCatalog(signature, catalog);

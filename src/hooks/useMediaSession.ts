@@ -68,7 +68,9 @@ export function useMediaSession({
     const artworkSrc = activeEpisode.artworkUrl || activeEpisode.fallbackArtwork;
     const cutLabel =
       activeCut.kind === 'story'
-        ? 'Story Only'
+        ? activeCut.isSynthetic
+          ? 'Story ✨'
+          : 'Story Only'
         : activeCut.kind === 'original'
           ? 'Original'
           : activeCut.isRemaster

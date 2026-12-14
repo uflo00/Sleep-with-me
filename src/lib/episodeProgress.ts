@@ -58,6 +58,77 @@ export function resolveCut(ep: UnifiedEpisode, kind: CutKind): AudioCut | null {
   return ep.fullCut || ep.storyCut || ep.originalCut;
 }
 
+export interface CutClipBounds {
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  hasClipEnd: boolean;
+}
+
+/**
+ * Resolves playback bounds within the underlying MP3 for a cut.
+ * For normal cuts, `startSec` is 0 and `durationSec` is the full media duration.
+ * For synthetic SWM+ Story ✨ cuts, maps the trimmed `[clipStartSec, clipEndSec]` window.
+ */
+export function getCutClipBounds(
+  cut: AudioCut | null | undefined,
+  mediaDurationSec?: number
+): CutClipBounds {
+  const startSec =
+    typeof cut?.clipStartSec === 'number' && Number.isFinite(cut.clipStartSec) && cut.clipStartSec > 0
+      ? cut.clipStartSec
+      : 0;
+  const rawDur =
+    typeof mediaDurationSec === 'number' && Number.isFinite(mediaDurationSec) && mediaDurationSec > 0
+      ? mediaDurationSec
+      : 0;
+  const explicitEnd =
+    typeof cut?.clipEndSec === 'number' && Number.isFinite(cut.clipEndSec) && cut.clipEndSec > startSec
+      ? cut.clipEndSec
+      : null;
+  const endSec =
+    explicitEnd != null
+      ? rawDur > startSec
+        ? Math.min(explicitEnd, rawDur)
+        : explicitEnd
+      : rawDur;
+  const durationSec =
+    endSec > startSec
+      ? endSec - startSec
+      : typeof cut?.durationSec === 'number' && Number.isFinite(cut.durationSec) && cut.durationSec > 0
+        ? cut.durationSec
+        : 0;
+
+  return {
+    startSec,
+    endSec,
+    durationSec,
+    hasClipEnd: explicitEnd != null,
+  };
+}
+
+export function toRelativeClipTime(
+  rawAudioSec: number,
+  cut: AudioCut | null | undefined,
+  mediaDurationSec?: number
+): number {
+  if (!Number.isFinite(rawAudioSec)) return 0;
+  const { startSec, durationSec } = getCutClipBounds(cut, mediaDurationSec);
+  const rel = Math.max(0, rawAudioSec - startSec);
+  return durationSec > 0 ? Math.min(rel, durationSec) : rel;
+}
+
+export function toRawAudioTime(
+  relativeSec: number,
+  cut: AudioCut | null | undefined,
+  mediaDurationSec?: number
+): number {
+  const { startSec, durationSec } = getCutClipBounds(cut, mediaDurationSec);
+  const safeRel = Number.isFinite(relativeSec) ? Math.max(0, relativeSec) : 0;
+  const clampedRel = durationSec > 0 ? Math.min(safeRel, durationSec) : safeRel;
+  return startSec + clampedRel;
+}
+
 export function getCutDurationSec(ep: UnifiedEpisode, cutKind: CutKind): number {
   if (cutKind === 'story') return ep.storyCut?.durationSec || 0;
   if (cutKind === 'original') return ep.originalCut?.durationSec || 0;

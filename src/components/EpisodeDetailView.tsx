@@ -342,6 +342,8 @@ export function EpisodeDetailView({
                 >
                   {isCurrentEp && activeCutKind === 'story' && isPlaying ? (
                     <Pause className="h-4 w-4 fill-current" />
+                  ) : episode.storyCut.isSynthetic ? (
+                    <Play className="h-4 w-4 fill-current text-[#E3C578]" />
                   ) : (
                     <Sparkles className="h-4 w-4 text-[#A288D9]" />
                   )}
@@ -349,8 +351,8 @@ export function EpisodeDetailView({
                     {isInProgress &&
                     progressSummary?.cutKind === 'story' &&
                     !(isCurrentEp && activeCutKind === 'story' && isPlaying)
-                      ? 'Resume Story Only'
-                      : 'Story Only'}
+                      ? `Resume ${getCutLabel(episode, 'story')}`
+                      : getCutLabel(episode, 'story')}
                   </span>
                   {episode.storyCut.durationLabel && (
                     <span className="font-mono-nums text-xs text-[#9D94B4]">

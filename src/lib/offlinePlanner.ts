@@ -33,13 +33,15 @@ export function makeOfflineKey(episodeId: string, cutKind: CutKind): string {
 export function getEpisodeAvailableCuts(episode: UnifiedEpisode): AudioCut[] {
   const cuts: AudioCut[] = [];
   if (episode.fullCut) cuts.push(episode.fullCut);
-  if (episode.storyCut) cuts.push(episode.storyCut);
+  if (episode.storyCut && !(episode.storyCut.isSynthetic && episode.fullCut)) {
+    cuts.push(episode.storyCut);
+  }
   if (episode.originalCut) cuts.push(episode.originalCut);
   return cuts;
 }
 
 export function episodeHasBothFullAndStory(episode: UnifiedEpisode): boolean {
-  return Boolean(episode.fullCut && episode.storyCut);
+  return Boolean(episode.fullCut && episode.storyCut && !episode.storyCut.isSynthetic);
 }
 
 /**
@@ -52,7 +54,13 @@ export function resolveDownloadCut(
   fallbackToOtherCut: boolean
 ): { cut: AudioCut; isFallback: boolean } | null {
   if (preferredCut === 'story') {
-    if (episode.storyCut) return { cut: episode.storyCut, isFallback: false };
+    if (episode.storyCut) {
+      if (episode.storyCut.isSynthetic && episode.fullCut) {
+        // Synthetic Story ✨ plays from the Full MP3 at clipStartSec, so download Full once to cover both.
+        return { cut: episode.fullCut, isFallback: false };
+      }
+      return { cut: episode.storyCut, isFallback: false };
+    }
     if (fallbackToOtherCut) {
       const alt = episode.fullCut ?? episode.originalCut;
       if (alt) return { cut: alt, isFallback: true };

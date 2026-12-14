@@ -13,6 +13,7 @@ import {
   formatDate,
   formatEpisodeOrderLabel,
   formatTimecode,
+  getCutLabel,
 } from '../lib/format';
 import { makeOfflineKey } from '../lib/offlinePlanner';
 import { ArtworkImage } from './ArtworkImage';
@@ -83,13 +84,17 @@ export const EpisodeRow = memo(function EpisodeRow({
       : episode.feedOrigin === 'bonus'
         ? 'Bonus Full'
         : 'Full';
+  const storyLabel = getCutLabel(episode, 'story');
 
   const fullPlaying = isCurrentEp && activeCutKind === 'full' && isPlaying;
   const storyPlaying = isCurrentEp && activeCutKind === 'story' && isPlaying;
   const originalPlaying = isCurrentEp && activeCutKind === 'original' && isPlaying;
 
   const fullOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'full')]);
-  const storyOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'story')]);
+  const storyOffline = Boolean(
+    downloadedMap[makeOfflineKey(episode.id, 'story')] ||
+      (episode.storyCut?.isSynthetic && fullOffline)
+  );
   const originalOffline = Boolean(downloadedMap[makeOfflineKey(episode.id, 'original')]);
   const showOfflineBtn = Boolean(
     onRequestEpisodeDownload && onManageEpisodeDownloads && onCancelDownload
@@ -339,7 +344,7 @@ export const EpisodeRow = memo(function EpisodeRow({
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'story')}
-                aria-label={`${storyPlaying ? 'Pause' : 'Play'} Story Only — ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
+                aria-label={`${storyPlaying ? 'Pause' : 'Play'} ${storyLabel} — ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={storyPlaying}
                 className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   isCurrentEp && activeCutKind === 'story'
@@ -352,7 +357,7 @@ export const EpisodeRow = memo(function EpisodeRow({
                 ) : (
                   <Play className="h-3.5 w-3.5 fill-current" />
                 )}
-                <span>Story Only</span>
+                <span>{storyLabel}</span>
                 {episode.storyCut.durationLabel && (
                   <span
                     className={`font-mono-nums ${

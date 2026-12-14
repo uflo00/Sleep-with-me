@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { formatBytes } from '../src/lib/format.ts';
 import {
   computeOfflineScopeStats,
+  episodeHasBothFullAndStory,
+  getEpisodeAvailableCuts,
   getFinishedDownloadKeys,
   groupOfflineDownloads,
   makeOfflineKey,
@@ -93,6 +95,31 @@ describe('Offline cut resolution & bulk planning', () => {
     assert.equal(fallbackStory?.cut.kind, 'story');
     assert.equal(fallbackStory?.isFallback, true);
     assert.equal(resolveDownloadCut(storyOnlyEp, 'full', false), null);
+  });
+
+  it('reuses Full MP3 download for synthetic Story ✨ cuts without duplicating downloads', () => {
+    const fullCut = makeCut('full', 3582);
+    const synthStoryCut: AudioCut = {
+      ...fullCut,
+      kind: 'story',
+      durationSec: 2740,
+      durationLabel: '46m',
+      guid: `${fullCut.guid}#synthetic-story`,
+      isSynthetic: true,
+      clipStartSec: 620,
+      clipEndSec: 3360,
+    };
+    const synthEp = makeEpisode({ id: 'nuns-3', fullCut, storyCut: synthStoryCut });
+
+    assert.equal(episodeHasBothFullAndStory(synthEp), false);
+    assert.deepEqual(
+      getEpisodeAvailableCuts(synthEp).map((c) => c.kind),
+      ['full']
+    );
+
+    const storyDownload = resolveDownloadCut(synthEp, 'story', false);
+    assert.equal(storyDownload?.cut.kind, 'full');
+    assert.equal(storyDownload?.isFallback, false);
   });
 
   it('plans bulk downloads with lap-aware unplayed scope, next_5, and deduplication', () => {
