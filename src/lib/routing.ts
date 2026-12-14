@@ -225,7 +225,11 @@ export function buildUrlForState(state: {
       segs.push(p.seasonName === OTHER_SEASON_SENTINEL ? 'other' : slugify(p.seasonName));
     }
     const base = `/${segs.map(encodeURIComponent).join('/')}`;
-    return p.showAllEpisodes ? `${base}?all=1` : base;
+    const catalogParams = new URLSearchParams();
+    if (p.showAllEpisodes) catalogParams.set('all', '1');
+    if (!p.categoryId && state.searchQuery.trim()) catalogParams.set('q', state.searchQuery.trim());
+    const catalogQs = catalogParams.toString();
+    return catalogQs ? `${base}?${catalogQs}` : base;
   }
 
   const params = new URLSearchParams();

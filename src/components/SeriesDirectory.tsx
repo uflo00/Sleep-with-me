@@ -12,8 +12,10 @@ import {
   Heart,
   Loader2,
   Radio,
+  Search,
   Sparkles,
   Tv,
+  X,
 } from 'lucide-react';
 import {
   EMPTY_SERIES_PATH,
@@ -42,6 +44,7 @@ import { OTHER_SEASON_SENTINEL } from '../lib/routing';
 import { ArtworkImage } from './ArtworkImage';
 import { CatalogCard } from './CatalogCard';
 import { CatalogSeasonList, type SeasonGroup } from './CatalogSeasonList';
+import { EpisodeRow } from './EpisodeRow';
 import { SeriesEpisodeItem } from './SeriesEpisodeItem';
 
 interface SeriesDirectoryProps {
@@ -50,6 +53,8 @@ interface SeriesDirectoryProps {
   episodes: UnifiedEpisode[];
   path: SeriesHierarchyPath;
   onChangePath: (next: SeriesHierarchyPath) => void;
+  searchQuery?: string;
+  onSearchChange?: (q: string) => void;
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
@@ -58,6 +63,10 @@ interface SeriesDirectoryProps {
   downloadedMap?: Record<string, OfflineDownloadMeta>;
   jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
+  onDismissProgress?: (episodeId: string, cut: CutKind) => void;
+  onSelectSeries?: (seriesName: string) => void;
   onToggleLikeSeries: (seriesName: string, subSeriesName?: string | null) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
   onRequestBulkDownload?: (
@@ -103,6 +112,8 @@ export function SeriesDirectory({
   episodes,
   path,
   onChangePath,
+  searchQuery = '',
+  onSearchChange,
   activeEpisodeId,
   activeCutKind,
   isPlaying,
@@ -111,6 +122,10 @@ export function SeriesDirectory({
   downloadedMap = {},
   jobs = {},
   onPlayCut,
+  onRestartCut,
+  onMarkFinished,
+  onDismissProgress,
+  onSelectSeries,
   onToggleLikeSeries,
   onOpenEpisode,
   onRequestBulkDownload,
@@ -124,6 +139,7 @@ export function SeriesDirectory({
   const [sortMode, setSortMode] = useState<'chronological' | 'newest'>('chronological');
   const [hideDoneThisLap, setHideDoneThisLap] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [searchVisibleCount, setSearchVisibleCount] = useState(PAGE_SIZE);
   const [expandedSeasons, setExpandedSeasons] = useState<Set<string>>(() => {
     const initial = new Set<string>();
     if (path.seasonName) initial.add(path.seasonName);
@@ -459,7 +475,7 @@ export function SeriesDirectory({
     if (!selectedCategory) {
       return {
         title: 'Catalog',
-        subtitle: `Browse ${series.length} shows, books, and formats.`,
+        subtitle: `${episodes.length.toLocaleString()} episodes across ${series.length} series`,
       };
     }
     if (currentLevel === 'series') {
@@ -499,9 +515,42 @@ export function SeriesDirectory({
     seasonGroups.length,
     currentLevel,
     levelEpisodes.length,
+    episodes.length,
     series.length,
     activeScopeLapStats,
   ]);
+
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+
+  useEffect(() => {
+    setSearchVisibleCount(PAGE_SIZE);
+  }, [normalizedSearch]);
+
+  const matchingSeries = useMemo(() => {
+    if (!normalizedSearch) return [];
+    return series.filter((item) => {
+      const subNames = item.subSeries.map((sub) => sub.name).join(' ');
+      const hay = `${item.name} ${item.categoryLabel} ${subNames}`.toLowerCase();
+      return hay.includes(normalizedSearch);
+    });
+  }, [series, normalizedSearch]);
+
+  const matchingEpisodes = useMemo(() => {
+    if (!normalizedSearch) return [];
+    const list = episodes.filter((ep) => {
+      const hay = `${ep.displayTitle} ${ep.title} ${ep.series} ${ep.subSeries ?? ''} ${
+        ep.season ?? ''
+      } ${ep.episodeNumber ?? ''} ${ep.categoryLabel} ${ep.tags.join(' ')} ${
+        ep.description
+      }`.toLowerCase();
+      return hay.includes(normalizedSearch);
+    });
+    return [...list].sort(
+      (a, b) =>
+        getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
+        b.timestamp - a.timestamp
+    );
+  }, [episodes, normalizedSearch]);
 
   const scopeEpisodeCount = useMemo(() => {
     if (selectedSubSeriesObj) return selectedSubSeriesObj.count;
@@ -794,77 +843,231 @@ export function SeriesDirectory({
         )}
       </div>
 
-      {/* LEVEL 1: 2-Up Format Category Cards */}
+      {/* LEVEL 1: Search Bar + 2-Up Format Category Cards (or Search Results) */}
       {currentLevel === 'categories' && (
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-3">
-          {categories.map((cat) => {
-            const visual = CATEGORY_VISUALS[cat.id] ?? CATEGORY_VISUALS['non-fiction'];
-            const Icon = visual.Icon;
-            const previews = categoryArtPreviews.get(cat.id) ?? [];
-            return (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() =>
-                  navigate({
-                    categoryId: cat.id,
-                    seriesName: null,
-                    subSeriesName: null,
-                    seasonName: null,
-                    showAllEpisodes: false,
-                  })
-                }
-                className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-3.5 text-left transition-colors hover:border-[#A288D9]/45 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:p-5"
-              >
-                <span className="block">
-                  <span className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2.5">
-                      <span
-                        className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10 ${visual.accent}`}
-                      >
-                        <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+        <div className="space-y-5">
+          {onSearchChange && (
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#8C82A6]"
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder="Search episodes, series, or vault numbers..."
+                aria-label="Search catalog"
+                className="min-h-[44px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] pl-10 pr-10 text-sm text-[#E4DFF0] placeholder:text-[#6C6384] focus:border-[#A288D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]/45"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => onSearchChange('')}
+                  aria-label="Clear search"
+                  className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#8C82A6] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          )}
+
+          {normalizedSearch ? (
+            matchingSeries.length === 0 && matchingEpisodes.length === 0 ? (
+              <div className="rounded-2xl border border-[#B6A5E0]/10 bg-[#100E1B] px-6 py-12 text-center">
+                <p className="font-display text-lg font-medium text-[#E4DFF0]">
+                  No matching series or episodes
+                </p>
+                <p className="mt-1 text-sm text-[#9D94B4]">
+                  Try a different title, series name, or vault number.
+                </p>
+                {onSearchChange && (
+                  <button
+                    type="button"
+                    onClick={() => onSearchChange('')}
+                    className="mt-4 inline-flex min-h-[42px] items-center rounded-xl border border-[#A288D9]/40 bg-[#181428] px-4 py-2 text-xs font-medium text-[#E4DFF0] hover:bg-[#231D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                  >
+                    Clear Search
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-6">
+                {matchingSeries.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9D94B4]">
+                        Series
+                      </h2>
+                      <span className="font-mono-nums text-xs text-[#7D7496]">
+                        {matchingSeries.length}
                       </span>
-                      {previews.length > 0 && (
-                        <span className="flex items-center -space-x-2" aria-hidden="true">
-                          {previews.map((src, i) => (
-                            <img
-                              key={src}
-                              src={src}
-                              alt=""
-                              loading="lazy"
-                              referrerPolicy="no-referrer"
-                              onError={(e) => {
-                                e.currentTarget.style.display = 'none';
-                              }}
-                              style={{ zIndex: previews.length - i }}
-                              className="h-7 w-7 rounded-lg border-2 border-[#100E1B] bg-[#181428] object-cover shadow-sm transition-transform duration-200 group-hover:scale-105 sm:h-8 sm:w-8"
-                            />
-                          ))}
-                        </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3">
+                      {matchingSeries.map((item) => {
+                        const subCount = item.subSeries.length >= 2 ? item.subSeries.length : 0;
+                        const seasonCount = item.seasons.length >= 2 ? item.seasons.length : 0;
+                        const metaItems = [`${item.count} ep${item.count === 1 ? '' : 's'}`];
+                        if (subCount > 0) metaItems.push(`${subCount} shows`);
+                        else if (seasonCount > 0) metaItems.push(`${seasonCount} seasons`);
+                        else metaItems.push(item.categoryLabel);
+
+                        return (
+                          <CatalogCard
+                            key={item.name}
+                            title={item.name}
+                            artworkSrc={item.sampleArtwork}
+                            fallbackArtworkSrc="/artwork/art_full.jpg"
+                            metaItems={metaItems}
+                            stats={lapStatsByScope.bySeries.get(item.name)}
+                            offlineCount={offlineCountsByScope.bySeries.get(item.name) ?? 0}
+                            liked={Boolean(likedSeries[makeSeriesScopeKey(item.name, null)])}
+                            onSelect={() => {
+                              onSearchChange?.('');
+                              navigate(
+                                {
+                                  categoryId: item.category,
+                                  seriesName: item.name,
+                                  subSeriesName: null,
+                                  seasonName: null,
+                                  showAllEpisodes: false,
+                                },
+                                'chronological'
+                              );
+                            }}
+                            onToggleLike={() => onToggleLikeSeries(item.name, null)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {matchingEpisodes.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="text-xs font-semibold uppercase tracking-wider text-[#9D94B4]">
+                        Episodes
+                      </h2>
+                      <span className="font-mono-nums text-xs text-[#7D7496]">
+                        {matchingEpisodes.length.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="space-y-2.5">
+                      {matchingEpisodes.slice(0, searchVisibleCount).map((ep) => (
+                        <EpisodeRow
+                          key={ep.id}
+                          episode={ep}
+                          activeEpisodeId={activeEpisodeId}
+                          activeCutKind={activeCutKind}
+                          isPlaying={isPlaying}
+                          progressMap={progressMap}
+                          downloadedMap={downloadedMap}
+                          jobs={jobs}
+                          onPlayCut={onPlayCut}
+                          onRestartCut={onRestartCut}
+                          onMarkFinished={onMarkFinished}
+                          onDismissProgress={onDismissProgress}
+                          onSelectSeries={(seriesName) => {
+                            onSearchChange?.('');
+                            onSelectSeries?.(seriesName);
+                          }}
+                          onOpenEpisode={onOpenEpisode}
+                          onRequestEpisodeDownload={onRequestEpisodeDownload}
+                          onManageEpisodeDownloads={onManageEpisodeDownloads}
+                          onCancelDownload={onCancelDownload}
+                        />
+                      ))}
+
+                      {searchVisibleCount < matchingEpisodes.length && (
+                        <div className="pt-3 text-center">
+                          <button
+                            type="button"
+                            onClick={() => setSearchVisibleCount((c) => c + PAGE_SIZE)}
+                            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#B6A5E0]/15 bg-[#100E1B] px-6 py-2.5 text-sm font-medium text-[#E4DFF0] hover:border-[#A288D9]/45 hover:bg-[#181428] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                          >
+                            Load More ({(matchingEpisodes.length - searchVisibleCount).toLocaleString()} remaining)
+                          </button>
+                        </div>
                       )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-3">
+              {categories.map((cat) => {
+                const visual = CATEGORY_VISUALS[cat.id] ?? CATEGORY_VISUALS['non-fiction'];
+                const Icon = visual.Icon;
+                const previews = categoryArtPreviews.get(cat.id) ?? [];
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() =>
+                      navigate({
+                        categoryId: cat.id,
+                        seriesName: null,
+                        subSeriesName: null,
+                        seasonName: null,
+                        showAllEpisodes: false,
+                      })
+                    }
+                    className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-3.5 text-left transition-colors hover:border-[#A288D9]/45 hover:bg-[#161224] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:p-5"
+                  >
+                    <span className="block">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2.5">
+                          <span
+                            className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10 ${visual.accent}`}
+                          >
+                            <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+                          </span>
+                          {previews.length > 0 && (
+                            <span className="flex items-center -space-x-2" aria-hidden="true">
+                              {previews.map((src, i) => (
+                                <img
+                                  key={src}
+                                  src={src}
+                                  alt=""
+                                  loading="lazy"
+                                  referrerPolicy="no-referrer"
+                                  onError={(e) => {
+                                    e.currentTarget.style.display = 'none';
+                                  }}
+                                  style={{ zIndex: previews.length - i }}
+                                  className="h-7 w-7 rounded-lg border-2 border-[#100E1B] bg-[#181428] object-cover shadow-sm transition-transform duration-200 group-hover:scale-105 sm:h-8 sm:w-8"
+                                />
+                              ))}
+                            </span>
+                          )}
+                        </span>
+                        <ChevronRight
+                          aria-hidden="true"
+                          className="h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]"
+                        />
+                      </span>
+
+                      <span className="mt-3 block font-display text-sm font-semibold leading-snug text-[#E4DFF0] group-hover:text-white sm:text-lg">
+                        {cat.label}
+                      </span>
+                      <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-[#9D94B4]">
+                        {cat.description}
+                      </span>
                     </span>
-                    <ChevronRight
-                      aria-hidden="true"
-                      className="h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]"
-                    />
-                  </span>
 
-                  <span className="mt-3 block font-display text-sm font-semibold leading-snug text-[#E4DFF0] group-hover:text-white sm:text-lg">
-                    {cat.label}
-                  </span>
-                  <span className="mt-1 line-clamp-2 block text-xs leading-relaxed text-[#9D94B4]">
-                    {cat.description}
-                  </span>
-                </span>
-
-                <span className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-[#B6A5E0]/10 pt-2.5 font-mono-nums text-[11px] text-[#9D94B4] sm:text-xs">
-                  <span>{cat.seriesCount} series</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{cat.episodeCount.toLocaleString()} eps</span>
-                </span>
-              </button>
-            );
-          })}
+                    <span className="mt-3 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 border-t border-[#B6A5E0]/10 pt-2.5 font-mono-nums text-[11px] text-[#9D94B4] sm:text-xs">
+                      <span>{cat.seriesCount} series</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{cat.episodeCount.toLocaleString()} eps</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

@@ -75,13 +75,6 @@ export default function App() {
     detailEpisodeId,
     searchQuery,
     setSearchQuery,
-    typeFilter,
-    setTypeFilter,
-    cutFilter,
-    setCutFilter,
-    selectedCategory,
-    setSelectedCategory,
-    selectedSeries,
     setSelectedSeries,
     seriesPath,
     setSeriesPath,
@@ -114,35 +107,13 @@ export default function App() {
   }, [episodes, offline.downloadedMetaList]);
 
   const homeRecentEpisodes = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-
-    const list = episodes.filter((ep) => {
-      if (selectedCategory !== 'all' && ep.category !== selectedCategory) return false;
-      if (selectedSeries && ep.series !== selectedSeries) return false;
-      if (typeFilter !== 'all' && ep.episodeType !== typeFilter) return false;
-      if (cutFilter === 'dual' && !(ep.fullCut && ep.storyCut)) return false;
-      if (cutFilter === 'story_only' && !ep.storyCut) return false;
-      if (cutFilter === 'remastered' && !ep.originalCut) return false;
-
-      if (q) {
-        const hay = `${ep.displayTitle} ${ep.title} ${ep.series} ${ep.subSeries ?? ''} ${
-          ep.season ?? ''
-        } ${ep.episodeNumber ?? ''} ${ep.categoryLabel} ${ep.tags.join(' ')} ${
-          ep.description
-        }`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-
-      return true;
-    });
-
-    // Home feed: recent episodes, newest to oldest (including newly released Vault remasters)
-    return [...list].sort(
+    // Current feed: recent episodes, newest to oldest (including newly released Vault remasters)
+    return [...episodes].sort(
       (a, b) =>
         getEffectiveReleaseTimestamp(b) - getEffectiveReleaseTimestamp(a) ||
         b.timestamp - a.timestamp
     );
-  }, [episodes, selectedCategory, selectedSeries, typeFilter, cutFilter, searchQuery]);
+  }, [episodes]);
 
   const player = useBedtimePlayer(
     allPlayableEpisodes,
@@ -188,7 +159,7 @@ export default function App() {
     player.duration,
   ]);
 
-  const homePlaySource = activeTab === 'home' && !selectedSeries ? 'recent' : 'series';
+  const homePlaySource = activeTab === 'home' ? 'recent' : 'series';
 
   const handlePlayFromHome = useCallback(
     (ep: UnifiedEpisode, cut: CutKind) => player.playEpisodeCut(ep, cut, homePlaySource),
@@ -257,28 +228,30 @@ export default function App() {
     (seriesName: string, subSeries?: string | null, season?: string | null) => {
       const matched = catalog?.series.find((s) => s.name === seriesName);
       if (matched) {
+        setSearchQuery('');
         openSeriesInCatalog(matched.name, subSeries, season);
       } else {
-        setSelectedSeries(seriesName);
-        setSelectedCategory('all');
-        selectTab('home');
+        setSeriesPath(EMPTY_SERIES_PATH);
+        setSearchQuery(seriesName);
+        selectTab('series');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [catalog, openSeriesInCatalog, selectTab, setSelectedCategory, setSelectedSeries]
+    [catalog, openSeriesInCatalog, selectTab, setSearchQuery, setSeriesPath]
   );
 
   const handleSelectNavTab = useCallback(
     (tab: NavTab) => {
       if (tab === 'series' && activeTab === 'series') {
         setSeriesPath(EMPTY_SERIES_PATH);
+        setSearchQuery('');
       }
       if (tab !== 'home') {
         setSelectedSeries(null);
       }
       selectTab(tab);
     },
-    [activeTab, selectTab, setSelectedSeries, setSeriesPath]
+    [activeTab, selectTab, setSearchQuery, setSelectedSeries, setSeriesPath]
   );
 
   const handleOpenSettingsModal = useCallback(() => {
@@ -507,6 +480,8 @@ export default function App() {
                     episodes={episodes}
                     path={seriesPath}
                     onChangePath={setSeriesPath}
+                    searchQuery={searchQuery}
+                    onSearchChange={setSearchQuery}
                     activeEpisodeId={player.activeEpisode?.id ?? null}
                     activeCutKind={player.activeCutKind}
                     isPlaying={player.isPlaying}
@@ -515,6 +490,10 @@ export default function App() {
                     downloadedMap={offline.downloadedMap}
                     jobs={offline.jobs}
                     onPlayCut={handlePlayFromSeries}
+                    onRestartCut={handleRestartFromSeries}
+                    onMarkFinished={player.markEpisodeCutFinished}
+                    onDismissProgress={player.dismissEpisodeProgress}
+                    onSelectSeries={handleSelectSeries}
                     onToggleLikeSeries={player.toggleLikeSeries}
                     onOpenEpisode={openEpisodeDetail}
                     onRequestBulkDownload={handleRequestBulkDownload}
@@ -546,26 +525,14 @@ export default function App() {
                   />
                 ) : (
                   <LatestEpisodesView
-                    catalog={catalog}
                     recentEpisodes={homeRecentEpisodes}
-                    usingFreeFeeds={usingFreeFeeds}
                     refreshing={refreshing}
-                    searchQuery={searchQuery}
-                    selectedCategory={selectedCategory}
-                    selectedSeries={selectedSeries}
-                    typeFilter={typeFilter}
-                    cutFilter={cutFilter}
                     activeEpisodeId={player.activeEpisode?.id ?? null}
                     activeCutKind={player.activeCutKind}
                     isPlaying={player.isPlaying}
                     progressMap={player.progressMap}
                     downloadedMap={offline.downloadedMap}
                     jobs={offline.jobs}
-                    onSearchChange={setSearchQuery}
-                    onCategoryChange={setSelectedCategory}
-                    onSeriesChange={setSelectedSeries}
-                    onTypeFilterChange={setTypeFilter}
-                    onCutFilterChange={setCutFilter}
                     onRefresh={refreshCatalog}
                     onPlayCut={handlePlayFromHome}
                     onRestartCut={handleRestartFromHome}
