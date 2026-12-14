@@ -14,6 +14,18 @@ import {
   type ScopeLapStats,
 } from './episodeProgress';
 
+const CONTINUE_DISMISS_TS_PREFIX = 'ts:';
+
+export function makeContinueDismissToken(timestampMs: number): string {
+  return `${CONTINUE_DISMISS_TS_PREFIX}${Math.max(0, Math.floor(timestampMs))}`;
+}
+
+export function parseContinueDismissTimestamp(value?: string): number | null {
+  if (!value || !value.startsWith(CONTINUE_DISMISS_TS_PREFIX)) return null;
+  const parsed = Number(value.slice(CONTINUE_DISMISS_TS_PREFIX.length));
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export interface ContinueSeriesItem {
   scopeKey: string;
   likeTargetSeries: string;
@@ -473,9 +485,17 @@ export function computeContinueSeriesItems(
       'full'
     );
 
+    const dismissedValue = dismissedUpNext[scopeKey];
+    const dismissedAt = parseContinueDismissTimestamp(dismissedValue);
+    if (!isLiked && dismissedAt !== null) {
+      if (!mostRecent.isLivePlaying && mostRecent.entry.updatedAt <= dismissedAt) {
+        continue;
+      }
+    }
+
     if (!isCurrentInProgress && !isLiked) {
       if (!isSequential || !nextEpisode) continue;
-      if (dismissedUpNext[scopeKey] === nextEpisode.id) continue;
+      if (dismissedValue === nextEpisode.id) continue;
     }
 
     results.push({

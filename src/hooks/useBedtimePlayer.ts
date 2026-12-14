@@ -6,7 +6,8 @@ import {
   type AutoPlayCandidate,
   type AutoPlaySource,
 } from '../lib/autoPlay';
-import { getProgressKey, resolveCut } from '../lib/episodeProgress';
+import { getProgressKey, getSeriesScopeKey, resolveCut } from '../lib/episodeProgress';
+import type { ContinueSeriesItem } from '../lib/continueSeries';
 import { getOfflineAudioUrl } from '../lib/offlineStorage';
 import { useMediaSession } from './useMediaSession';
 import {
@@ -91,6 +92,9 @@ export function useBedtimePlayer(
     flushProgressSnapshot,
     removeEpisodeProgress,
     dismissUpNext,
+    dismissContinueSeries,
+    clearDismissedContinue,
+    unlikeSeries,
     toggleLikeSeries,
   } = library;
 
@@ -511,6 +515,7 @@ export function useBedtimePlayer(
       }
       initializedRef.current = true;
 
+      clearDismissedContinue(getSeriesScopeKey(episode));
       writeLastPlayed({
         episodeId: episode.id,
         cutKind: resolvedCut.kind,
@@ -579,7 +584,7 @@ export function useBedtimePlayer(
         setAudioError('Tap Play to begin audio stream.');
       }
     },
-    [clearPendingSeek, progressMapRef, revokeActiveObjectUrl, scheduleSeekOnReady]
+    [clearDismissedContinue, clearPendingSeek, progressMapRef, revokeActiveObjectUrl, scheduleSeekOnReady]
   );
 
   startTrackAtPositionRef.current = startTrackAtPosition;
@@ -819,6 +824,31 @@ export function useBedtimePlayer(
     [clearPendingSeek, removeEpisodeProgress, revokeActiveObjectUrl]
   );
 
+  const removeSeriesFromContinue = useCallback(
+    (
+      item: Pick<
+        ContinueSeriesItem,
+        'scopeKey' | 'isLiked' | 'likeTargetSeries' | 'likeTargetSubSeries' | 'lastPlayedAt'
+      >
+    ) => {
+      if (activeEpisode && getSeriesScopeKey(activeEpisode) === item.scopeKey) {
+        const audio = audioRef.current;
+        if (audio && !audio.paused) {
+          audio.pause();
+        }
+        setIsPlaying(false);
+      }
+
+      const dismissAt = Math.max(Date.now(), item.lastPlayedAt);
+      dismissContinueSeries(item.scopeKey, dismissAt);
+
+      if (item.isLiked) {
+        unlikeSeries(item.likeTargetSeries, item.likeTargetSubSeries);
+      }
+    },
+    [activeEpisode, dismissContinueSeries, unlikeSeries]
+  );
+
   const togglePlayPause = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !activeEpisode || !activeCut) return;
@@ -827,6 +857,7 @@ export function useBedtimePlayer(
       return;
     }
     if (audio.paused) {
+      clearDismissedContinue(getSeriesScopeKey(activeEpisode));
       const saved = progressMapRef.current[getProgressKey(activeEpisode.id, activeCut.kind)];
       const effectiveDur =
         Number.isFinite(audio.duration) && audio.duration > 0
@@ -854,7 +885,15 @@ export function useBedtimePlayer(
     } else {
       audio.pause();
     }
-  }, [activeEpisode, activeCut, clearPendingSeek, persistProgress, playEpisodeCut, progressMapRef]);
+  }, [
+    activeEpisode,
+    activeCut,
+    clearDismissedContinue,
+    clearPendingSeek,
+    persistProgress,
+    playEpisodeCut,
+    progressMapRef,
+  ]);
 
   const seekTo = useCallback(
     (seconds: number) => {
@@ -928,6 +967,7 @@ export function useBedtimePlayer(
     markEpisodeCutFinished,
     dismissEpisodeProgress,
     dismissUpNext,
+    removeSeriesFromContinue,
     togglePlayPause,
     seekTo,
     skipBy,

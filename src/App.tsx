@@ -541,7 +541,7 @@ export default function App() {
                     onRestartCut={handleRestartFromSeries}
                     onMarkFinished={player.markEpisodeCutFinished}
                     onDismissProgress={player.dismissEpisodeProgress}
-                    onDismissUpNext={player.dismissUpNext}
+                    onRemoveSeries={player.removeSeriesFromContinue}
                     onToggleLikeSeries={player.toggleLikeSeries}
                     onOpenEpisode={openEpisodeDetail}
                     onSelectSeries={handleSelectSeries}

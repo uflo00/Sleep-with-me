@@ -2,7 +2,10 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ProgressEntry, UnifiedEpisode } from '../src/types/podcast.ts';
 import { resolveNextAutoPlayTrack, resolveNextSameTypeTrack } from '../src/lib/autoPlay.ts';
-import { computeContinueSeriesItems } from '../src/lib/continueSeries.ts';
+import {
+  computeContinueSeriesItems,
+  makeContinueDismissToken,
+} from '../src/lib/continueSeries.ts';
 import {
   computeScopeLapStats,
   computeUpdatedProgressEntry,
@@ -333,5 +336,41 @@ describe('Continue series & Auto Play resolution', () => {
     ]);
     assert.equal(recentNextFull?.episode.id, 'ep-2');
     assert.equal(recentNextFull?.cutKind, 'full');
+  });
+
+  it('hides removed in-progress series from Continue while keeping progress and restores on newer play', () => {
+    const ep1 = makeEpisode({ id: 'ep-1', episodeOrder: 1, timestamp: 1000 });
+    const ep2 = makeEpisode({ id: 'ep-2', episodeOrder: 2, timestamp: 2000 });
+    const scopeKey = makeSeriesScopeKey('Test Saga', null);
+
+    const inProgressMap: Record<string, ProgressEntry> = {
+      [getProgressKey('ep-1', 'full')]: {
+        positionSec: 900,
+        durationSec: 3600,
+        updatedAt: 5000,
+        completed: false,
+      },
+    };
+
+    // Visible before removal
+    const before = computeContinueSeriesItems([ep1, ep2], inProgressMap, {});
+    assert.equal(before.length, 1);
+
+    // Hidden after removing from Continue at timestamp >= updatedAt
+    const dismissed = { [scopeKey]: makeContinueDismissToken(5000) };
+    const afterRemove = computeContinueSeriesItems([ep1, ep2], inProgressMap, dismissed);
+    assert.equal(afterRemove.length, 0);
+
+    // Reappears automatically once newer playback activity occurs
+    const newerProgressMap: Record<string, ProgressEntry> = {
+      [getProgressKey('ep-1', 'full')]: {
+        positionSec: 960,
+        durationSec: 3600,
+        updatedAt: 6000,
+        completed: false,
+      },
+    };
+    const afterResume = computeContinueSeriesItems([ep1, ep2], newerProgressMap, dismissed);
+    assert.equal(afterResume.length, 1);
   });
 });

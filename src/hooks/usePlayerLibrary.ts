@@ -6,6 +6,7 @@ import {
   getProgressKey,
   makeSeriesScopeKey,
 } from '../lib/episodeProgress';
+import { makeContinueDismissToken } from '../lib/continueSeries';
 
 export const STORAGE_PROGRESS_KEY = 'swm_progress_v1';
 export const STORAGE_LIKED_SERIES_KEY = 'swm_liked_series_v1';
@@ -254,8 +255,42 @@ export function usePlayerLibrary() {
     });
   }, []);
 
+  const dismissContinueSeries = useCallback((scopeKey: string, dismissAtMs: number) => {
+    const token = makeContinueDismissToken(dismissAtMs);
+    setDismissedUpNext((prev) => {
+      const next = { ...prev, [scopeKey]: token };
+      safeWriteStorage(STORAGE_DISMISSED_UP_NEXT_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const clearDismissedContinue = useCallback((scopeKey: string) => {
+    setDismissedUpNext((prev) => {
+      if (!(scopeKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[scopeKey];
+      safeWriteStorage(STORAGE_DISMISSED_UP_NEXT_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const unlikeSeries = useCallback((series: string, subSeries?: string | null) => {
+    const key = makeSeriesScopeKey(series, subSeries);
+    setLikedSeries((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      safeWriteStorage(STORAGE_LIKED_SERIES_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const likedSeriesRef = useRef(likedSeries);
+  likedSeriesRef.current = likedSeries;
+
   const toggleLikeSeries = useCallback((series: string, subSeries?: string | null) => {
     const key = makeSeriesScopeKey(series, subSeries);
+    const wasLiked = Boolean(likedSeriesRef.current[key]);
     setLikedSeries((prev) => {
       const next = { ...prev };
       if (next[key]) {
@@ -267,14 +302,16 @@ export function usePlayerLibrary() {
       return next;
     });
 
-    // Ensure a newly liked series is not hidden by a prior Up Next dismissal
-    setDismissedUpNext((prev) => {
-      if (!(key in prev)) return prev;
-      const next = { ...prev };
-      delete next[key];
-      safeWriteStorage(STORAGE_DISMISSED_UP_NEXT_KEY, next);
-      return next;
-    });
+    // Ensure a newly liked series is not hidden by a prior Continue dismissal
+    if (!wasLiked) {
+      setDismissedUpNext((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        safeWriteStorage(STORAGE_DISMISSED_UP_NEXT_KEY, next);
+        return next;
+      });
+    }
   }, []);
 
   return {
@@ -290,6 +327,9 @@ export function usePlayerLibrary() {
     flushProgressSnapshot,
     removeEpisodeProgress,
     dismissUpNext,
+    dismissContinueSeries,
+    clearDismissedContinue,
+    unlikeSeries,
     toggleLikeSeries,
   };
 }

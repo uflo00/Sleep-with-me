@@ -40,7 +40,7 @@ interface ContinueSeriesViewProps {
   onRestartCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished: (episode: UnifiedEpisode, cut: CutKind) => void;
   onDismissProgress: (episodeId: string, cut: CutKind) => void;
-  onDismissUpNext: (scopeKey: string, episodeId: string) => void;
+  onRemoveSeries: (item: ContinueSeriesItem) => void;
   onToggleLikeSeries: (seriesName: string, subSeriesName?: string | null) => void;
   onOpenEpisode: (episode: UnifiedEpisode) => void;
   onSelectSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
@@ -62,7 +62,7 @@ export function ContinueSeriesView({
   onRestartCut,
   onMarkFinished,
   onDismissProgress,
-  onDismissUpNext,
+  onRemoveSeries,
   onToggleLikeSeries,
   onOpenEpisode,
   onSelectSeries,
@@ -475,8 +475,15 @@ export function ContinueSeriesView({
                   }`}
                   aria-hidden="true"
                 />
-                <span>
-                  {sheetDetails.item.isLiked ? 'Unpin / Unlike series' : 'Pin / Like series'}
+                <span className="min-w-0">
+                  <span className="block truncate">
+                    {sheetDetails.item.isLiked ? 'Unpin series' : 'Pin series to Continue'}
+                  </span>
+                  <span className="block truncate text-xs font-normal text-[#8C82A6]">
+                    {sheetDetails.item.isLiked
+                      ? 'Pinned series always stay on Continue'
+                      : 'Keep pinned on Continue automatically'}
+                  </span>
                 </span>
               </button>
 
@@ -494,24 +501,24 @@ export function ContinueSeriesView({
                 </span>
               </button>
 
-              {!sheetDetails.item.isLiked &&
-                !sheetDetails.item.isCurrentInProgress &&
-                sheetDetails.item.nextEpisode && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onDismissUpNext(
-                        sheetDetails.item.scopeKey,
-                        sheetDetails.item.nextEpisode!.id
-                      );
-                      handleCloseActions();
-                    }}
-                    className="flex w-full min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#E087A8] transition-colors hover:bg-[#E087A8]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E087A8]"
-                  >
-                    <X className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    <span>Dismiss from Continue</span>
-                  </button>
-                )}
+              <button
+                type="button"
+                onClick={() => {
+                  onRemoveSeries(sheetDetails.item);
+                  handleCloseActions();
+                }}
+                className="flex w-full min-h-[44px] items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#E087A8] transition-colors hover:bg-[#E087A8]/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E087A8]"
+              >
+                <X className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="min-w-0">
+                  <span className="block truncate">Remove from Continue</span>
+                  <span className="block truncate text-xs font-normal text-[#E087A8]/75">
+                    {sheetDetails.item.isLiked
+                      ? 'Unpins series · keeps listening history'
+                      : 'Keeps your listening history'}
+                  </span>
+                </span>
+              </button>
             </div>
           </div>
         )}
