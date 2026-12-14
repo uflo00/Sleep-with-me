@@ -25,7 +25,6 @@ import { ContinueSeriesView } from './components/ContinueSeriesView';
 import { DownloadsView } from './components/DownloadsView';
 import { EpisodeDetailView } from './components/EpisodeDetailView';
 import { InstallAppModal } from './components/InstallAppModal';
-import { InstallPromoBanner } from './components/InstallPromoBanner';
 import { LatestEpisodesView } from './components/LatestEpisodesView';
 import {
   OfflineDownloadSheet,
@@ -330,17 +329,6 @@ export default function App() {
               View Downloads
             </button>
           </div>
-        )}
-
-        {/* Proactive calm install banner on iOS & installable browsers (Downloads has its own contextual card) */}
-        {pwaInstall.showInstallAction && !pwaInstall.bannerDismissed && !showDownloadsDirectly && (
-          <InstallPromoBanner
-            variant="global"
-            isIos={pwaInstall.isIos}
-            downloadedEpisodeCount={offline.downloadedEpisodeCount}
-            onInstall={handleInstallApp}
-            onDismiss={pwaInstall.dismissBanner}
-          />
         )}
 
         {showDownloadsDirectly ? (
