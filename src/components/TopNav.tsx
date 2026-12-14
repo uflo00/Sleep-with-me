@@ -1,12 +1,10 @@
-import { Download, Loader2, MoonStar, Settings, SunDim } from 'lucide-react';
+import { ArrowDownToLine, Download, Loader2, Settings } from 'lucide-react';
 import type { NavTab } from '../types/podcast';
 import { SleepBrandMark } from './SleepBrandMark';
 
 interface TopNavProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
-  bedsideDim: boolean;
-  onToggleBedsideDim: () => void;
   onOpenSettings?: () => void;
   canInstallApp?: boolean;
   onInstallApp?: () => void;
@@ -18,20 +16,19 @@ const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string }> = [
   { id: 'home', label: 'Latest' },
   { id: 'series', label: 'Catalog' },
   { id: 'continue', label: 'Continue' },
-  { id: 'downloads', label: 'Downloads' },
 ];
 
 export function TopNav({
   activeTab,
   onSelectTab,
-  bedsideDim,
-  onToggleBedsideDim,
   onOpenSettings,
   canInstallApp = false,
   onInstallApp,
   downloadedEpisodeCount = 0,
   activeDownloadCount = 0,
 }: TopNavProps) {
+  const isDownloadsActive = activeTab === 'downloads';
+
   const renderDownloadsBadge = () => {
     if (activeDownloadCount > 0) {
       return (
@@ -67,7 +64,7 @@ export function TopNav({
           </span>
         </button>
 
-        {/* Zone 2: Clean Single-Line Nav Links */}
+        {/* Zone 2: Clean Single-Line Nav Links (3 primary tabs) */}
         <nav
           aria-label="Primary navigation"
           className="hidden items-center gap-6 text-sm font-medium md:flex"
@@ -85,7 +82,6 @@ export function TopNav({
                 }`}
               >
                 <span>{item.label}</span>
-                {item.id === 'downloads' && renderDownloadsBadge()}
                 {isActive && (
                   <span
                     aria-hidden="true"
@@ -97,7 +93,7 @@ export function TopNav({
           })}
         </nav>
 
-        {/* Zone 3: Install, Settings & Bedside Dim Actions */}
+        {/* Zone 3: Install, Settings & Downloads Actions */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {canInstallApp && onInstallApp && (
             <button
@@ -127,22 +123,37 @@ export function TopNav({
 
           <button
             type="button"
-            onClick={onToggleBedsideDim}
-            aria-pressed={bedsideDim}
-            aria-label={bedsideDim ? 'Disable Bedside Dim' : 'Enable Bedside Dim'}
-            className={`inline-flex min-h-[40px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3.5 ${
-              bedsideDim
-                ? 'border-[#E3C578]/40 bg-[#E3C578]/12 text-[#E3C578]'
+            onClick={() => onSelectTab('downloads')}
+            aria-current={isDownloadsActive ? 'page' : undefined}
+            aria-label={
+              downloadedEpisodeCount > 0
+                ? `Downloads (${downloadedEpisodeCount} saved)`
+                : 'Downloads'
+            }
+            title="Downloads"
+            className={`inline-flex min-h-[40px] min-w-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:px-3 ${
+              isDownloadsActive
+                ? 'border-[#A288D9]/55 bg-[#A288D9]/18 text-[#F0ECF8]'
                 : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/40 hover:text-[#E4DFF0]'
             }`}
           >
-            {bedsideDim ? <SunDim className="h-3.5 w-3.5" /> : <MoonStar className="h-3.5 w-3.5" />}
-            <span className="hidden sm:inline">{bedsideDim ? 'Dim On' : 'Bedside Dim'}</span>
+            <ArrowDownToLine
+              className={`h-4 w-4 shrink-0 ${
+                isDownloadsActive
+                  ? 'text-[#E4DFF0]'
+                  : activeDownloadCount > 0 || downloadedEpisodeCount > 0
+                    ? 'text-[#9CC8E4]'
+                    : 'text-[#B8A3E3]'
+              }`}
+              aria-hidden="true"
+            />
+            <span className="hidden sm:inline">Downloads</span>
+            {renderDownloadsBadge()}
           </button>
         </div>
       </div>
 
-      {/* Mobile compact secondary tab strip */}
+      {/* Mobile compact secondary tab strip (3 tabs: Latest, Catalog, Continue) */}
       <nav
         aria-label="Mobile navigation"
         className="flex items-center justify-around border-t border-[#B6A5E0]/10 px-1.5 md:hidden"
@@ -155,12 +166,11 @@ export function TopNav({
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                 isActive ? 'border-b-2 border-[#A288D9] text-[#E4DFF0]' : 'text-[#9D94B4]'
               }`}
             >
               <span>{item.label}</span>
-              {item.id === 'downloads' && renderDownloadsBadge()}
             </button>
           );
         })}

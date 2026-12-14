@@ -54,7 +54,6 @@ export default function App() {
   } = useCatalog();
 
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [bedsideDim, setBedsideDim] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [offlineSheetTarget, setOfflineSheetTarget] = useState<OfflineSheetTarget | null>(null);
 
@@ -282,10 +281,6 @@ export default function App() {
     [activeTab, selectTab, setSelectedSeries, setSeriesPath]
   );
 
-  const handleToggleBedsideDim = useCallback(() => {
-    setBedsideDim((d) => !d);
-  }, []);
-
   const handleOpenSettingsModal = useCallback(() => {
     setSettingsModalOpen(true);
   }, []);
@@ -331,8 +326,6 @@ export default function App() {
       <TopNav
         activeTab={activeTab}
         onSelectTab={handleSelectNavTab}
-        bedsideDim={bedsideDim}
-        onToggleBedsideDim={handleToggleBedsideDim}
         onOpenSettings={handleOpenSettingsModal}
         canInstallApp={pwaInstall.showInstallAction}
         onInstallApp={handleInstallApp}
@@ -655,14 +648,6 @@ export default function App() {
         onToggleAutoPlay={player.toggleAutoPlay}
         onPlayNext={player.playNextAutoPlay}
         onPlayNextSameType={player.playNextSameType}
-      />
-
-      {/* Non-interactive Bedside Dim overlay (avoids CSS filter on ancestor breaking position: fixed) */}
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none fixed inset-0 z-[60] bg-[#040308]/35 transition-opacity duration-300 ${
-          bedsideDim ? 'opacity-100' : 'opacity-0'
-        }`}
       />
     </div>
   );
