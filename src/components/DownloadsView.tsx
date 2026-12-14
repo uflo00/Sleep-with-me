@@ -452,7 +452,7 @@ export function DownloadsView({
               onClick={onBrowseHome}
               className="inline-flex min-h-[42px] items-center rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-4 py-2 text-xs font-medium text-[#E4DFF0] hover:border-[#A288D9]/45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
             >
-              Latest Episodes
+              Current Episodes
             </button>
           </div>
         </div>

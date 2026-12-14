@@ -13,7 +13,7 @@ interface TopNavProps {
 }
 
 const NAV_ITEMS: ReadonlyArray<{ id: NavTab; label: string }> = [
-  { id: 'home', label: 'Latest' },
+  { id: 'home', label: 'Current' },
   { id: 'series', label: 'Catalog' },
   { id: 'continue', label: 'Continue' },
 ];
@@ -55,7 +55,7 @@ export function TopNav({
         <button
           type="button"
           onClick={() => onSelectTab('home')}
-          aria-label="Sleep With Me — Go to Latest"
+          aria-label="Sleep With Me — Go to Current"
           className="flex min-w-0 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:gap-2.5"
         >
           <SleepBrandMark className="h-7 w-7 shrink-0 sm:h-8 sm:w-8" />
@@ -153,7 +153,7 @@ export function TopNav({
         </div>
       </div>
 
-      {/* Mobile compact secondary tab strip (3 tabs: Latest, Catalog, Continue) */}
+      {/* Mobile compact secondary tab strip (3 tabs: Current, Catalog, Continue) */}
       <nav
         aria-label="Mobile navigation"
         className="flex items-center justify-around border-t border-[#B6A5E0]/10 px-1.5 md:hidden"

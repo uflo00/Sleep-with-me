@@ -150,11 +150,11 @@ export function LatestEpisodesView({
   const visibleEpisodes = filteredEpisodes.slice(0, visibleCount);
 
   return (
-    <section aria-label="Latest episodes" className="space-y-4">
+    <section aria-label="Current episodes" className="space-y-4">
       <div className="space-y-1">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
-            <h1 className="font-display text-lg font-semibold text-[#E4DFF0]">Latest</h1>
+            <h1 className="font-display text-lg font-semibold text-[#E4DFF0]">Current</h1>
             <span className="font-mono-nums text-xs text-[#7D7496]">
               {filteredEpisodes.length.toLocaleString()}
             </span>
