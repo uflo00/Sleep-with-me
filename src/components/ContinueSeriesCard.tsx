@@ -49,6 +49,26 @@ interface ContinueSeriesCardProps {
   onSelectSeries: (seriesName: string, subSeries?: string | null, season?: string | null) => void;
 }
 
+function getCompactCutLabel(episode: UnifiedEpisode, cutKind: CutKind): string {
+  if (cutKind === 'story') {
+    return episode.storyCut?.isSynthetic ? 'Story ✨' : 'Story';
+  }
+  return getCutLabel(episode, cutKind);
+}
+
+function isCutSavedOffline(
+  episode: UnifiedEpisode,
+  cutKind: CutKind,
+  downloadedMap: Record<string, OfflineDownloadMeta>
+): boolean {
+  return Boolean(
+    downloadedMap[makeOfflineKey(episode.id, cutKind)] ||
+      (cutKind === 'story' &&
+        episode.storyCut?.isSynthetic &&
+        downloadedMap[makeOfflineKey(episode.id, 'full')])
+  );
+}
+
 function getHeroEyebrow(hasPlayHistory: boolean, nextLabel: string | null): string {
   if (!hasPlayHistory) {
     if (nextLabel === 'Latest episode') return 'Latest episode';
@@ -112,10 +132,18 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
 
   const showUpNextHero = Boolean(nextEpisode && nextPreferredCut);
   const primaryNextCut: CutKind = nextPreferredCut ?? 'full';
+  const alternateNextCut: CutKind | null =
+    showUpNextHero && nextEpisode?.fullCut && nextEpisode?.storyCut
+      ? primaryNextCut === 'story'
+        ? 'full'
+        : 'story'
+      : null;
   const nextEpTag = nextEpisode
     ? formatEpisodeOrderLabel(nextEpisode.episodeOrder, nextEpisode.episodeOrderEnd)
     : null;
   const nextPrimaryDuration = nextEpisode ? getCutDurationLabel(nextEpisode, primaryNextCut) : '';
+  const nextAlternateDuration =
+    nextEpisode && alternateNextCut ? getCutDurationLabel(nextEpisode, alternateNextCut) : '';
 
   const isNextPrimaryPlaying = Boolean(
     nextEpisode &&
@@ -123,18 +151,40 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
       activeCutKind === primaryNextCut &&
       isPlaying
   );
-  const primaryNextOffline = Boolean(
+  const isNextAlternatePlaying = Boolean(
     nextEpisode &&
-      (downloadedMap[makeOfflineKey(nextEpisode.id, primaryNextCut)] ||
-        (primaryNextCut === 'story' &&
-          nextEpisode.storyCut?.isSynthetic &&
-          downloadedMap[makeOfflineKey(nextEpisode.id, 'full')]))
+      alternateNextCut &&
+      activeEpisodeId === nextEpisode.id &&
+      activeCutKind === alternateNextCut &&
+      isPlaying
   );
-  const currentOffline = Boolean(
-    downloadedMap[makeOfflineKey(currentEpisode.id, currentCutKind)] ||
-      (currentCutKind === 'story' &&
-        currentEpisode.storyCut?.isSynthetic &&
-        downloadedMap[makeOfflineKey(currentEpisode.id, 'full')])
+  const primaryNextOffline = Boolean(
+    nextEpisode && isCutSavedOffline(nextEpisode, primaryNextCut, downloadedMap)
+  );
+  const alternateNextOffline = Boolean(
+    nextEpisode &&
+      alternateNextCut &&
+      isCutSavedOffline(nextEpisode, alternateNextCut, downloadedMap)
+  );
+
+  const alternateCurrentCut: CutKind | null =
+    currentEpisode.fullCut && currentEpisode.storyCut
+      ? currentCutKind === 'story'
+        ? 'full'
+        : 'story'
+      : null;
+  const currentAlternateDuration = alternateCurrentCut
+    ? getCutDurationLabel(currentEpisode, alternateCurrentCut)
+    : '';
+  const isCurrentAlternatePlaying = Boolean(
+    alternateCurrentCut &&
+      activeEpisodeId === currentEpisode.id &&
+      activeCutKind === alternateCurrentCut &&
+      isPlaying
+  );
+  const currentOffline = isCutSavedOffline(currentEpisode, currentCutKind, downloadedMap);
+  const alternateCurrentOffline = Boolean(
+    alternateCurrentCut && isCutSavedOffline(currentEpisode, alternateCurrentCut, downloadedMap)
   );
 
   const heroEpisode = showUpNextHero && nextEpisode ? nextEpisode : currentEpisode;
@@ -273,37 +323,77 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
               </h3>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onPlayCut(nextEpisode, primaryNextCut)}
-              aria-label={`${
-                isNextPrimaryPlaying ? 'Pause' : 'Play'
-              } ${nextEpisode.displayTitle} (${getCutLabel(nextEpisode, primaryNextCut)})${primaryNextOffline ? ' (saved offline)' : ''}`}
-              className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0] sm:w-auto sm:min-w-[196px] ${
-                primaryNextCut === 'story' || isNextPrimaryPlaying
-                  ? 'bg-[#E3C578] text-[#0B0914] hover:bg-[#EDD493]'
-                  : 'bg-[#A288D9] text-[#090711] hover:bg-[#B49EE0]'
-              }`}
-            >
-              {isNextPrimaryPlaying ? (
-                <>
-                  <Pause className="h-4 w-4 fill-current" />
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4 fill-current" />
-                  <span>Play {getCutLabel(nextEpisode, primaryNextCut)}</span>
-                </>
+            <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+              <button
+                type="button"
+                onClick={() => onPlayCut(nextEpisode, primaryNextCut)}
+                aria-label={`${
+                  isNextPrimaryPlaying ? 'Pause' : 'Play'
+                } ${nextEpisode.displayTitle} (${getCutLabel(nextEpisode, primaryNextCut)})${primaryNextOffline ? ' (saved offline)' : ''}`}
+                className={`inline-flex min-h-[44px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0] sm:flex-initial sm:px-5 ${
+                  alternateNextCut ? 'sm:min-w-[164px]' : 'sm:min-w-[196px]'
+                } ${
+                  primaryNextCut === 'story' || isNextPrimaryPlaying
+                    ? 'bg-[#E3C578] text-[#0B0914] hover:bg-[#EDD493]'
+                    : 'bg-[#A288D9] text-[#090711] hover:bg-[#B49EE0]'
+                }`}
+              >
+                {isNextPrimaryPlaying ? (
+                  <>
+                    <Pause className="h-4 w-4 fill-current" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4 fill-current" />
+                    <span>Play {getCutLabel(nextEpisode, primaryNextCut)}</span>
+                  </>
+                )}
+                {primaryNextOffline && (
+                  <span
+                    aria-hidden="true"
+                    title="Saved offline"
+                    className="h-1.5 w-1.5 rounded-full bg-[#090711]/75"
+                  />
+                )}
+              </button>
+
+              {alternateNextCut && (
+                <button
+                  type="button"
+                  onClick={() => onPlayCut(nextEpisode, alternateNextCut)}
+                  aria-label={`${
+                    isNextAlternatePlaying ? 'Pause' : 'Play'
+                  } ${nextEpisode.displayTitle} (${getCutLabel(nextEpisode, alternateNextCut)})${alternateNextOffline ? ' (saved offline)' : ''}`}
+                  title={`Play ${getCutLabel(nextEpisode, alternateNextCut)}${nextAlternateDuration ? ` (${nextAlternateDuration})` : ''}`}
+                  className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                    isNextAlternatePlaying
+                      ? alternateNextCut === 'story'
+                        ? 'border-[#E3C578]/60 bg-[#E3C578] text-[#0B0914]'
+                        : 'border-[#A288D9]/60 bg-[#A288D9] text-[#090711]'
+                      : alternateNextCut === 'story'
+                        ? 'border-[#E3C578]/30 bg-[#151126] text-[#E3C578] hover:border-[#E3C578]/60 hover:bg-[#1E1836]'
+                        : 'border-[#B6A5E0]/20 bg-[#151126] text-[#D3CCE3] hover:border-[#A288D9]/55 hover:bg-[#1E1836] hover:text-white'
+                  }`}
+                >
+                  {isNextAlternatePlaying ? (
+                    <Pause className="h-3.5 w-3.5 fill-current" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                  )}
+                  <span>{getCompactCutLabel(nextEpisode, alternateNextCut)}</span>
+                  {alternateNextOffline && (
+                    <span
+                      aria-hidden="true"
+                      title="Saved offline"
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isNextAlternatePlaying ? 'bg-[#090711]/75' : 'bg-[#7FB3D5]'
+                      }`}
+                    />
+                  )}
+                </button>
               )}
-              {primaryNextOffline && (
-                <span
-                  aria-hidden="true"
-                  title="Saved offline"
-                  className="h-1.5 w-1.5 rounded-full bg-[#090711]/75"
-                />
-              )}
-            </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -383,50 +473,90 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={() =>
-                  isCurrentInProgress || isCurrentPlaying
-                    ? onPlayCut(currentEpisode, currentCutKind)
-                    : onRestartCut(currentEpisode, currentCutKind)
-                }
-                aria-label={`${
-                  isCurrentPlaying
-                    ? 'Pause'
-                    : isCurrentInProgress
-                      ? 'Resume'
-                      : 'Play again'
-                } ${currentEpisode.displayTitle}`}
-                className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 py-2.5 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0] sm:w-auto sm:min-w-[196px] ${
-                  currentCutKind === 'story' || isCurrentPlaying
-                    ? 'bg-[#E3C578] text-[#0B0914] hover:bg-[#EDD493]'
-                    : 'bg-[#A288D9] text-[#090711] hover:bg-[#B49EE0]'
-                }`}
-              >
-                {isCurrentPlaying ? (
-                  <>
-                    <Pause className="h-4 w-4 fill-current" />
-                    <span>Pause</span>
-                  </>
-                ) : isCurrentInProgress ? (
-                  <>
-                    <Play className="h-4 w-4 fill-current" />
-                    <span>Resume {getCutLabel(currentEpisode, currentCutKind)}</span>
-                  </>
-                ) : (
-                  <>
-                    <RotateCcw className="h-4 w-4" />
-                    <span>Play again</span>
-                  </>
+              <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+                <button
+                  type="button"
+                  onClick={() =>
+                    isCurrentInProgress || isCurrentPlaying
+                      ? onPlayCut(currentEpisode, currentCutKind)
+                      : onRestartCut(currentEpisode, currentCutKind)
+                  }
+                  aria-label={`${
+                    isCurrentPlaying
+                      ? 'Pause'
+                      : isCurrentInProgress
+                        ? 'Resume'
+                        : 'Play again'
+                  } ${currentEpisode.displayTitle}`}
+                  className={`inline-flex min-h-[44px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-sm font-semibold shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0] sm:flex-initial sm:px-5 ${
+                    alternateCurrentCut ? 'sm:min-w-[164px]' : 'sm:min-w-[196px]'
+                  } ${
+                    currentCutKind === 'story' || isCurrentPlaying
+                      ? 'bg-[#E3C578] text-[#0B0914] hover:bg-[#EDD493]'
+                      : 'bg-[#A288D9] text-[#090711] hover:bg-[#B49EE0]'
+                  }`}
+                >
+                  {isCurrentPlaying ? (
+                    <>
+                      <Pause className="h-4 w-4 fill-current" />
+                      <span>Pause</span>
+                    </>
+                  ) : isCurrentInProgress ? (
+                    <>
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>Resume {getCutLabel(currentEpisode, currentCutKind)}</span>
+                    </>
+                  ) : (
+                    <>
+                      <RotateCcw className="h-4 w-4" />
+                      <span>Play again</span>
+                    </>
+                  )}
+                  {currentOffline && (
+                    <span
+                      aria-hidden="true"
+                      title="Saved offline"
+                      className="h-1.5 w-1.5 rounded-full bg-[#090711]/75"
+                    />
+                  )}
+                </button>
+
+                {alternateCurrentCut && (
+                  <button
+                    type="button"
+                    onClick={() => onPlayCut(currentEpisode, alternateCurrentCut)}
+                    aria-label={`${
+                      isCurrentAlternatePlaying ? 'Pause' : 'Play'
+                    } ${currentEpisode.displayTitle} (${getCutLabel(currentEpisode, alternateCurrentCut)})${alternateCurrentOffline ? ' (saved offline)' : ''}`}
+                    title={`Play ${getCutLabel(currentEpisode, alternateCurrentCut)}${currentAlternateDuration ? ` (${currentAlternateDuration})` : ''}`}
+                    className={`inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                      isCurrentAlternatePlaying
+                        ? alternateCurrentCut === 'story'
+                          ? 'border-[#E3C578]/60 bg-[#E3C578] text-[#0B0914]'
+                          : 'border-[#A288D9]/60 bg-[#A288D9] text-[#090711]'
+                        : alternateCurrentCut === 'story'
+                          ? 'border-[#E3C578]/30 bg-[#151126] text-[#E3C578] hover:border-[#E3C578]/60 hover:bg-[#1E1836]'
+                          : 'border-[#B6A5E0]/20 bg-[#151126] text-[#D3CCE3] hover:border-[#A288D9]/55 hover:bg-[#1E1836] hover:text-white'
+                    }`}
+                  >
+                    {isCurrentAlternatePlaying ? (
+                      <Pause className="h-3.5 w-3.5 fill-current" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5 fill-current" />
+                    )}
+                    <span>{getCompactCutLabel(currentEpisode, alternateCurrentCut)}</span>
+                    {alternateCurrentOffline && (
+                      <span
+                        aria-hidden="true"
+                        title="Saved offline"
+                        className={`h-1.5 w-1.5 rounded-full ${
+                          isCurrentAlternatePlaying ? 'bg-[#090711]/75' : 'bg-[#7FB3D5]'
+                        }`}
+                      />
+                    )}
+                  </button>
                 )}
-                {currentOffline && (
-                  <span
-                    aria-hidden="true"
-                    title="Saved offline"
-                    className="h-1.5 w-1.5 rounded-full bg-[#090711]/75"
-                  />
-                )}
-              </button>
+              </div>
             </div>
           </div>
         )
