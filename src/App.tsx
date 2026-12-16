@@ -117,7 +117,8 @@ export default function App() {
   const player = useBedtimePlayer(
     allPlayableEpisodes,
     homeRecentEpisodes,
-    offline.downloadedVersion
+    offline.downloadedVersion,
+    offline.downloadedMap
   );
 
   const detailEpisode = useMemo(() => {
