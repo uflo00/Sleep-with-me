@@ -81,9 +81,7 @@ export const EpisodeRow = memo(function EpisodeRow({
       ? episode.series === 'All Intros Compilations'
         ? 'All Intros'
         : 'All-Night'
-      : episode.feedOrigin === 'bonus'
-        ? 'Bonus Full'
-        : 'Full';
+      : 'Full';
   const storyLabel = getCutLabel(episode, 'story');
 
   const fullPlaying = isCurrentEp && activeCutKind === 'full' && isPlaying;
@@ -294,29 +292,35 @@ export const EpisodeRow = memo(function EpisodeRow({
         </div>
 
         {/* Right: Per-Episode Cut Switcher (Remaster/Full vs Story Only vs Original) + Offline button */}
-        <div className="flex shrink-0 items-center gap-2 self-stretch sm:self-center">
-          <div className="inline-flex flex-1 flex-wrap items-center gap-1 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 sm:flex-initial">
+        <div className="flex shrink-0 items-center gap-1.5 self-stretch sm:gap-2 sm:self-center">
+          <div
+            className={`inline-flex min-w-0 flex-1 items-center gap-1 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 sm:flex-initial ${
+              episode.originalCut ? 'flex-wrap' : 'flex-nowrap'
+            }`}
+          >
             {episode.fullCut ? (
               <button
                 type="button"
                 onClick={() => onPlayCut(episode, 'full')}
                 aria-label={`${fullPlaying ? 'Pause' : 'Play'} ${fullLabel} — ${episode.displayTitle}${fullOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={fullPlaying}
-                className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
+                className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial sm:shrink-0 sm:gap-2 sm:px-3 ${
+                  episode.originalCut ? 'shrink-0' : 'min-w-0'
+                } ${
                   isCurrentEp && activeCutKind === 'full'
                     ? 'bg-[#A288D9] text-[#090711]'
                     : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
                 {fullPlaying ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" />
+                  <Pause className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
                 ) : (
-                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <Play className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
                 )}
                 <span>{fullLabel}</span>
                 {episode.fullCut.durationLabel && (
                   <span
-                    className={`font-mono-nums ${
+                    className={`font-mono-nums text-[11px] sm:text-xs ${
                       isCurrentEp && activeCutKind === 'full'
                         ? 'text-[#090711]/80'
                         : 'text-[#8C82A6]'
@@ -328,14 +332,14 @@ export const EpisodeRow = memo(function EpisodeRow({
                 {fullOffline && (
                   <span
                     aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                       isCurrentEp && activeCutKind === 'full' ? 'bg-[#090711]' : 'bg-[#7FB3D5]'
                     }`}
                   />
                 )}
               </button>
             ) : (
-              <span className="whitespace-nowrap px-3 py-2 text-xs text-[#6C6384]">
+              <span className="min-w-0 flex-1 whitespace-nowrap px-2 py-2 text-center text-xs text-[#6C6384] sm:flex-initial sm:px-3">
                 No full cut
               </span>
             )}
@@ -346,21 +350,23 @@ export const EpisodeRow = memo(function EpisodeRow({
                 onClick={() => onPlayCut(episode, 'story')}
                 aria-label={`${storyPlaying ? 'Pause' : 'Play'} ${storyLabel} — ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={storyPlaying}
-                className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
+                className={`inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial sm:shrink-0 sm:gap-2 sm:px-3 ${
+                  episode.originalCut ? 'shrink-0' : 'min-w-0'
+                } ${
                   isCurrentEp && activeCutKind === 'story'
                     ? 'bg-[#E3C578] text-[#0B0914]'
                     : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
                 {storyPlaying ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" />
+                  <Pause className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
                 ) : (
-                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <Play className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
                 )}
                 <span>{storyLabel}</span>
                 {episode.storyCut.durationLabel && (
                   <span
-                    className={`font-mono-nums ${
+                    className={`font-mono-nums text-[11px] sm:text-xs ${
                       isCurrentEp && activeCutKind === 'story'
                         ? 'text-[#0B0914]/80'
                         : 'text-[#8C82A6]'
@@ -372,14 +378,14 @@ export const EpisodeRow = memo(function EpisodeRow({
                 {storyOffline && (
                   <span
                     aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                       isCurrentEp && activeCutKind === 'story' ? 'bg-[#0B0914]' : 'bg-[#7FB3D5]'
                     }`}
                   />
                 )}
               </button>
             ) : (
-              <span className="whitespace-nowrap px-3 py-2 text-xs text-[#6C6384]">
+              <span className="min-w-0 flex-1 whitespace-nowrap px-2 py-2 text-center text-xs text-[#6C6384] sm:flex-initial sm:px-3">
                 No story cut
               </span>
             )}
@@ -390,21 +396,21 @@ export const EpisodeRow = memo(function EpisodeRow({
                 onClick={() => onPlayCut(episode, 'original')}
                 aria-label={`${originalPlaying ? 'Pause' : 'Play'} Original — ${episode.displayTitle}${originalOffline ? ' (saved offline)' : ''}`}
                 aria-pressed={originalPlaying}
-                className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
+                className={`inline-flex min-h-[40px] flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial sm:gap-2 sm:px-3 ${
                   isCurrentEp && activeCutKind === 'original'
                     ? 'bg-[#C9C1DC] text-[#0B0914]'
                     : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
               >
                 {originalPlaying ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" />
+                  <Pause className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
                 ) : (
-                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <Play className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
                 )}
                 <span>Original</span>
                 {episode.originalCut.durationLabel && (
                   <span
-                    className={`font-mono-nums ${
+                    className={`font-mono-nums text-[11px] sm:text-xs ${
                       isCurrentEp && activeCutKind === 'original'
                         ? 'text-[#0B0914]/80'
                         : 'text-[#8C82A6]'
@@ -416,7 +422,7 @@ export const EpisodeRow = memo(function EpisodeRow({
                 {originalOffline && (
                   <span
                     aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                       isCurrentEp && activeCutKind === 'original' ? 'bg-[#0B0914]' : 'bg-[#7FB3D5]'
                     }`}
                   />
