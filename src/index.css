@@ -67,10 +67,37 @@
   animation-timing-function: var(--ease-calm);
 }
 
+/* Shared-element card surface expansion (EpisodeRow / SeriesEpisodeItem <-> EpisodeDetailView hero) */
+::view-transition-group(shared-card) {
+  z-index: 20;
+  animation-duration: 300ms;
+  animation-timing-function: var(--ease-calm);
+  overflow: hidden;
+  border-radius: 16px;
+  background-color: #100e1b;
+}
+
+::view-transition-old(shared-card),
+::view-transition-new(shared-card) {
+  width: 100%;
+  height: auto;
+  object-fit: none;
+  object-position: top left;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(shared-card) {
+  animation: vt-fade-out 160ms var(--ease-calm) both;
+}
+
+::view-transition-new(shared-card) {
+  animation: vt-fade-in 240ms var(--ease-calm) both;
+}
+
 /* Shared-element cover artwork morph (Episode & Series covers) */
 ::view-transition-group(shared-artwork) {
   z-index: 25;
-  animation-duration: 280ms;
+  animation-duration: 300ms;
   animation-timing-function: var(--ease-calm);
 }
 

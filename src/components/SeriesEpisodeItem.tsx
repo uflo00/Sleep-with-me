@@ -10,6 +10,7 @@ import type {
 import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
 import { formatEpisodeOrderLabel, getCutLabel } from '../lib/format';
 import { makeOfflineKey } from '../lib/offlinePlanner';
+import { makeEpisodeMorphKey } from '../lib/viewTransitions';
 import { EpisodeLink } from './EpisodeLink';
 import { OfflineDownloadButton } from './OfflineDownloadButton';
 
@@ -80,6 +81,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
 
   return (
     <article
+      data-vt-card={makeEpisodeMorphKey(episode.id)}
       className={`overflow-hidden rounded-xl border transition-colors ${
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'

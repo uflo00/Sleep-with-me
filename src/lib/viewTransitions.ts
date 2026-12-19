@@ -70,13 +70,13 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-function findVisibleMorphElement(morphKey: string): HTMLElement | null {
-  if (typeof document === 'undefined' || !morphKey) return null;
+function findVisibleElementByAttr(attr: string, value: string): HTMLElement | null {
+  if (typeof document === 'undefined' || !value) return null;
   const escaped =
     typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
-      ? CSS.escape(morphKey)
-      : morphKey.replace(/["\\]/g, '\\$&');
-  const candidates = document.querySelectorAll<HTMLElement>(`[data-vt-key="${escaped}"]`);
+      ? CSS.escape(value)
+      : value.replace(/["\\]/g, '\\$&');
+  const candidates = document.querySelectorAll<HTMLElement>(`[${attr}="${escaped}"]`);
   for (const el of candidates) {
     const rect = el.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
@@ -86,19 +86,26 @@ function findVisibleMorphElement(morphKey: string): HTMLElement | null {
   return null;
 }
 
-let activeMorphEl: HTMLElement | null = null;
+const activeMorphEls: HTMLElement[] = [];
 
-function clearActiveMorph(): void {
-  if (activeMorphEl) {
-    activeMorphEl.style.viewTransitionName = '';
-    activeMorphEl = null;
+function registerMorphEl(el: HTMLElement | null, name: string): HTMLElement | null {
+  if (!el) return null;
+  el.style.viewTransitionName = name;
+  activeMorphEls.push(el);
+  return el;
+}
+
+function clearActiveMorphs(): void {
+  while (activeMorphEls.length > 0) {
+    const el = activeMorphEls.pop();
+    if (el) el.style.viewTransitionName = '';
   }
 }
 
 /**
  * Runs a React state update inside the browser's native View Transitions API
  * (`document.startViewTransition`) with directional transition types and optional
- * single-target shared-element morphing (`view-transition-name: shared-artwork`).
+ * single-target shared-element morphing (`shared-artwork` + `shared-card`).
  *
  * Gracefully degrades to a synchronous update when unsupported or when the user
  * prefers reduced motion.
@@ -121,16 +128,20 @@ export function startAppViewTransition(
   const direction = options.direction ?? 'crossfade';
   const morphKey = options.morphKey ?? null;
 
-  clearActiveMorph();
+  clearActiveMorphs();
 
-  // Tag only the single visible source element right before the old-state snapshot
-  let sourceMorphEl: HTMLElement | null = null;
+  // Tag only the single visible source element(s) right before the old-state snapshot
+  let sourceArtEl: HTMLElement | null = null;
+  let sourceCardEl: HTMLElement | null = null;
   if (morphKey) {
-    sourceMorphEl = findVisibleMorphElement(morphKey);
-    if (sourceMorphEl) {
-      sourceMorphEl.style.viewTransitionName = 'shared-artwork';
-      activeMorphEl = sourceMorphEl;
-    }
+    sourceArtEl = registerMorphEl(
+      findVisibleElementByAttr('data-vt-key', morphKey),
+      'shared-artwork'
+    );
+    sourceCardEl = registerMorphEl(
+      findVisibleElementByAttr('data-vt-card', morphKey),
+      'shared-card'
+    );
   }
 
   const root = document.documentElement;
@@ -139,17 +150,17 @@ export function startAppViewTransition(
   const performUpdate = () => {
     flushSync(update);
 
-    // Clear the old node's name (if still mounted) and tag the destination node
-    if (sourceMorphEl) {
-      sourceMorphEl.style.viewTransitionName = '';
-    }
-    activeMorphEl = null;
+    // Clear old names before tagging the destination elements
+    if (sourceArtEl) sourceArtEl.style.viewTransitionName = '';
+    if (sourceCardEl) sourceCardEl.style.viewTransitionName = '';
+    activeMorphEls.length = 0;
 
     if (morphKey) {
-      const targetMorphEl = findVisibleMorphElement(morphKey);
-      if (targetMorphEl) {
-        targetMorphEl.style.viewTransitionName = 'shared-artwork';
-        activeMorphEl = targetMorphEl;
+      if (sourceArtEl) {
+        registerMorphEl(findVisibleElementByAttr('data-vt-key', morphKey), 'shared-artwork');
+      }
+      if (sourceCardEl) {
+        registerMorphEl(findVisibleElementByAttr('data-vt-card', morphKey), 'shared-card');
       }
     }
   };
@@ -165,7 +176,7 @@ export function startAppViewTransition(
     try {
       transition = doc.startViewTransition(performUpdate);
     } catch {
-      clearActiveMorph();
+      clearActiveMorphs();
       delete root.dataset.vtDirection;
       update();
       return;
@@ -177,7 +188,7 @@ export function startAppViewTransition(
       // Aborted/skipped transitions are expected during rapid clicks
     })
     .finally(() => {
-      clearActiveMorph();
+      clearActiveMorphs();
       if (root.dataset.vtDirection === direction) {
         delete root.dataset.vtDirection;
       }

@@ -145,6 +145,7 @@ export const EpisodeRow = memo(function EpisodeRow({
 
   return (
     <article
+      data-vt-card={makeEpisodeMorphKey(episode.id)}
       className={`overflow-hidden rounded-xl border transition-colors ${
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'
