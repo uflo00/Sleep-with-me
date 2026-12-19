@@ -152,75 +152,140 @@ export const EpisodeRow = memo(function EpisodeRow({
       }`}
     >
       <div className="flex items-stretch">
-        {/* Full-card-height square left artwork with subtle non-Main feed badge */}
-        <div className="relative w-[108px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] min-[390px]:w-[116px] sm:w-[120px]">
-          <ArtworkImage
-            src={episode.artworkUrl}
-            fallbackSrc={episode.fallbackArtwork}
-            alt={`${episode.displayTitle} artwork`}
-            className={`h-full w-full aspect-square object-cover transition-opacity ${
-              isListened && !isCurrentEp ? 'opacity-75' : ''
-            }`}
-          />
-          {specialFeedBadge && (
-            <span
-              className={`pointer-events-none absolute bottom-1.5 left-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide backdrop-blur-sm ${getBadgeOverlayClass(
-                specialFeedBadge.tone
-              )}`}
-            >
-              {specialFeedBadge.label}
-            </span>
-          )}
-        </div>
+        {/* Full-card-height square left artwork — tapping opens the episode detail page */}
+        {onOpenEpisode ? (
+          <EpisodeLink
+            episode={episode}
+            onOpenEpisode={onOpenEpisode}
+            ariaLabel={`Open ${episode.displayTitle}`}
+            className="group relative block w-[108px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9] min-[390px]:w-[116px] sm:w-[120px]"
+          >
+            <ArtworkImage
+              src={episode.artworkUrl}
+              fallbackSrc={episode.fallbackArtwork}
+              alt={`${episode.displayTitle} artwork`}
+              className={`aspect-square h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
+                isListened && !isCurrentEp ? 'opacity-75' : ''
+              }`}
+            />
+            {specialFeedBadge && (
+              <span
+                className={`pointer-events-none absolute bottom-1.5 left-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide backdrop-blur-sm ${getBadgeOverlayClass(
+                  specialFeedBadge.tone
+                )}`}
+              >
+                {specialFeedBadge.label}
+              </span>
+            )}
+          </EpisodeLink>
+        ) : (
+          <div className="relative w-[108px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] min-[390px]:w-[116px] sm:w-[120px]">
+            <ArtworkImage
+              src={episode.artworkUrl}
+              fallbackSrc={episode.fallbackArtwork}
+              alt={`${episode.displayTitle} artwork`}
+              className={`aspect-square h-full w-full object-cover transition-opacity ${
+                isListened && !isCurrentEp ? 'opacity-75' : ''
+              }`}
+            />
+            {specialFeedBadge && (
+              <span
+                className={`pointer-events-none absolute bottom-1.5 left-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide backdrop-blur-sm ${getBadgeOverlayClass(
+                  specialFeedBadge.tone
+                )}`}
+              >
+                {specialFeedBadge.label}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Right column: Header + Play Switcher */}
         <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 px-2.5 py-2.5 min-[390px]:px-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-3">
           {/* Header: Series eyebrow, Title + compact checkmark, Season/Ep + Date + Notes */}
           <div className="flex min-w-0 flex-1 items-start justify-between gap-1.5 min-[390px]:gap-2">
             <div className="min-w-0 flex-1">
-              {/* Series eyebrow (no #number, no Main Feed clutter) */}
-              <div className="flex min-w-0 items-center gap-1 text-[11px] text-[#7D7496] sm:text-xs">
-                <button
-                  type="button"
-                  onClick={() => onSelectSeries(episode.series)}
-                  className="min-w-0 truncate rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+              {/* Mobile: entire eyebrow + title taps cleanly into the Episode Detail page */}
+              {onOpenEpisode ? (
+                <EpisodeLink
+                  episode={episode}
+                  onOpenEpisode={onOpenEpisode}
+                  className="block rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] sm:hidden"
                 >
-                  {episode.series}
-                </button>
-                {showSubSeries && (
-                  <span className="truncate text-[#7D7496]">· {episode.subSeries}</span>
-                )}
-              </div>
-
-              {/* Title + compact listened checkmark */}
-              <div className="mt-0.5 flex items-center gap-1.5">
-                <h3
-                  className={`line-clamp-2 text-[14px] font-semibold leading-snug sm:text-[15px] ${
-                    isListened && !isCurrentEp ? 'text-[#B5AEC9]' : 'text-[#ECE8F6]'
-                  }`}
-                >
-                  {onOpenEpisode ? (
-                    <EpisodeLink
-                      episode={episode}
-                      onOpenEpisode={onOpenEpisode}
-                      className="rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                  <div className="flex min-w-0 items-center gap-1 text-[11px] text-[#7D7496]">
+                    <span className="min-w-0 truncate font-medium text-[#B8A3E3]">
+                      {episode.series}
+                    </span>
+                    {showSubSeries && (
+                      <span className="truncate text-[#7D7496]">· {episode.subSeries}</span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-1.5">
+                    <h3
+                      className={`line-clamp-2 text-[14px] font-semibold leading-snug ${
+                        isListened && !isCurrentEp ? 'text-[#B5AEC9]' : 'text-[#ECE8F6]'
+                      }`}
                     >
                       {episode.displayTitle}
-                    </EpisodeLink>
-                  ) : (
-                    episode.displayTitle
-                  )}
-                </h3>
-                {isListened && (
-                  <span
-                    title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
-                    aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
-                    className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[#7EC8B0]"
+                    </h3>
+                    {isListened && (
+                      <span
+                        title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                        aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                        className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[#7EC8B0]"
+                      >
+                        <Check className="h-3 w-3 shrink-0 stroke-[2.75]" aria-hidden="true" />
+                        {listenCount >= 2 && <span>{listenCount}×</span>}
+                      </span>
+                    )}
+                  </div>
+                </EpisodeLink>
+              ) : null}
+
+              {/* Desktop (or fallback without onOpenEpisode): separate clickable series + episode link */}
+              <div className={onOpenEpisode ? 'hidden sm:block' : 'block'}>
+                <div className="flex min-w-0 items-center gap-1 text-[11px] text-[#7D7496] sm:text-xs">
+                  <button
+                    type="button"
+                    onClick={() => onSelectSeries(episode.series)}
+                    className="min-w-0 truncate rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                   >
-                    <Check className="h-3 w-3 shrink-0 stroke-[2.75]" aria-hidden="true" />
-                    {listenCount >= 2 && <span>{listenCount}×</span>}
-                  </span>
-                )}
+                    {episode.series}
+                  </button>
+                  {showSubSeries && (
+                    <span className="truncate text-[#7D7496]">· {episode.subSeries}</span>
+                  )}
+                </div>
+
+                <div className="mt-0.5 flex items-center gap-1.5">
+                  <h3
+                    className={`line-clamp-2 text-[14px] font-semibold leading-snug sm:text-[15px] ${
+                      isListened && !isCurrentEp ? 'text-[#B5AEC9]' : 'text-[#ECE8F6]'
+                    }`}
+                  >
+                    {onOpenEpisode ? (
+                      <EpisodeLink
+                        episode={episode}
+                        onOpenEpisode={onOpenEpisode}
+                        className="rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                      >
+                        {episode.displayTitle}
+                      </EpisodeLink>
+                    ) : (
+                      episode.displayTitle
+                    )}
+                  </h3>
+                  {isListened && (
+                    <span
+                      title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                      aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                      className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[#7EC8B0]"
+                    >
+                      <Check className="h-3 w-3 shrink-0 stroke-[2.75]" aria-hidden="true" />
+                      {listenCount >= 2 && <span>{listenCount}×</span>}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Season/Ep + single most-recent date + Notes toggle */}
