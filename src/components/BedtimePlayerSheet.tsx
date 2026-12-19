@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type RefObject } from 'react';
 import {
   ChevronDown,
   Gauge,
@@ -21,7 +21,7 @@ import {
 } from '../lib/format';
 import { ArtworkImage } from './ArtworkImage';
 import { Collapsible } from './Collapsible';
-import { ModalDialog } from './ModalDialog';
+import { ModalDialog, type ModalDialogDragHandle } from './ModalDialog';
 
 export type PlayerDrawerPanel = 'timer' | 'speed' | 'cut' | 'queue';
 
@@ -40,6 +40,8 @@ interface BedtimePlayerSheetProps {
   isOpen: boolean;
   initialDrawer?: PlayerDrawerPanel | null;
   onClose: () => void;
+  onDragOpen?: () => void;
+  dragHandleRef?: RefObject<ModalDialogDragHandle | null>;
   episode: UnifiedEpisode;
   cutKind: CutKind;
   hasRemaster: boolean;
@@ -73,6 +75,8 @@ export function BedtimePlayerSheet({
   isOpen,
   initialDrawer = null,
   onClose,
+  onDragOpen,
+  dragHandleRef,
   episode,
   cutKind,
   hasRemaster,
@@ -108,6 +112,8 @@ export function BedtimePlayerSheet({
     if (isOpen) {
       setActiveDrawer(initialDrawer);
       if (initialDrawer) setRenderedDrawer(initialDrawer);
+    } else {
+      setActiveDrawer(null);
     }
   }, [isOpen, initialDrawer]);
 
@@ -177,6 +183,9 @@ export function BedtimePlayerSheet({
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
+      onDragOpen={onDragOpen}
+      dragHandleRef={dragHandleRef}
+      keepMounted={true}
       variant="sheet"
       draggable={true}
       ariaLabel="Bedtime player controls"

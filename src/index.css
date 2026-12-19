@@ -208,6 +208,7 @@
 
 dialog.swm-dialog {
   display: none;
+  overflow: clip;
   --drag-progress: 0;
 }
 
@@ -248,7 +249,7 @@ dialog.swm-dialog[data-dragging="true"] .swm-dialog-panel {
 }
 
 dialog.swm-dialog-sheet .swm-dialog-panel {
-  opacity: 0.4;
+  opacity: 1;
   transform: translateY(100%);
 }
 
@@ -257,15 +258,32 @@ dialog.swm-dialog-modal .swm-dialog-panel {
   transform: translateY(14px) scale(0.96);
 }
 
-dialog.swm-dialog[open][data-open="true"] .swm-dialog-panel {
+@media (min-width: 640px) {
+  dialog.swm-dialog-sheet .swm-dialog-panel {
+    opacity: 0;
+    transform: translateY(18px) scale(0.97);
+  }
+}
+
+dialog.swm-dialog-sheet[open][data-open="true"] .swm-dialog-panel {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+dialog.swm-dialog-modal[open][data-open="true"] .swm-dialog-panel {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
 
 @media (min-width: 640px) {
-  dialog.swm-dialog-sheet .swm-dialog-panel {
+  dialog.swm-dialog-sheet[open][data-open="true"] .swm-dialog-panel {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+
+  dialog.swm-dialog-sheet[data-drag-dismiss="true"] .swm-dialog-panel {
     opacity: 0;
-    transform: translateY(20px) scale(0.97);
+    transform: translateY(100dvh) scale(1);
   }
 }
 

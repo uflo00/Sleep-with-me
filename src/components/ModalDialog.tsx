@@ -1,27 +1,47 @@
 import {
+  useCallback,
   useEffect,
+  useImperativeHandle,
   useRef,
   useState,
-  type CSSProperties,
   type MouseEvent,
   type ReactNode,
+  type RefObject,
 } from 'react';
+
+export interface ModalDialogDragHandle {
+  /** Begin a live upward drag from closed state (e.g. mini-player bar -> full sheet). */
+  beginOpenDrag: () => void;
+  /** Update the live upward drag delta (`dy <= 0` moves sheet up from bottom toward 0). */
+  updateOpenDrag: (dy: number) => void;
+  /** Finish the drag and snap smoothly to whichever state is closer (open or closed). */
+  endOpenDrag: (velocityY: number) => void;
+}
 
 interface ModalDialogProps {
   isOpen: boolean;
   onClose?: () => void;
+  /** Called when an external upward drag (via `dragHandleRef`) snaps into the open state. */
+  onDragOpen?: () => void;
   ariaLabel?: string;
   ariaLabelledBy?: string;
   backdropClassName?: string;
   containerClassName?: string;
   /** Optional animation style: bottom sheet glide vs centered scale dialog (auto-inferred if omitted). */
   variant?: 'sheet' | 'modal';
-  /** Allow dragging bottom sheets downward to dismiss (defaults to true for sheet variant when onClose is provided). */
+  /** Allow dragging bottom sheets bidirectionally to dismiss/snap (defaults to true for sheet variant when onClose is provided). */
   draggable?: boolean;
+  /** Keep the closed `<dialog>` mounted (`display: none`) so external gestures can open it synchronously on frame 1. */
+  keepMounted?: boolean;
+  /** Optional imperative handle allowing an external element (like the mini-player bar) to drag the sheet open 1:1. */
+  dragHandleRef?: RefObject<ModalDialogDragHandle | null>;
   children: ReactNode;
 }
 
+type DialogPhase = 'closed' | 'opening-drag' | 'open' | 'closing';
+
 const DRAG_IGNORE_SELECTOR = 'input, textarea, select, [data-no-drag]';
+const FLICK_VELOCITY_PX_PER_MS = 0.55;
 
 function prefersReducedMotion(): boolean {
   return (
@@ -31,31 +51,60 @@ function prefersReducedMotion(): boolean {
   );
 }
 
+function getCurrentTranslateY(el: HTMLElement): number {
+  if (typeof window === 'undefined') return 0;
+  const transform = window.getComputedStyle(el).transform;
+  if (!transform || transform === 'none') return 0;
+  try {
+    if (typeof DOMMatrixReadOnly !== 'undefined') {
+      return new DOMMatrixReadOnly(transform).m42;
+    }
+  } catch {
+    // fallback below
+  }
+  const match = transform.match(/matrix\([^,]+,[^,]+,[^,]+,[^,]+,[^,]+,\s*([^)]+)\)/);
+  return match ? Number.parseFloat(match[1]) || 0 : 0;
+}
+
 /**
- * Modern native HTML `<dialog>` modal / draggable bottom sheet using `showModal()`
- * (Top Layer, native `::backdrop`, native focus trapping, and Escape dismissal)
- * with frame-synced enter/exit transitions and 1:1 touch/pointer drag-to-dismiss.
+ * Modern native HTML `<dialog>` modal / bidirectionally draggable bottom sheet using
+ * `showModal()` (Top Layer, native `::backdrop`, native Escape dismissal) with
+ * overflow-clip focus safety (preventing autofocus scroll overshoot/rebound) and
+ * imperative 60/120fps 1:1 drag tracking immune to React re-renders.
  */
 export function ModalDialog({
   isOpen,
   onClose,
+  onDragOpen,
   ariaLabel,
   ariaLabelledBy,
   backdropClassName = 'fixed inset-0 z-50 flex items-center justify-center bg-[#07060D]/80 p-4 backdrop-blur-md',
   containerClassName = '',
   variant,
   draggable,
+  keepMounted = false,
+  dragHandleRef,
   children,
 }: ModalDialogProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
+  const onDragOpenRef = useRef(onDragOpen);
   onCloseRef.current = onClose;
+  onDragOpenRef.current = onDragOpen;
 
-  const [rendered, setRendered] = useState(isOpen);
-  const [visible, setVisible] = useState(false);
-  const [dragOffsetY, setDragOffsetY] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
+  const [rendered, setRendered] = useState(isOpen || keepMounted);
+
+  const phaseRef = useRef<DialogPhase>('closed');
+  const openRaf1Ref = useRef<number>(0);
+  const openRaf2Ref = useRef<number>(0);
+  const closeCleanupRef = useRef<(() => void) | null>(null);
+  const prevBodyOverflowRef = useRef<string | null>(null);
+
+  // External open-drag session state
+  const openDragHeightRef = useRef<number>(0);
+  const openDragStartOffsetRef = useRef<number>(0);
+  const openDragCurrentOffsetRef = useRef<number>(0);
 
   // Infer bottom-sheet vs centered-modal motion when not explicitly specified
   const resolvedVariant: 'sheet' | 'modal' =
@@ -63,63 +112,84 @@ export function ModalDialog({
   const isSheet = resolvedVariant === 'sheet';
   const canDrag = (draggable ?? isSheet) && Boolean(onClose);
 
-  // Mount when opening
-  useEffect(() => {
-    if (isOpen) {
-      setRendered(true);
+  const lockBodyScroll = useCallback(() => {
+    if (prevBodyOverflowRef.current === null) {
+      prevBodyOverflowRef.current = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
     }
-  }, [isOpen]);
+  }, []);
 
-  // Orchestrate native showModal(), enter transition frame, and exit transition before close()
-  useEffect(() => {
+  const unlockBodyScroll = useCallback(() => {
+    if (prevBodyOverflowRef.current !== null) {
+      document.body.style.overflow = prevBodyOverflowRef.current;
+      prevBodyOverflowRef.current = null;
+    }
+  }, []);
+
+  const cancelPendingAnimations = useCallback(() => {
+    if (openRaf1Ref.current) {
+      window.cancelAnimationFrame(openRaf1Ref.current);
+      openRaf1Ref.current = 0;
+    }
+    if (openRaf2Ref.current) {
+      window.cancelAnimationFrame(openRaf2Ref.current);
+      openRaf2Ref.current = 0;
+    }
+    if (closeCleanupRef.current) {
+      closeCleanupRef.current();
+      closeCleanupRef.current = null;
+    }
+  }, []);
+
+  const ensureDialogOpen = useCallback((dialog: HTMLDialogElement) => {
+    if (!dialog.open) {
+      // Focus the <dialog> itself (at 0,0) instead of a child inside the off-screen
+      // translateY(100%) panel, preventing browsers from scrolling dialog.scrollTop
+      // down and causing an overshoot/rebound jump during the slide-up animation.
+      dialog.setAttribute('autofocus', '');
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+      }
+      dialog.scrollTop = 0;
+    }
+  }, []);
+
+  const finalizeClose = useCallback(() => {
     const dialog = dialogRef.current;
-    if (!dialog || !rendered) return;
-
-    if (isOpen) {
-      setDragOffsetY(0);
-      setIsDragging(false);
-
-      if (!dialog.open) {
-        if (typeof dialog.showModal === 'function') {
-          dialog.showModal();
-        } else {
-          dialog.setAttribute('open', '');
-        }
-      }
-
-      if (prefersReducedMotion()) {
-        setVisible(true);
-        return;
-      }
-
-      // Two animation frames guarantee the browser paints the initial off-screen transform
-      // before transitioning to data-open="true" (works reliably across Chrome, Safari, Firefox)
-      let raf2 = 0;
-      const raf1 = window.requestAnimationFrame(() => {
-        raf2 = window.requestAnimationFrame(() => {
-          setVisible(true);
-        });
-      });
-
-      return () => {
-        window.cancelAnimationFrame(raf1);
-        window.cancelAnimationFrame(raf2);
-      };
+    const panel = panelRef.current;
+    if (closeCleanupRef.current) {
+      closeCleanupRef.current();
+      closeCleanupRef.current = null;
     }
-
-    // Closing: animate out first while dialog stays in Top Layer, then call close() + unmount
-    setIsDragging(false);
-    setDragOffsetY(0);
-    setVisible(false);
-
-    const finalizeClose = () => {
+    if (dialog) {
+      dialog.dataset.open = 'false';
+      dialog.dataset.dragging = 'false';
+      dialog.dataset.dragDismiss = 'false';
+      dialog.style.setProperty('--drag-progress', '0');
       if (dialog.open) {
         dialog.close();
       }
+    }
+    if (panel) {
+      panel.style.transform = '';
+    }
+    phaseRef.current = 'closed';
+    unlockBodyScroll();
+    if (!keepMounted) {
       setRendered(false);
-    };
+    }
+  }, [keepMounted, unlockBodyScroll]);
 
-    if (prefersReducedMotion()) {
+  const scheduleFinalizeClose = useCallback(() => {
+    const panel = panelRef.current;
+    if (closeCleanupRef.current) {
+      closeCleanupRef.current();
+      closeCleanupRef.current = null;
+    }
+
+    if (prefersReducedMotion() || !panel) {
       finalizeClose();
       return;
     }
@@ -131,26 +201,203 @@ export function ModalDialog({
       finalizeClose();
     };
 
-    const panel = panelRef.current;
     const onTransitionEnd = (e: TransitionEvent) => {
       if (e.target === panel && e.propertyName === 'transform') {
         finishOnce();
       }
     };
 
-    panel?.addEventListener('transitionend', onTransitionEnd);
+    panel.addEventListener('transitionend', onTransitionEnd);
     const fallbackTimer = window.setTimeout(finishOnce, 340);
 
-    return () => {
-      panel?.removeEventListener('transitionend', onTransitionEnd);
+    closeCleanupRef.current = () => {
+      panel.removeEventListener('transitionend', onTransitionEnd);
       window.clearTimeout(fallbackTimer);
     };
-  }, [isOpen, rendered]);
+  }, [finalizeClose]);
 
-  // Native touch + mouse drag-to-dismiss on bottom sheets (non-passive touchmove prevents pull-to-refresh)
+  // Imperative bidirectional open-drag API for mini-player -> full-screen sheet
+  useImperativeHandle(
+    dragHandleRef,
+    () => ({
+      beginOpenDrag: () => {
+        const dialog = dialogRef.current;
+        const panel = panelRef.current;
+        if (!dialog || !panel) return;
+
+        cancelPendingAnimations();
+        const wasOpen = dialog.open;
+        const prevY = wasOpen ? Math.max(0, getCurrentTranslateY(panel)) : 0;
+
+        ensureDialogOpen(dialog);
+        lockBodyScroll();
+
+        const panelHeight = Math.max(panel.offsetHeight, Math.round(window.innerHeight * 0.65), 320);
+        const startOffset = wasOpen && prevY > 0 ? Math.min(panelHeight, prevY) : panelHeight;
+
+        openDragHeightRef.current = panelHeight;
+        openDragStartOffsetRef.current = startOffset;
+        openDragCurrentOffsetRef.current = startOffset;
+        phaseRef.current = 'opening-drag';
+
+        dialog.dataset.dragging = 'true';
+        dialog.dataset.dragDismiss = 'false';
+        dialog.dataset.open = 'true';
+        panel.style.transform = `translateY(${startOffset}px)`;
+        dialog.style.setProperty(
+          '--drag-progress',
+          String(Math.max(0, Math.min(1, startOffset / panelHeight)))
+        );
+      },
+
+      updateOpenDrag: (dy: number) => {
+        if (phaseRef.current !== 'opening-drag') return;
+        const dialog = dialogRef.current;
+        const panel = panelRef.current;
+        if (!dialog || !panel) return;
+
+        const panelHeight = openDragHeightRef.current || Math.max(panel.offsetHeight, 320);
+        const nextOffset = Math.max(
+          0,
+          Math.min(panelHeight, openDragStartOffsetRef.current + dy)
+        );
+        openDragCurrentOffsetRef.current = nextOffset;
+
+        panel.style.transform = `translateY(${nextOffset}px)`;
+        dialog.style.setProperty('--drag-progress', String(nextOffset / panelHeight));
+      },
+
+      endOpenDrag: (velocityY: number) => {
+        if (phaseRef.current !== 'opening-drag') return;
+        const dialog = dialogRef.current;
+        const panel = panelRef.current;
+        if (!dialog || !panel) return;
+
+        const panelHeight = openDragHeightRef.current || Math.max(panel.offsetHeight, 320);
+        const offsetY = openDragCurrentOffsetRef.current;
+        const midpoint = panelHeight * 0.5;
+
+        // Snap to whichever state is closer, respecting clear flick momentum
+        const shouldOpen =
+          velocityY < -FLICK_VELOCITY_PX_PER_MS
+            ? true
+            : velocityY > FLICK_VELOCITY_PX_PER_MS
+              ? false
+              : offsetY < midpoint;
+
+        // Flush the final dragged transform before re-enabling CSS transitions
+        void panel.offsetHeight;
+        dialog.dataset.dragging = 'false';
+
+        if (shouldOpen) {
+          phaseRef.current = 'open';
+          dialog.dataset.dragDismiss = 'false';
+          dialog.dataset.open = 'true';
+          panel.style.transform = '';
+          dialog.style.setProperty('--drag-progress', '0');
+          onDragOpenRef.current?.();
+        } else if (offsetY >= panelHeight - 2) {
+          finalizeClose();
+        } else {
+          phaseRef.current = 'closing';
+          dialog.dataset.dragDismiss = 'true';
+          dialog.dataset.open = 'false';
+          panel.style.transform = '';
+          dialog.style.setProperty('--drag-progress', '1');
+          scheduleFinalizeClose();
+        }
+      },
+    }),
+    [cancelPendingAnimations, ensureDialogOpen, finalizeClose, lockBodyScroll, scheduleFinalizeClose]
+  );
+
+  // Mount when opening or when keepMounted is enabled
   useEffect(() => {
+    if (isOpen || keepMounted) {
+      setRendered(true);
+    }
+  }, [isOpen, keepMounted]);
+
+  // Orchestrate declarative open/close transitions
+  useEffect(() => {
+    const dialog = dialogRef.current;
     const panel = panelRef.current;
-    if (!rendered || !isOpen || !canDrag || !panel) return;
+    if (!dialog || !panel || !rendered) return;
+
+    if (isOpen) {
+      // Already opened via live upward drag — don't restart the slide-up animation
+      if (phaseRef.current === 'open' && dialog.open) {
+        return;
+      }
+
+      cancelPendingAnimations();
+      phaseRef.current = 'open';
+      lockBodyScroll();
+
+      dialog.dataset.dragging = 'false';
+      dialog.dataset.dragDismiss = 'false';
+      dialog.dataset.open = 'false';
+      panel.style.transform = '';
+      dialog.style.setProperty('--drag-progress', '0');
+
+      ensureDialogOpen(dialog);
+
+      if (prefersReducedMotion()) {
+        dialog.dataset.open = 'true';
+        return;
+      }
+
+      // Two animation frames guarantee the browser paints the initial off-screen transform
+      // before transitioning to data-open="true" (works reliably across Chrome, Safari, Firefox)
+      openRaf1Ref.current = window.requestAnimationFrame(() => {
+        openRaf1Ref.current = 0;
+        openRaf2Ref.current = window.requestAnimationFrame(() => {
+          openRaf2Ref.current = 0;
+          if (phaseRef.current === 'open') {
+            dialog.dataset.open = 'true';
+          }
+        });
+      });
+
+      return;
+    }
+
+    // Ignore while an external upward drag is actively controlling the sheet or already closed
+    if (phaseRef.current === 'closed' || phaseRef.current === 'opening-drag') {
+      return;
+    }
+
+    // Closing: animate out cleanly from current position, then close()
+    cancelPendingAnimations();
+    phaseRef.current = 'closing';
+    dialog.dataset.dragging = 'false';
+    dialog.dataset.open = 'false';
+    panel.style.transform = '';
+    dialog.style.setProperty('--drag-progress', '0');
+
+    scheduleFinalizeClose();
+  }, [
+    isOpen,
+    rendered,
+    cancelPendingAnimations,
+    ensureDialogOpen,
+    lockBodyScroll,
+    scheduleFinalizeClose,
+  ]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      cancelPendingAnimations();
+      unlockBodyScroll();
+    };
+  }, [cancelPendingAnimations, unlockBodyScroll]);
+
+  // Native touch + mouse bidirectional drag on open bottom sheets
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const panel = panelRef.current;
+    if (!rendered || !isOpen || !canDrag || !dialog || !panel) return;
 
     let tracking = false;
     let engaged = false;
@@ -161,6 +408,7 @@ export function ModalDialog({
     let lastTime = 0;
     let velocityY = 0;
     let currentOffset = 0;
+    let dragPanelHeight = 320;
 
     const shouldIgnoreTarget = (target: EventTarget | null): boolean => {
       if (!(target instanceof Element)) return false;
@@ -168,8 +416,8 @@ export function ModalDialog({
     };
 
     const begin = (x: number, y: number, mode: 'touch' | 'mouse', target: EventTarget | null) => {
+      if (phaseRef.current !== 'open') return;
       if (shouldIgnoreTarget(target)) return;
-      // Only start dragging from mouse on explicit drag handle / non-interactive header area
       if (mode === 'mouse' && target instanceof Element && target.closest('button, a')) return;
       if (panel.scrollTop > 2) return;
       tracking = true;
@@ -181,6 +429,7 @@ export function ModalDialog({
       lastTime = performance.now();
       velocityY = 0;
       currentOffset = 0;
+      dragPanelHeight = Math.max(panel.offsetHeight, 320);
     };
 
     const move = (x: number, y: number, preventDefault?: () => void) => {
@@ -195,7 +444,7 @@ export function ModalDialog({
         }
         if (dy > 8 && panel.scrollTop <= 0) {
           engaged = true;
-          setIsDragging(true);
+          dialog.dataset.dragging = 'true';
         } else {
           return;
         }
@@ -208,9 +457,10 @@ export function ModalDialog({
       lastY = y;
       lastTime = now;
 
-      // Rubber-band slightly if pulled above origin; 1:1 tracking downward
-      currentOffset = dy < 0 ? Math.max(-18, dy * 0.15) : dy;
-      setDragOffsetY(currentOffset);
+      // Full-range 1:1 tracking from 0 (fully open) down to panelHeight (closed) with no upward rebound gap
+      currentOffset = Math.max(0, Math.min(dragPanelHeight, dy));
+      panel.style.transform = `translateY(${currentOffset}px)`;
+      dialog.style.setProperty('--drag-progress', String(currentOffset / dragPanelHeight));
     };
 
     const end = () => {
@@ -224,18 +474,36 @@ export function ModalDialog({
 
       if (!wasEngaged) return;
 
-      const dismissThreshold = Math.min(130, panel.offsetHeight * 0.26);
+      const midpoint = dragPanelHeight * 0.5;
+      // Snap to whichever state is closer, respecting clear flick momentum
       const shouldDismiss =
-        finalOffset > dismissThreshold || (finalVelocity > 0.45 && finalOffset > 36);
+        finalVelocity > FLICK_VELOCITY_PX_PER_MS
+          ? true
+          : finalVelocity < -FLICK_VELOCITY_PX_PER_MS
+            ? false
+            : finalOffset > midpoint;
+
+      // Commit the dragged position before turning CSS transition back on
+      void panel.offsetHeight;
+      dialog.dataset.dragging = 'false';
 
       if (shouldDismiss) {
-        setIsDragging(false);
-        setVisible(false);
-        setDragOffsetY(0);
+        if (finalOffset >= dragPanelHeight - 2) {
+          finalizeClose();
+          onCloseRef.current?.();
+          return;
+        }
+        phaseRef.current = 'closing';
+        dialog.dataset.dragDismiss = 'true';
+        dialog.dataset.open = 'false';
+        panel.style.transform = '';
+        dialog.style.setProperty('--drag-progress', '1');
         onCloseRef.current?.();
       } else {
-        setIsDragging(false);
-        setDragOffsetY(0);
+        dialog.dataset.dragDismiss = 'false';
+        dialog.dataset.open = 'true';
+        panel.style.transform = '';
+        dialog.style.setProperty('--drag-progress', '0');
       }
     };
 
@@ -288,17 +556,7 @@ export function ModalDialog({
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [rendered, isOpen, canDrag]);
-
-  // Lock background body scroll while open
-  useEffect(() => {
-    if (!isOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-    };
-  }, [isOpen]);
+  }, [rendered, isOpen, canDrag, finalizeClose]);
 
   if (!rendered) return null;
 
@@ -309,30 +567,19 @@ export function ModalDialog({
     }
   };
 
-  const dragProgress = isDragging ? Math.max(0, Math.min(1, dragOffsetY / 320)) : 0;
-  const dialogStyle = {
-    '--drag-progress': String(dragProgress),
-  } as CSSProperties;
-
-  const panelStyle: CSSProperties | undefined = isDragging
-    ? { transform: `translateY(${dragOffsetY}px)` }
-    : undefined;
-
   return (
     <dialog
       ref={dialogRef}
+      tabIndex={-1}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
       data-dialog-variant={resolvedVariant}
-      data-open={visible ? 'true' : 'false'}
-      data-dragging={isDragging ? 'true' : 'false'}
-      style={dialogStyle}
       onCancel={(e) => {
         e.preventDefault();
         onClose?.();
       }}
       onClick={handleBackdropClick}
-      className={`swm-dialog m-0 h-dvh w-dvw max-h-none max-w-none overflow-hidden bg-transparent p-0 text-inherit ${
+      className={`swm-dialog m-0 h-dvh w-dvw max-h-none max-w-none overflow-clip bg-transparent p-0 text-inherit outline-none ${
         isSheet
           ? 'swm-dialog-sheet items-end justify-center pt-[max(0.75rem,env(safe-area-inset-top))] sm:items-center sm:p-4'
           : 'swm-dialog-modal items-center justify-center px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4'
@@ -340,7 +587,6 @@ export function ModalDialog({
     >
       <div
         ref={panelRef}
-        style={panelStyle}
         className={`swm-dialog-panel overscroll-contain ${containerClassName}`}
         onClick={(e) => e.stopPropagation()}
       >

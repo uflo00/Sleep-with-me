@@ -14,6 +14,7 @@ import type { AutoPlayCandidate } from '../lib/autoPlay';
 import { formatDurationLabel, formatTimecode, getCutLabel } from '../lib/format';
 import { ArtworkImage } from './ArtworkImage';
 import { BedtimePlayerSheet, type PlayerDrawerPanel } from './BedtimePlayerSheet';
+import type { ModalDialogDragHandle } from './ModalDialog';
 
 interface PlayerDockProps {
   episode: UnifiedEpisode | null;
@@ -72,99 +73,136 @@ export function PlayerDock({
 }: PlayerDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [initialDrawer, setInitialDrawer] = useState<PlayerDrawerPanel | null>(null);
-  const [dockLiftY, setDockLiftY] = useState(0);
-  const [isLiftingDock, setIsLiftingDock] = useState(false);
   const dockCardRef = useRef<HTMLDivElement | null>(null);
+  const sheetDragRef = useRef<ModalDialogDragHandle | null>(null);
+  const suppressClickRef = useRef(false);
 
   const openSheet = (panel: PlayerDrawerPanel | null = null) => {
+    if (suppressClickRef.current) return;
     setInitialDrawer(panel);
     setDrawerOpen(true);
   };
 
-  // Swipe up on the mini-player bar to lift and open the full-screen bedtime player
+  // Drag up directly from the mini-player bar to pull the full bedtime player sheet
+  // smoothly 1:1 in both directions and snap to whichever state is closer on release.
   useEffect(() => {
     const el = dockCardRef.current;
     if (!el || !episode || !cut) return;
 
     let tracking = false;
     let engaged = false;
+    let pointerMode: 'touch' | 'mouse' | null = null;
     let startX = 0;
     let startY = 0;
     let lastY = 0;
     let lastTime = 0;
     let velocityY = 0;
-    let currentLift = 0;
 
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      const t = e.touches[0];
+    const begin = (x: number, y: number, mode: 'touch' | 'mouse') => {
       tracking = true;
       engaged = false;
-      startX = t.clientX;
-      startY = t.clientY;
-      lastY = t.clientY;
+      pointerMode = mode;
+      startX = x;
+      startY = y;
+      lastY = y;
       lastTime = performance.now();
       velocityY = 0;
-      currentLift = 0;
     };
 
-    const onTouchMove = (e: TouchEvent) => {
-      if (!tracking || e.touches.length !== 1) return;
-      const t = e.touches[0];
-      const dx = t.clientX - startX;
-      const dy = t.clientY - startY;
+    const move = (x: number, y: number, preventDefault?: () => void) => {
+      if (!tracking) return;
+      const dx = x - startX;
+      const dy = y - startY;
 
       if (!engaged) {
         if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
           tracking = false;
+          pointerMode = null;
           return;
         }
         if (dy < -8) {
           engaged = true;
-          setIsLiftingDock(true);
+          suppressClickRef.current = true;
+          sheetDragRef.current?.beginOpenDrag();
         } else {
           return;
         }
       }
 
-      e.preventDefault();
+      preventDefault?.();
       const now = performance.now();
       const dt = Math.max(1, now - lastTime);
-      velocityY = (t.clientY - lastY) / dt;
-      lastY = t.clientY;
+      velocityY = (y - lastY) / dt;
+      lastY = y;
       lastTime = now;
 
-      currentLift = dy < 0 ? Math.max(-44, dy * 0.5) : 0;
-      setDockLiftY(currentLift);
+      sheetDragRef.current?.updateOpenDrag(dy);
     };
 
-    const onTouchEnd = () => {
+    const end = () => {
       if (!tracking) return;
       const wasEngaged = engaged;
-      const finalLift = currentLift;
       const finalVel = velocityY;
       tracking = false;
       engaged = false;
+      pointerMode = null;
 
-      setIsLiftingDock(false);
-      setDockLiftY(0);
-
-      if (wasEngaged && (finalLift <= -22 || (finalVel < -0.35 && finalLift <= -10))) {
-        setInitialDrawer(null);
-        setDrawerOpen(true);
+      if (wasEngaged) {
+        sheetDragRef.current?.endOpenDrag(finalVel);
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 0);
       }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      begin(t.clientX, t.clientY, 'touch');
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (pointerMode !== 'touch' || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      move(t.clientX, t.clientY, () => e.preventDefault());
+    };
+
+    const onTouchEnd = () => {
+      if (pointerMode !== 'touch') return;
+      end();
+    };
+
+    const onMouseDown = (e: globalThis.MouseEvent) => {
+      if (e.button !== 0) return;
+      begin(e.clientX, e.clientY, 'mouse');
+    };
+
+    const onMouseMove = (e: globalThis.MouseEvent) => {
+      if (pointerMode !== 'mouse') return;
+      move(e.clientX, e.clientY, () => e.preventDefault());
+    };
+
+    const onMouseUp = () => {
+      if (pointerMode !== 'mouse') return;
+      end();
     };
 
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchmove', onTouchMove, { passive: false });
     el.addEventListener('touchend', onTouchEnd, { passive: true });
     el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    el.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
 
     return () => {
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
       el.removeEventListener('touchcancel', onTouchEnd);
+      el.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
     };
   }, [episode, cut]);
 
@@ -216,7 +254,15 @@ export function PlayerDock({
       <BedtimePlayerSheet
         isOpen={drawerOpen}
         initialDrawer={initialDrawer}
-        onClose={() => setDrawerOpen(false)}
+        dragHandleRef={sheetDragRef}
+        onDragOpen={() => {
+          setInitialDrawer(null);
+          setDrawerOpen(true);
+        }}
+        onClose={() => {
+          setDrawerOpen(false);
+          setInitialDrawer(null);
+        }}
         episode={episode}
         cutKind={cutKind}
         hasRemaster={hasRemaster}
@@ -246,21 +292,13 @@ export function PlayerDock({
         onPlayNextSameType={onPlayNextSameType}
       />
 
-      {/* Floating Calm Mini-Player Dock (swipe up to expand) */}
+      {/* Floating Calm Mini-Player Dock (drag up smoothly into full bedtime player) */}
       <aside
         aria-label="Audio player bar"
         className="vt-player-dock swm-dock-enter pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-3"
       >
         <div
           ref={dockCardRef}
-          style={
-            dockLiftY !== 0
-              ? {
-                  transform: `translateY(${dockLiftY}px)`,
-                  transition: isLiftingDock ? 'none' : 'transform 220ms var(--ease-calm)',
-                }
-              : { transition: 'transform 220ms var(--ease-calm)' }
-          }
           className="pointer-events-auto mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#B6A5E0]/16 bg-[#130F21]/95 shadow-2xl shadow-black/50 backdrop-blur-md"
         >
           <div className="h-[2px] w-full bg-[#1F1A33]">
