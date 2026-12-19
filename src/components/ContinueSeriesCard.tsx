@@ -17,8 +17,8 @@ import type {
 } from '../types/podcast';
 import type { ContinueSeriesItem } from '../lib/continueSeries';
 import {
+  formatCompactSeasonEpisodeLabel,
   formatDurationLabel,
-  formatEpisodeOrderLabel,
   formatTimecode,
   getCutDurationLabel,
   getCutLabel,
@@ -132,7 +132,8 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
   } = item;
 
   const seriesTitle = subSeries ? `${series} · ${subSeries}` : series;
-  const currentEpTag = formatEpisodeOrderLabel(
+  const currentEpTag = formatCompactSeasonEpisodeLabel(
+    currentEpisode.season,
     currentEpisode.episodeOrder,
     currentEpisode.episodeOrderEnd
   );
@@ -162,7 +163,11 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
         : 'story'
       : null;
   const nextEpTag = nextEpisode
-    ? formatEpisodeOrderLabel(nextEpisode.episodeOrder, nextEpisode.episodeOrderEnd)
+    ? formatCompactSeasonEpisodeLabel(
+        nextEpisode.season,
+        nextEpisode.episodeOrder,
+        nextEpisode.episodeOrderEnd
+      )
     : null;
   const nextPrimaryDuration = nextEpisode ? getCutDurationLabel(nextEpisode, primaryNextCut) : '';
   const nextAlternateDuration =

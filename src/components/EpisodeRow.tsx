@@ -9,8 +9,8 @@ import type {
 } from '../types/podcast';
 import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
 import {
+  formatCompactSeasonEpisodeLabel,
   formatDate,
-  formatEpisodeOrderLabel,
   formatTimecode,
   getCutLabel,
   getLatestEpisodeDate,
@@ -87,7 +87,6 @@ export const EpisodeRow = memo(function EpisodeRow({
   const isListened = listenCount > 0 && !isInProgress;
   const isReListening = isInProgress && listenCount > 0;
   const progressRatio = progressSummary?.ratio ?? 0;
-  const episodeOrderLabel = formatEpisodeOrderLabel(episode.episodeOrder, episode.episodeOrderEnd);
 
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
   const primaryCutKind: CutKind | null = episode.fullCut
@@ -116,7 +115,15 @@ export const EpisodeRow = memo(function EpisodeRow({
 
   const specialFeedBadge = getSpecialFeedBadge(episode);
   const latestDateLabel = formatDate(getLatestEpisodeDate(episode));
-  const seriesContextParts = [episode.subSeries, episode.season, episodeOrderLabel].filter(Boolean);
+  const seasonEpisodeLabel = formatCompactSeasonEpisodeLabel(
+    episode.season,
+    episode.episodeOrder,
+    episode.episodeOrderEnd
+  );
+  const showSubSeries = Boolean(
+    episode.subSeries &&
+      !episode.series.toLowerCase().includes(episode.subSeries.toLowerCase())
+  );
 
   const fullActive = Boolean(primaryCutKind && isCurrentEp && activeCutKind === primaryCutKind);
   const fullPlaying = fullActive && isPlaying;
@@ -168,22 +175,20 @@ export const EpisodeRow = memo(function EpisodeRow({
 
         {/* Right column: Header + Play Switcher */}
         <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-3.5">
-          {/* Header: Series eyebrow, Title + compact checkmark, single Date + Notes */}
+          {/* Header: Series eyebrow, Title + compact checkmark, Season/Ep + Date + Notes */}
           <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
             <div className="min-w-0 flex-1">
-              {/* Series & optional context (no #number, no Main Feed clutter) */}
-              <div className="flex items-center gap-1 truncate text-[11px] text-[#7D7496] sm:text-xs">
+              {/* Series eyebrow (no #number, no Main Feed clutter) */}
+              <div className="flex min-w-0 items-center gap-1 text-[11px] text-[#7D7496] sm:text-xs">
                 <button
                   type="button"
                   onClick={() => onSelectSeries(episode.series)}
-                  className="shrink-0 truncate rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                  className="min-w-0 truncate rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                 >
                   {episode.series}
                 </button>
-                {seriesContextParts.length > 0 && (
-                  <span className="truncate text-[#7D7496]">
-                    · {seriesContextParts.join(' · ')}
-                  </span>
+                {showSubSeries && (
+                  <span className="truncate text-[#7D7496]">· {episode.subSeries}</span>
                 )}
               </div>
 
@@ -218,12 +223,22 @@ export const EpisodeRow = memo(function EpisodeRow({
                 )}
               </div>
 
-              {/* Single most-recent date + Notes toggle */}
-              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#8C82A6] sm:text-xs">
-                {latestDateLabel && <span>{latestDateLabel}</span>}
+              {/* Season/Ep + single most-recent date + Notes toggle */}
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-[#8C82A6] sm:text-xs">
+                {seasonEpisodeLabel && (
+                  <span className="font-mono-nums font-medium text-[#C9C1DC]">
+                    {seasonEpisodeLabel}
+                  </span>
+                )}
+                {latestDateLabel && (
+                  <>
+                    {seasonEpisodeLabel && <span aria-hidden="true">·</span>}
+                    <span>{latestDateLabel}</span>
+                  </>
+                )}
                 {episode.description && (
                   <>
-                    {latestDateLabel && <span aria-hidden="true">·</span>}
+                    {(seasonEpisodeLabel || latestDateLabel) && <span aria-hidden="true">·</span>}
                     <button
                       type="button"
                       onClick={() => setExpanded((v) => !v)}

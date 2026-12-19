@@ -54,6 +54,27 @@ export function formatEpisodeOrderLabel(
   return `Ep ${episodeOrder}`;
 }
 
+export function formatCompactSeasonLabel(season: string | null | undefined): string | null {
+  const trimmed = season?.trim();
+  if (!trimmed) return null;
+  const seasonOrSeries = /^(?:Season|Series)\s+(\d+)\b/i.exec(trimmed);
+  if (seasonOrSeries) return `S${seasonOrSeries[1]}`;
+  const collection = /^Collection\s+(\d+)\b/i.exec(trimmed);
+  if (collection) return `C${collection[1]}`;
+  return trimmed;
+}
+
+export function formatCompactSeasonEpisodeLabel(
+  season: string | null | undefined,
+  episodeOrder: number | null | undefined,
+  episodeOrderEnd?: number | null
+): string | null {
+  const compactSeason = formatCompactSeasonLabel(season);
+  const epLabel = formatEpisodeOrderLabel(episodeOrder, episodeOrderEnd);
+  if (compactSeason && epLabel) return `${compactSeason} ${epLabel}`;
+  return compactSeason || epLabel;
+}
+
 export function formatDate(pubDate: string): string {
   if (!pubDate) return '';
   const ts = Date.parse(pubDate);
