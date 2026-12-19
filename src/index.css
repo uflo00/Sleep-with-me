@@ -5,6 +5,9 @@
     color-scheme: dark;
     scrollbar-width: thin;
     scrollbar-color: rgba(162, 136, 217, 0.22) #07060d;
+    interpolate-size: allow-keywords;
+    --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+    --vt-duration: 240ms;
   }
 
   body {
@@ -23,6 +26,287 @@
     font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
   }
+}
+
+/* ============================================================================
+ * Modern HTML View Transitions API (Tab glides, push/pop nav, shared covers)
+ * ============================================================================ */
+
+.vt-header {
+  view-transition-name: app-header;
+}
+
+.vt-main {
+  view-transition-name: app-main;
+}
+
+.vt-player-dock {
+  view-transition-name: player-dock;
+}
+
+.vt-nav-indicator-desktop {
+  view-transition-name: nav-indicator-desktop;
+}
+
+.vt-nav-indicator-mobile {
+  view-transition-name: nav-indicator-mobile;
+}
+
+/* Keep sticky chrome & floating player dock pinned calmly above page transitions */
+::view-transition-group(app-header),
+::view-transition-group(player-dock) {
+  z-index: 30;
+  animation-duration: 180ms;
+}
+
+/* Smooth gliding underline across primary navigation tabs */
+::view-transition-group(nav-indicator-desktop),
+::view-transition-group(nav-indicator-mobile) {
+  z-index: 35;
+  animation-duration: 260ms;
+  animation-timing-function: var(--ease-calm);
+}
+
+/* Shared-element cover artwork morph (Episode & Series covers) */
+::view-transition-group(shared-artwork) {
+  z-index: 25;
+  animation-duration: 280ms;
+  animation-timing-function: var(--ease-calm);
+}
+
+::view-transition-old(shared-artwork),
+::view-transition-new(shared-artwork) {
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+/* Default subtle crossfade for app-main */
+::view-transition-old(app-main) {
+  animation: vt-fade-out 180ms var(--ease-calm) both;
+}
+
+::view-transition-new(app-main) {
+  animation: vt-fade-in 220ms var(--ease-calm) both;
+}
+
+/* Tab switch -> moving right (content glides in from right) */
+:root[data-vt-direction="tab-left"]::view-transition-old(app-main) {
+  animation: vt-slide-out-left var(--vt-duration) var(--ease-calm) both;
+}
+:root[data-vt-direction="tab-left"]::view-transition-new(app-main) {
+  animation: vt-slide-in-right var(--vt-duration) var(--ease-calm) both;
+}
+
+/* Tab switch -> moving left (content glides in from left) */
+:root[data-vt-direction="tab-right"]::view-transition-old(app-main) {
+  animation: vt-slide-out-right var(--vt-duration) var(--ease-calm) both;
+}
+:root[data-vt-direction="tab-right"]::view-transition-new(app-main) {
+  animation: vt-slide-in-left var(--vt-duration) var(--ease-calm) both;
+}
+
+/* Forward drill-down (Current/Catalog -> Series/Episode Detail) */
+:root[data-vt-direction="nav-forward"]::view-transition-old(app-main) {
+  animation: vt-push-out 220ms var(--ease-calm) both;
+}
+:root[data-vt-direction="nav-forward"]::view-transition-new(app-main) {
+  animation: vt-push-in 260ms var(--ease-calm) both;
+}
+
+/* Back navigation (Episode Detail / Series -> parent view) */
+:root[data-vt-direction="nav-back"]::view-transition-old(app-main) {
+  animation: vt-pop-out 200ms var(--ease-calm) both;
+}
+:root[data-vt-direction="nav-back"]::view-transition-new(app-main) {
+  animation: vt-pop-in 240ms var(--ease-calm) both;
+}
+
+@keyframes vt-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+@keyframes vt-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes vt-slide-out-left {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(-18px); }
+}
+
+@keyframes vt-slide-in-right {
+  from { opacity: 0; transform: translateX(18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes vt-slide-out-right {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(18px); }
+}
+
+@keyframes vt-slide-in-left {
+  from { opacity: 0; transform: translateX(-18px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes vt-push-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.985); }
+}
+
+@keyframes vt-push-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes vt-pop-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(10px); }
+}
+
+@keyframes vt-pop-in {
+  from { opacity: 0; transform: scale(0.985); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+/* ============================================================================
+ * Native HTML <dialog> Top-Layer Modals & Bottom Sheets
+ * Powered by @starting-style + transition-behavior: allow-discrete
+ * ============================================================================ */
+
+dialog.swm-dialog {
+  display: none;
+  opacity: 0;
+  transition:
+    opacity 220ms var(--ease-calm),
+    overlay 220ms var(--ease-calm) allow-discrete,
+    display 220ms var(--ease-calm) allow-discrete;
+}
+
+dialog.swm-dialog[open] {
+  display: flex;
+  opacity: 1;
+}
+
+@starting-style {
+  dialog.swm-dialog[open] {
+    opacity: 0;
+  }
+}
+
+dialog.swm-dialog::backdrop {
+  background-color: rgba(4, 3, 8, 0);
+  backdrop-filter: blur(0px);
+  -webkit-backdrop-filter: blur(0px);
+  transition:
+    background-color 240ms var(--ease-calm),
+    backdrop-filter 240ms var(--ease-calm),
+    overlay 240ms var(--ease-calm) allow-discrete,
+    display 240ms var(--ease-calm) allow-discrete;
+}
+
+dialog.swm-dialog[open]::backdrop {
+  background-color: rgba(4, 3, 8, 0.78);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+@starting-style {
+  dialog.swm-dialog[open]::backdrop {
+    background-color: rgba(4, 3, 8, 0);
+    backdrop-filter: blur(0px);
+    -webkit-backdrop-filter: blur(0px);
+  }
+}
+
+/* Inner modal/sheet panel motion */
+dialog.swm-dialog .swm-dialog-panel {
+  opacity: 0;
+  transition:
+    transform 260ms var(--ease-calm),
+    opacity 200ms var(--ease-calm);
+}
+
+dialog.swm-dialog-sheet .swm-dialog-panel {
+  transform: translateY(28px);
+}
+
+dialog.swm-dialog-modal .swm-dialog-panel {
+  transform: translateY(10px) scale(0.965);
+}
+
+dialog.swm-dialog[open] .swm-dialog-panel {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+@starting-style {
+  dialog.swm-dialog-sheet[open] .swm-dialog-panel {
+    opacity: 0;
+    transform: translateY(28px);
+  }
+
+  dialog.swm-dialog-modal[open] .swm-dialog-panel {
+    opacity: 0;
+    transform: translateY(10px) scale(0.965);
+  }
+}
+
+@media (min-width: 640px) {
+  dialog.swm-dialog-sheet .swm-dialog-panel {
+    transform: translateY(14px) scale(0.975);
+  }
+
+  @starting-style {
+    dialog.swm-dialog-sheet[open] .swm-dialog-panel {
+      opacity: 0;
+      transform: translateY(14px) scale(0.975);
+    }
+  }
+}
+
+/* ============================================================================
+ * Smooth Collapsible Disclosures (Notes, Season Accordions, Player Drawers)
+ * ============================================================================ */
+
+.collapsible-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 240ms var(--ease-calm),
+    opacity 190ms var(--ease-calm);
+}
+
+.collapsible-grid.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.collapsible-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+/* Subtle entrance for floating mini-player dock when first appearing */
+@keyframes dock-slide-up {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.swm-dock-enter {
+  animation: dock-slide-up 260ms var(--ease-calm) both;
 }
 
 /* Calm custom range scrubber for bedtime audio controls */
@@ -104,5 +388,11 @@ input[type="range"].sleep-scrubber:focus-visible::-moz-range-thumb {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

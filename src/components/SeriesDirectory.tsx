@@ -41,6 +41,7 @@ import {
 import { formatYearMonth } from '../lib/format';
 import { computeOfflineScopeStats, makeOfflineKey } from '../lib/offlinePlanner';
 import { OTHER_SEASON_SENTINEL } from '../lib/routing';
+import { makeSeriesMorphKey } from '../lib/viewTransitions';
 import { ArtworkImage } from './ArtworkImage';
 import { CatalogCard } from './CatalogCard';
 import { CatalogSeasonList, type SeasonGroup } from './CatalogSeasonList';
@@ -399,7 +400,6 @@ export function SeriesDirectory({
     setVisibleCount(PAGE_SIZE);
     if (defaultSort) setSortMode(defaultSort);
     onChangePath(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleBack = () => {
@@ -727,7 +727,14 @@ export function SeriesDirectory({
       <div className="flex items-center justify-between gap-3.5 sm:gap-4">
         <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
           {headingArtwork && (
-            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[#B6A5E0]/20 bg-[#181428] shadow-md shadow-black/40 sm:h-16 sm:w-16">
+            <div
+              data-vt-key={
+                selectedSeriesObj
+                  ? makeSeriesMorphKey(selectedSeriesObj.name, selectedSubSeriesObj?.name)
+                  : undefined
+              }
+              className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-[#B6A5E0]/20 bg-[#181428] shadow-md shadow-black/40 sm:h-16 sm:w-16"
+            >
               <ArtworkImage
                 src={headingArtwork}
                 fallbackSrc="/artwork/art_full.jpg"
@@ -909,6 +916,7 @@ export function SeriesDirectory({
                             stats={listenStatsByScope.bySeries.get(item.name)}
                             offlineCount={offlineCountsByScope.bySeries.get(item.name) ?? 0}
                             liked={Boolean(likedSeries[makeSeriesScopeKey(item.name, null)])}
+                            morphKey={makeSeriesMorphKey(item.name)}
                             onSelect={() => {
                               onSearchChange?.('');
                               navigate(
@@ -1078,6 +1086,7 @@ export function SeriesDirectory({
                 stats={listenStatsByScope.bySeries.get(item.name)}
                 offlineCount={offlineCountsByScope.bySeries.get(item.name) ?? 0}
                 liked={Boolean(likedSeries[makeSeriesScopeKey(item.name, null)])}
+                morphKey={makeSeriesMorphKey(item.name)}
                 onSelect={() =>
                   navigate(
                     {
@@ -1122,6 +1131,7 @@ export function SeriesDirectory({
                 liked={Boolean(
                   likedSeries[makeSeriesScopeKey(selectedSeriesObj.name, sub.name)]
                 )}
+                morphKey={makeSeriesMorphKey(selectedSeriesObj.name, sub.name)}
                 onSelect={() =>
                   navigate(
                     {

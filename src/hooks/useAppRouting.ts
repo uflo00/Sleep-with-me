@@ -15,6 +15,14 @@ import {
   resolveEpisodeFromLookup,
   resolveSeriesPathFromSegments,
 } from '../lib/routing';
+import {
+  getSeriesPathDepth,
+  getTabTransitionDirection,
+  makeEpisodeMorphKey,
+  makeSeriesMorphKey,
+  startAppViewTransition,
+  type ViewTransitionDirection,
+} from '../lib/viewTransitions';
 
 function nonSearchStateKey(state: {
   tab: NavTab;
@@ -60,6 +68,14 @@ export function useAppRouting(catalog: CatalogResponse | null) {
   const initialSyncDoneRef = useRef(false);
   const skipNextPushRef = useRef(false);
   const hadInternalNavRef = useRef(false);
+  const activeTabRef = useRef<NavTab>(activeTab);
+  const detailEpisodeIdRef = useRef<string | null>(detailEpisodeId);
+  const seriesPathRef = useRef<SeriesHierarchyPath>(seriesPath);
+
+  activeTabRef.current = activeTab;
+  detailEpisodeIdRef.current = detailEpisodeId;
+  seriesPathRef.current = seriesPath;
+
   const prevSearchRef = useRef(initialRoute.searchQuery);
   const prevNonSearchKeyRef = useRef(
     nonSearchStateKey({
@@ -171,98 +187,194 @@ export function useAppRouting(catalog: CatalogResponse | null) {
     cutFilter,
   ]);
 
-  // Listen to browser Back / Forward (popstate)
+  // Listen to browser Back / Forward (popstate) with smooth View Transitions
   useEffect(() => {
     const onPopState = () => {
       const parsed = parseRouteFromLocation();
       skipNextPushRef.current = true;
 
-      setActiveTab(parsed.tab);
-      setSearchQuery(parsed.searchQuery);
-      setSelectedCategory(parsed.selectedCategory);
-      setSelectedSeries(parsed.selectedSeries);
-      setTypeFilter(parsed.typeFilter);
-      setCutFilter(parsed.cutFilter);
+      const prevDetailId = detailEpisodeIdRef.current;
+      const prevTab = activeTabRef.current;
+      const prevPath = seriesPathRef.current;
 
-      if (catalog) {
-        if (parsed.episodeLookupId) {
-          const ep = resolveEpisodeFromLookup(parsed.episodeLookupId, catalog.episodes);
-          setDetailEpisodeId(ep?.id ?? null);
-        } else {
-          setDetailEpisodeId(null);
-        }
-
-        if (parsed.tab === 'series') {
-          setSeriesPath(
-            resolveSeriesPathFromSegments(
+      const nextDetailId =
+        catalog && parsed.episodeLookupId
+          ? (resolveEpisodeFromLookup(parsed.episodeLookupId, catalog.episodes)?.id ?? null)
+          : null;
+      const nextPath =
+        catalog && parsed.tab === 'series'
+          ? resolveSeriesPathFromSegments(
               parsed.rawSeriesSegments,
               parsed.rawSeriesShowAll,
               catalog
             )
-          );
-        } else {
-          setSeriesPath(EMPTY_SERIES_PATH);
+          : EMPTY_SERIES_PATH;
+
+      let direction: ViewTransitionDirection = 'nav-back';
+      let morphKey: string | null = null;
+
+      if (prevDetailId && !nextDetailId) {
+        direction = 'nav-back';
+        morphKey = makeEpisodeMorphKey(prevDetailId);
+      } else if (!prevDetailId && nextDetailId) {
+        direction = 'nav-forward';
+        morphKey = makeEpisodeMorphKey(nextDetailId);
+      } else if (prevTab !== parsed.tab) {
+        direction = getTabTransitionDirection(prevTab, parsed.tab);
+      } else if (parsed.tab === 'series') {
+        const prevDepth = getSeriesPathDepth(prevPath);
+        const nextDepth = getSeriesPathDepth(nextPath);
+        direction = nextDepth < prevDepth ? 'nav-back' : nextDepth > prevDepth ? 'nav-forward' : 'crossfade';
+        if (prevPath.seriesName && !nextPath.seriesName) {
+          morphKey = makeSeriesMorphKey(prevPath.seriesName);
+        } else if (prevPath.subSeriesName && !nextPath.subSeriesName && prevPath.seriesName) {
+          morphKey = makeSeriesMorphKey(prevPath.seriesName, prevPath.subSeriesName);
         }
-      } else {
-        setPendingEpisodeLookup(parsed.episodeLookupId);
-        setPendingSeriesSegments(parsed.rawSeriesSegments);
-        setPendingSeriesShowAll(parsed.rawSeriesShowAll);
       }
+
+      startAppViewTransition(
+        () => {
+          setActiveTab(parsed.tab);
+          setSearchQuery(parsed.searchQuery);
+          setSelectedCategory(parsed.selectedCategory);
+          setSelectedSeries(parsed.selectedSeries);
+          setTypeFilter(parsed.typeFilter);
+          setCutFilter(parsed.cutFilter);
+
+          if (catalog) {
+            setDetailEpisodeId(nextDetailId);
+            setSeriesPath(nextPath);
+          } else {
+            setPendingEpisodeLookup(parsed.episodeLookupId);
+            setPendingSeriesSegments(parsed.rawSeriesSegments);
+            setPendingSeriesShowAll(parsed.rawSeriesShowAll);
+          }
+        },
+        { direction, morphKey }
+      );
     };
 
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, [catalog]);
 
+  const navigateSeriesPath = useCallback((next: SeriesHierarchyPath) => {
+    const prev = seriesPathRef.current;
+    const prevDepth = getSeriesPathDepth(prev);
+    const nextDepth = getSeriesPathDepth(next);
+    const direction: ViewTransitionDirection =
+      nextDepth > prevDepth
+        ? 'nav-forward'
+        : nextDepth < prevDepth
+          ? 'nav-back'
+          : 'crossfade';
+
+    let morphKey: string | null = null;
+    if (next.subSeriesName && next.seriesName && next.subSeriesName !== prev.subSeriesName) {
+      morphKey = makeSeriesMorphKey(next.seriesName, next.subSeriesName);
+    } else if (prev.subSeriesName && !next.subSeriesName && prev.seriesName) {
+      morphKey = makeSeriesMorphKey(prev.seriesName, prev.subSeriesName);
+    } else if (next.seriesName && !prev.seriesName) {
+      morphKey = makeSeriesMorphKey(next.seriesName);
+    } else if (prev.seriesName && !next.seriesName) {
+      morphKey = makeSeriesMorphKey(prev.seriesName);
+    }
+
+    startAppViewTransition(
+      () => {
+        setSeriesPath(next);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      },
+      { direction, morphKey }
+    );
+  }, []);
+
   const openEpisodeDetail = useCallback((episode: UnifiedEpisode) => {
-    setDetailEpisodeId(episode.id);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    startAppViewTransition(
+      () => {
+        setDetailEpisodeId(episode.id);
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      },
+      { direction: 'nav-forward', morphKey: makeEpisodeMorphKey(episode.id) }
+    );
   }, []);
 
   const closeEpisodeDetail = useCallback(() => {
     if (hadInternalNavRef.current) {
       window.history.back();
     } else {
-      setDetailEpisodeId(null);
+      const closingId = detailEpisodeIdRef.current;
+      startAppViewTransition(
+        () => {
+          setDetailEpisodeId(null);
+        },
+        {
+          direction: 'nav-back',
+          morphKey: closingId ? makeEpisodeMorphKey(closingId) : null,
+        }
+      );
     }
   }, []);
 
   const openSeriesInCatalog = useCallback(
     (seriesName: string, subSeriesName?: string | null, seasonName?: string | null) => {
       const found = catalog?.series.find((s) => s.name === seriesName);
-      setDetailEpisodeId(null);
-      setActiveTab('series');
-      setSeriesPath({
-        categoryId: found?.category ?? null,
-        seriesName: found?.name ?? seriesName,
-        subSeriesName: subSeriesName ?? null,
-        seasonName: seasonName ?? null,
-        showAllEpisodes: false,
-      });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      const canonicalName = found?.name ?? seriesName;
+      const morphKey = makeSeriesMorphKey(canonicalName, subSeriesName);
+      startAppViewTransition(
+        () => {
+          setDetailEpisodeId(null);
+          setActiveTab('series');
+          setSeriesPath({
+            categoryId: found?.category ?? null,
+            seriesName: canonicalName,
+            subSeriesName: subSeriesName ?? null,
+            seasonName: seasonName ?? null,
+            showAllEpisodes: false,
+          });
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        },
+        { direction: 'nav-forward', morphKey }
+      );
     },
     [catalog]
   );
 
   const openCategoryInCatalog = useCallback((categoryId: SeriesCategoryId) => {
-    setDetailEpisodeId(null);
-    setActiveTab('series');
-    setSeriesPath({
-      categoryId,
-      seriesName: null,
-      subSeriesName: null,
-      seasonName: null,
-      showAllEpisodes: false,
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    startAppViewTransition(
+      () => {
+        setDetailEpisodeId(null);
+        setActiveTab('series');
+        setSeriesPath({
+          categoryId,
+          seriesName: null,
+          subSeriesName: null,
+          seasonName: null,
+          showAllEpisodes: false,
+        });
+        window.scrollTo({ top: 0, behavior: 'instant' });
+      },
+      { direction: 'nav-forward' }
+    );
   }, []);
 
   const selectTab = useCallback((tab: NavTab) => {
-    setDetailEpisodeId(null);
-    setActiveTab(tab);
-    if (tab === 'series') {
-      setSeriesPath(EMPTY_SERIES_PATH);
-    }
+    const prevTab = activeTabRef.current;
+    const prevDetail = detailEpisodeIdRef.current;
+    const direction: ViewTransitionDirection = prevDetail
+      ? 'nav-back'
+      : getTabTransitionDirection(prevTab, tab);
+
+    startAppViewTransition(
+      () => {
+        setDetailEpisodeId(null);
+        setActiveTab(tab);
+        if (tab === 'series') {
+          setSeriesPath(EMPTY_SERIES_PATH);
+        }
+      },
+      { direction }
+    );
   }, []);
 
   return {
@@ -279,7 +391,7 @@ export function useAppRouting(catalog: CatalogResponse | null) {
     selectedSeries,
     setSelectedSeries,
     seriesPath,
-    setSeriesPath,
+    setSeriesPath: navigateSeriesPath,
     openEpisodeDetail,
     closeEpisodeDetail,
     openSeriesInCatalog,

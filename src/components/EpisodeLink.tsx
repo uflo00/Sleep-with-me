@@ -6,6 +6,7 @@ interface EpisodeLinkProps {
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
   className?: string;
   ariaLabel?: string;
+  dataVtKey?: string;
   children: ReactNode;
 }
 
@@ -18,6 +19,7 @@ export function EpisodeLink({
   onOpenEpisode,
   className,
   ariaLabel,
+  dataVtKey,
   children,
 }: EpisodeLinkProps) {
   const href = `/episode/${encodeURIComponent(episode.id)}`;
@@ -30,7 +32,13 @@ export function EpisodeLink({
   };
 
   return (
-    <a href={href} onClick={handleClick} aria-label={ariaLabel} className={className}>
+    <a
+      href={href}
+      onClick={handleClick}
+      aria-label={ariaLabel}
+      data-vt-key={dataVtKey}
+      className={className}
+    >
       {children}
     </a>
   );

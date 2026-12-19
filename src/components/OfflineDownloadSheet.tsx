@@ -112,10 +112,18 @@ export function OfflineDownloadSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 
+  const [renderedTarget, setRenderedTarget] = useState<OfflineSheetTarget | null>(target);
+
+  useEffect(() => {
+    if (target) setRenderedTarget(target);
+  }, [target]);
+
+  const activeTarget = target ?? renderedTarget;
+
   const bulkPlan = useMemo(() => {
-    if (!target || target.kind !== 'bulk') return null;
+    if (!activeTarget || activeTarget.kind !== 'bulk') return null;
     return planBulkDownload({
-      episodes: target.episodes,
+      episodes: activeTarget.episodes,
       preferredCut: selectedCutPref,
       fallbackToOtherCut: fallbackToOther,
       scope,
@@ -123,12 +131,12 @@ export function OfflineDownloadSheet({
       downloadedMap,
       activeJobs: jobs,
     });
-  }, [target, selectedCutPref, fallbackToOther, scope, progressMap, downloadedMap, jobs]);
+  }, [activeTarget, selectedCutPref, fallbackToOther, scope, progressMap, downloadedMap, jobs]);
 
   const bulkFullPreview = useMemo(() => {
-    if (!target || target.kind !== 'bulk') return null;
+    if (!activeTarget || activeTarget.kind !== 'bulk') return null;
     return planBulkDownload({
-      episodes: target.episodes,
+      episodes: activeTarget.episodes,
       preferredCut: 'full',
       fallbackToOtherCut: true,
       scope,
@@ -136,12 +144,12 @@ export function OfflineDownloadSheet({
       downloadedMap,
       activeJobs: jobs,
     });
-  }, [target, scope, progressMap, downloadedMap, jobs]);
+  }, [activeTarget, scope, progressMap, downloadedMap, jobs]);
 
   const bulkStoryPreview = useMemo(() => {
-    if (!target || target.kind !== 'bulk') return null;
+    if (!activeTarget || activeTarget.kind !== 'bulk') return null;
     return planBulkDownload({
-      episodes: target.episodes,
+      episodes: activeTarget.episodes,
       preferredCut: 'story',
       fallbackToOtherCut: fallbackToOther,
       scope,
@@ -149,12 +157,12 @@ export function OfflineDownloadSheet({
       downloadedMap,
       activeJobs: jobs,
     });
-  }, [target, fallbackToOther, scope, progressMap, downloadedMap, jobs]);
+  }, [activeTarget, fallbackToOther, scope, progressMap, downloadedMap, jobs]);
 
   const bulkStoryStrictMissing = useMemo(() => {
-    if (!target || target.kind !== 'bulk') return 0;
+    if (!activeTarget || activeTarget.kind !== 'bulk') return 0;
     const withFallback = planBulkDownload({
-      episodes: target.episodes,
+      episodes: activeTarget.episodes,
       preferredCut: 'story',
       fallbackToOtherCut: true,
       scope,
@@ -163,19 +171,17 @@ export function OfflineDownloadSheet({
       activeJobs: jobs,
     });
     return withFallback.fallbackCount;
-  }, [target, scope, progressMap, downloadedMap, jobs]);
+  }, [activeTarget, scope, progressMap, downloadedMap, jobs]);
 
   const bulkStats = useMemo(() => {
-    if (!target || target.kind !== 'bulk') return null;
-    return computeOfflineScopeStats(target.episodes, downloadedMap, jobs);
-  }, [target, downloadedMap, jobs]);
+    if (!activeTarget || activeTarget.kind !== 'bulk') return null;
+    return computeOfflineScopeStats(activeTarget.episodes, downloadedMap, jobs);
+  }, [activeTarget, downloadedMap, jobs]);
 
   const availableQuotaBytes =
     storageEstimate && storageEstimate.quotaBytes > storageEstimate.usageBytes
       ? storageEstimate.quotaBytes - storageEstimate.usageBytes
       : null;
-
-  if (!target) return null;
 
   return (
     <ModalDialog
@@ -187,9 +193,9 @@ export function OfflineDownloadSheet({
     >
       <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-[#B6A5E0]/25 sm:hidden" />
 
-      {target.kind === 'episode' ? (
+      {!activeTarget ? null : activeTarget.kind === 'episode' ? (
         (() => {
-          const { episode, isFirstTimePrompt } = target;
+          const { episode, isFirstTimePrompt } = activeTarget;
           const cuts = getEpisodeAvailableCuts(episode);
 
           const handleDownloadEpisodeCut = (cut: AudioCut) => {
@@ -375,16 +381,16 @@ export function OfflineDownloadSheet({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-medium text-[#9CC8E4]">
-                Offline {target.scopeKind === 'season' ? 'Season' : 'Series'}
+                Offline {activeTarget.scopeKind === 'season' ? 'Season' : 'Series'}
               </p>
               <h2
                 id="offline-sheet-title"
                 className="mt-0.5 font-display text-lg font-semibold leading-snug text-[#E4DFF0]"
               >
-                {target.scopeLabel}
+                {activeTarget.scopeLabel}
               </h2>
               <p className="mt-0.5 font-mono-nums text-xs text-[#9D94B4]">
-                {target.episodes.length} episode{target.episodes.length === 1 ? '' : 's'}
+                {activeTarget.episodes.length} episode{activeTarget.episodes.length === 1 ? '' : 's'}
                 {bulkStats && bulkStats.downloadedEpisodes > 0
                   ? ` · ${bulkStats.downloadedEpisodes} already offline (${formatBytes(bulkStats.totalBytes)})`
                   : ''}
@@ -478,7 +484,7 @@ export function OfflineDownloadSheet({
             <div className="space-y-2">
               <p className="text-xs font-medium text-[#C9C1DC]">Which Episodes</p>
               <div className="flex flex-wrap gap-1.5 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1">
-                {bulkPlan.unplayedCount > 0 && bulkPlan.unplayedCount < target.episodes.length && (
+                {bulkPlan.unplayedCount > 0 && bulkPlan.unplayedCount < activeTarget.episodes.length && (
                   <button
                     type="button"
                     aria-pressed={scope === 'unplayed'}
@@ -493,7 +499,7 @@ export function OfflineDownloadSheet({
                   </button>
                 )}
 
-                {target.episodes.length > 5 && (
+                {activeTarget.episodes.length > 5 && (
                   <button
                     type="button"
                     aria-pressed={scope === 'next_5'}
@@ -518,7 +524,7 @@ export function OfflineDownloadSheet({
                       : 'text-[#9D94B4] hover:text-[#E4DFF0]'
                   }`}
                 >
-                  All ({target.episodes.length})
+                  All ({activeTarget.episodes.length})
                 </button>
               </div>
             </div>

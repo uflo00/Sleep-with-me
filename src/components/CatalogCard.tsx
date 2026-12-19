@@ -11,6 +11,7 @@ interface CatalogCardProps {
   stats?: ScopeListenStats;
   offlineCount?: number;
   liked: boolean;
+  morphKey?: string;
   onSelect: () => void;
   onToggleLike: () => void;
 }
@@ -27,6 +28,7 @@ export const CatalogCard = memo(function CatalogCard({
   stats,
   offlineCount = 0,
   liked,
+  morphKey,
   onSelect,
   onToggleLike,
 }: CatalogCardProps) {
@@ -40,7 +42,10 @@ export const CatalogCard = memo(function CatalogCard({
         className="flex flex-1 flex-col text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9]"
       >
         {/* Illustrated Cover */}
-        <span className="relative block aspect-square w-full overflow-hidden bg-[#181428]">
+        <span
+          data-vt-key={morphKey}
+          className="relative block aspect-square w-full overflow-hidden bg-[#181428]"
+        >
           <ArtworkImage
             src={artworkSrc}
             fallbackSrc={fallbackArtworkSrc}

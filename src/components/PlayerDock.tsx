@@ -159,7 +159,7 @@ export function PlayerDock({
       {/* Floating Calm Mini-Player Dock */}
       <aside
         aria-label="Audio player bar"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-3"
+        className="vt-player-dock swm-dock-enter pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-3"
       >
         <div className="pointer-events-auto mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#B6A5E0]/16 bg-[#130F21]/95 shadow-2xl shadow-black/50 backdrop-blur-md">
           <div className="h-[2px] w-full bg-[#1F1A33]">

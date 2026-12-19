@@ -9,6 +9,7 @@ import type {
 import type { ScopeListenStats } from '../lib/episodeProgress';
 import { formatYearMonth, slugify } from '../lib/format';
 import { computeOfflineScopeStats } from '../lib/offlinePlanner';
+import { Collapsible } from './Collapsible';
 import { SeriesEpisodeItem } from './SeriesEpisodeItem';
 
 export interface SeasonGroup {
@@ -188,11 +189,8 @@ export function CatalogSeasonList({
                 </div>
               )}
 
-              {isOpen && (
-                <div
-                  id={panelId}
-                  className="space-y-2 border-t border-[#B6A5E0]/10 bg-[#0B0914]/60 p-2.5 sm:p-3"
-                >
+              <Collapsible isOpen={isOpen} id={panelId}>
+                <div className="space-y-2 border-t border-[#B6A5E0]/10 bg-[#0B0914]/60 p-2.5 sm:p-3">
                   {group.visibleEpisodes.map((ep) => (
                     <SeriesEpisodeItem
                       key={ep.id}
@@ -211,7 +209,7 @@ export function CatalogSeasonList({
                     />
                   ))}
                 </div>
-              )}
+              </Collapsible>
             </div>
           );
         })}

@@ -166,8 +166,6 @@ export function SettingsModal({
     }
   }, [isOpen, savedPaidFeeds]);
 
-  if (!isOpen) return null;
-
   const normalizedDraft = normalizeFeedConfig(draft);
   const hasSavedPaid = hasAnyFeedConfigured(savedPaidFeeds);
   const hasDraftPaid = hasAnyFeedConfigured(normalizedDraft);

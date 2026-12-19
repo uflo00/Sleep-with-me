@@ -1,5 +1,5 @@
 import { memo, useId, useState } from 'react';
-import { Check, ChevronDown, ChevronUp, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronDown, Pause, Play, RotateCcw, X } from 'lucide-react';
 import type {
   CutKind,
   DownloadJobState,
@@ -18,7 +18,9 @@ import {
   type SpecialFeedBadge,
 } from '../lib/format';
 import { makeOfflineKey } from '../lib/offlinePlanner';
+import { makeEpisodeMorphKey } from '../lib/viewTransitions';
 import { ArtworkImage } from './ArtworkImage';
+import { Collapsible } from './Collapsible';
 import { EpisodeLink } from './EpisodeLink';
 import { OfflineDownloadButton } from './OfflineDownloadButton';
 
@@ -158,6 +160,7 @@ export const EpisodeRow = memo(function EpisodeRow({
             episode={episode}
             onOpenEpisode={onOpenEpisode}
             ariaLabel={`Open ${episode.displayTitle}`}
+            dataVtKey={makeEpisodeMorphKey(episode.id)}
             className="group relative block w-[108px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9] min-[390px]:w-[116px] sm:w-[120px]"
           >
             <ArtworkImage
@@ -312,11 +315,12 @@ export const EpisodeRow = memo(function EpisodeRow({
                       className="inline-flex items-center gap-0.5 rounded py-0.5 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                     >
                       <span>Notes</span>
-                      {expanded ? (
-                        <ChevronUp className="h-3 w-3" />
-                      ) : (
-                        <ChevronDown className="h-3 w-3" />
-                      )}
+                      <ChevronDown
+                        className={`h-3 w-3 transition-transform duration-200 ${
+                          expanded ? 'rotate-180' : ''
+                        }`}
+                        aria-hidden="true"
+                      />
                     </button>
                   </>
                 )}
@@ -487,14 +491,13 @@ export const EpisodeRow = memo(function EpisodeRow({
         </div>
       </div>
 
-      {/* Expandable Episode Notes (below card body so artwork stays proportional) */}
-      {expanded && episode.description && (
-        <div
-          id={notesPanelId}
-          className="border-t border-[#B6A5E0]/10 px-3.5 py-3 text-xs leading-relaxed text-[#9D94B4] sm:text-sm"
-        >
-          <p className="whitespace-pre-line">{episode.description}</p>
-        </div>
+      {/* Smoothly Collapsible Episode Notes (below card body so artwork stays proportional) */}
+      {episode.description && (
+        <Collapsible isOpen={expanded} id={notesPanelId}>
+          <div className="border-t border-[#B6A5E0]/10 px-3.5 py-3 text-xs leading-relaxed text-[#9D94B4] sm:text-sm">
+            <p className="whitespace-pre-line">{episode.description}</p>
+          </div>
+        </Collapsible>
       )}
 
       {/* Thin subtle progress/listened underline */}

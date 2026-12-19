@@ -304,7 +304,7 @@ export default function App() {
         activeDownloadCount={offline.activeJobsList.length}
       />
 
-      <main className="mx-auto max-w-6xl space-y-8 px-4 pb-32 pt-6 sm:px-6">
+      <main className="vt-main mx-auto max-w-6xl space-y-8 px-4 pb-32 pt-6 sm:px-6">
         {/* Global calm offline notice (hidden on Downloads tab which has its own status banner) */}
         {!offline.isOnline && activeTab !== 'downloads' && (
           <div

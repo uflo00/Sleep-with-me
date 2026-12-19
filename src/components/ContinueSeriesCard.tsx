@@ -26,6 +26,7 @@ import {
   type SpecialFeedBadge,
 } from '../lib/format';
 import { makeOfflineKey } from '../lib/offlinePlanner';
+import { makeSeriesMorphKey } from '../lib/viewTransitions';
 import { ArtworkImage } from './ArtworkImage';
 import { EpisodeLink } from './EpisodeLink';
 
@@ -242,6 +243,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
       <div className="flex items-stretch">
         <button
           type="button"
+          data-vt-key={makeSeriesMorphKey(series, subSeries)}
           onClick={() => onSelectSeries(series, subSeries, null)}
           aria-label={`Open ${seriesTitle} series page`}
           className="group relative w-[110px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9] min-[390px]:w-[120px] sm:w-[132px]"

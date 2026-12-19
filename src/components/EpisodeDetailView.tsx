@@ -39,6 +39,7 @@ import {
   getEpisodeAvailableCuts,
   makeOfflineKey,
 } from '../lib/offlinePlanner';
+import { makeEpisodeMorphKey } from '../lib/viewTransitions';
 import { ArtworkImage } from './ArtworkImage';
 
 interface EpisodeDetailViewProps {
@@ -193,7 +194,10 @@ export function EpisodeDetailView({
 
       <div className="rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-5 sm:p-8">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_1fr] lg:gap-8">
-          <div className="relative aspect-square w-36 overflow-hidden rounded-xl border border-[#B6A5E0]/15 bg-[#181428] sm:w-48 md:w-full">
+          <div
+            data-vt-key={makeEpisodeMorphKey(episode.id)}
+            className="relative aspect-square w-36 overflow-hidden rounded-xl border border-[#B6A5E0]/15 bg-[#181428] sm:w-48 md:w-full"
+          >
             <ArtworkImage
               src={episode.artworkUrl}
               fallbackSrc={episode.fallbackArtwork}

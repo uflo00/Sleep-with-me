@@ -20,6 +20,7 @@ import {
   getCutLabel,
 } from '../lib/format';
 import { ArtworkImage } from './ArtworkImage';
+import { Collapsible } from './Collapsible';
 import { ModalDialog } from './ModalDialog';
 
 export type PlayerDrawerPanel = 'timer' | 'speed' | 'cut' | 'queue';
@@ -101,15 +102,21 @@ export function BedtimePlayerSheet({
   onPlayNextSameType,
 }: BedtimePlayerSheetProps) {
   const [activeDrawer, setActiveDrawer] = useState<PlayerDrawerPanel | null>(initialDrawer);
+  const [renderedDrawer, setRenderedDrawer] = useState<PlayerDrawerPanel | null>(initialDrawer);
 
   useEffect(() => {
     if (isOpen) {
       setActiveDrawer(initialDrawer);
+      if (initialDrawer) setRenderedDrawer(initialDrawer);
     }
   }, [isOpen, initialDrawer]);
 
   const toggleDrawer = (panel: PlayerDrawerPanel) => {
-    setActiveDrawer((cur) => (cur === panel ? null : panel));
+    setActiveDrawer((cur) => {
+      const next = cur === panel ? null : panel;
+      if (next) setRenderedDrawer(next);
+      return next;
+    });
   };
 
   const epSeasonTag = formatCompactSeasonEpisodeLabel(
@@ -311,178 +318,182 @@ export function BedtimePlayerSheet({
         </p>
       )}
 
-      {/* Single Active Inline Drawer (at most 1 visible at a time) */}
-      {visibleDrawer === 'timer' && (
-        <div className="mt-5 space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-[#9D94B4]">Sleep Timer · gentle 15s fade</span>
-            {sleepRemainingSec !== null && (
-              <span className="font-mono-nums text-[#E3C578]">
-                {formatTimecode(sleepRemainingSec)} left
-              </span>
-            )}
-          </div>
-          <div className="grid grid-cols-6 gap-1">
-            {TIMER_OPTIONS.map((opt) => (
-              <button
-                key={String(opt.value)}
-                type="button"
-                aria-pressed={sleepTimerMode === opt.value}
-                onClick={() => onChangeSleepTimer(opt.value)}
-                className={`min-h-[36px] rounded-lg text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                  sleepTimerMode === opt.value
-                    ? 'bg-[#E3C578]/20 text-[#E3C578]'
-                    : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {visibleDrawer === 'speed' && (
-        <div className="mt-5 space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
-          <span className="block text-[11px] text-[#9D94B4]">Playback Speed</span>
-          <div className="grid grid-cols-5 gap-1">
-            {PLAYBACK_RATES.map((rate) => (
-              <button
-                key={rate}
-                type="button"
-                aria-pressed={playbackRate === rate}
-                onClick={() => onChangeRate(rate)}
-                className={`min-h-[36px] rounded-lg font-mono-nums text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                  playbackRate === rate
-                    ? 'bg-[#A288D9]/25 text-[#ECE8F6]'
-                    : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
-                }`}
-              >
-                {rate}×
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {visibleDrawer === 'cut' && hasMultipleCuts && (
-        <div className="mt-5 space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
-          <span className="block text-[11px] text-[#9D94B4]">Episode Version</span>
-          <div
-            className={`grid gap-1.5 ${
-              episode.fullCut && episode.storyCut && episode.originalCut
-                ? 'grid-cols-3'
-                : 'grid-cols-2'
-            }`}
-          >
-            {episode.fullCut && (
-              <button
-                type="button"
-                onClick={() => onSwitchCut(episode, 'full')}
-                aria-pressed={cutKind === 'full'}
-                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                  cutKind === 'full'
-                    ? 'bg-[#A288D9] text-[#090711]'
-                    : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
-                }`}
-              >
-                {hasRemaster ? 'Remaster' : 'Full'}
-                {episode.fullCut.durationLabel ? ` · ${episode.fullCut.durationLabel}` : ''}
-              </button>
-            )}
-            {episode.storyCut && (
-              <button
-                type="button"
-                onClick={() => onSwitchCut(episode, 'story')}
-                aria-pressed={cutKind === 'story'}
-                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                  cutKind === 'story'
-                    ? 'bg-[#E3C578] text-[#0B0914]'
-                    : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
-                }`}
-              >
-                {episode.storyCut.isSynthetic ? 'Story ✨' : 'Story'}
-                {episode.storyCut.durationLabel ? ` · ${episode.storyCut.durationLabel}` : ''}
-              </button>
-            )}
-            {episode.originalCut && (
-              <button
-                type="button"
-                onClick={() => onSwitchCut(episode, 'original')}
-                aria-pressed={cutKind === 'original'}
-                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                  cutKind === 'original'
-                    ? 'bg-[#C9C1DC] text-[#0B0914]'
-                    : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
-                }`}
-              >
-                Original
-                {episode.originalCut.durationLabel ? ` · ${episode.originalCut.durationLabel}` : ''}
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {visibleDrawer === 'queue' && (
-        <div className="mt-5 space-y-2.5 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-[#ECE8F6]">Auto Play</p>
-              <p className="mt-0.5 truncate text-[11px] text-[#8C82A6]">
-                {!autoPlay
-                  ? 'Stops after this episode'
-                  : sleepTimerMode === 'end'
-                    ? 'Paused by Sleep Timer (End of episode)'
-                    : nextAutoPlay
-                      ? `${nextAutoPlay.contextLabel} · ${nextCutLabel}`
-                      : `End of ${episode.series}`}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoPlay}
-              aria-label="Toggle Auto Play"
-              onClick={onToggleAutoPlay}
-              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                autoPlay
-                  ? 'border-[#A288D9] bg-[#A288D9]'
-                  : 'border-[#B6A5E0]/20 bg-[#19152B]'
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
-                  autoPlay ? 'translate-x-5.5 bg-[#090711]' : 'translate-x-1 bg-[#9D94B4]'
-                }`}
-              />
-            </button>
-          </div>
-
-          {autoPlay && nextAutoPlay && sleepTimerMode !== 'end' && (
-            <div className="flex items-center justify-between gap-2.5 border-t border-[#B6A5E0]/10 pt-2.5">
-              <div className="min-w-0 flex-1">
-                <p className="text-[10px] font-medium uppercase tracking-wider text-[#7D7496]">
-                  Up Next{nextEpTag ? ` · ${nextEpTag}` : ''}
-                </p>
-                <p className="mt-0.5 truncate text-xs font-medium text-[#DFD8F0]">
-                  {nextAutoPlay.episode.displayTitle}
-                </p>
+      {/* Smoothly Collapsible Active Inline Drawer (at most 1 open at a time) */}
+      <Collapsible isOpen={visibleDrawer !== null}>
+        <div className="pt-5">
+          {renderedDrawer === 'timer' && (
+            <div className="space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-[#9D94B4]">Sleep Timer · gentle 15s fade</span>
+                {sleepRemainingSec !== null && (
+                  <span className="font-mono-nums text-[#E3C578]">
+                    {formatTimecode(sleepRemainingSec)} left
+                  </span>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={onPlayNext}
-                aria-label={`Play next episode: ${nextAutoPlay.episode.displayTitle}`}
-                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#A288D9]/30 bg-[#171326] px-2.5 text-[11px] font-medium text-[#ECE8F6] transition-colors hover:border-[#A288D9]/60 hover:bg-[#221C38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+              <div className="grid grid-cols-6 gap-1">
+                {TIMER_OPTIONS.map((opt) => (
+                  <button
+                    key={String(opt.value)}
+                    type="button"
+                    aria-pressed={sleepTimerMode === opt.value}
+                    onClick={() => onChangeSleepTimer(opt.value)}
+                    className={`min-h-[36px] rounded-lg text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                      sleepTimerMode === opt.value
+                        ? 'bg-[#E3C578]/20 text-[#E3C578]'
+                        : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {renderedDrawer === 'speed' && (
+            <div className="space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+              <span className="block text-[11px] text-[#9D94B4]">Playback Speed</span>
+              <div className="grid grid-cols-5 gap-1">
+                {PLAYBACK_RATES.map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    aria-pressed={playbackRate === rate}
+                    onClick={() => onChangeRate(rate)}
+                    className={`min-h-[36px] rounded-lg font-mono-nums text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                      playbackRate === rate
+                        ? 'bg-[#A288D9]/25 text-[#ECE8F6]'
+                        : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
+                    }`}
+                  >
+                    {rate}×
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {renderedDrawer === 'cut' && hasMultipleCuts && (
+            <div className="space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+              <span className="block text-[11px] text-[#9D94B4]">Episode Version</span>
+              <div
+                className={`grid gap-1.5 ${
+                  episode.fullCut && episode.storyCut && episode.originalCut
+                    ? 'grid-cols-3'
+                    : 'grid-cols-2'
+                }`}
               >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span>Play</span>
-              </button>
+                {episode.fullCut && (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchCut(episode, 'full')}
+                    aria-pressed={cutKind === 'full'}
+                    className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                      cutKind === 'full'
+                        ? 'bg-[#A288D9] text-[#090711]'
+                        : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
+                    }`}
+                  >
+                    {hasRemaster ? 'Remaster' : 'Full'}
+                    {episode.fullCut.durationLabel ? ` · ${episode.fullCut.durationLabel}` : ''}
+                  </button>
+                )}
+                {episode.storyCut && (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchCut(episode, 'story')}
+                    aria-pressed={cutKind === 'story'}
+                    className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                      cutKind === 'story'
+                        ? 'bg-[#E3C578] text-[#0B0914]'
+                        : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
+                    }`}
+                  >
+                    {episode.storyCut.isSynthetic ? 'Story ✨' : 'Story'}
+                    {episode.storyCut.durationLabel ? ` · ${episode.storyCut.durationLabel}` : ''}
+                  </button>
+                )}
+                {episode.originalCut && (
+                  <button
+                    type="button"
+                    onClick={() => onSwitchCut(episode, 'original')}
+                    aria-pressed={cutKind === 'original'}
+                    className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                      cutKind === 'original'
+                        ? 'bg-[#C9C1DC] text-[#0B0914]'
+                        : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
+                    }`}
+                  >
+                    Original
+                    {episode.originalCut.durationLabel ? ` · ${episode.originalCut.durationLabel}` : ''}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {renderedDrawer === 'queue' && (
+            <div className="space-y-2.5 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#ECE8F6]">Auto Play</p>
+                  <p className="mt-0.5 truncate text-[11px] text-[#8C82A6]">
+                    {!autoPlay
+                      ? 'Stops after this episode'
+                      : sleepTimerMode === 'end'
+                        ? 'Paused by Sleep Timer (End of episode)'
+                        : nextAutoPlay
+                          ? `${nextAutoPlay.contextLabel} · ${nextCutLabel}`
+                          : `End of ${episode.series}`}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={autoPlay}
+                  aria-label="Toggle Auto Play"
+                  onClick={onToggleAutoPlay}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                    autoPlay
+                      ? 'border-[#A288D9] bg-[#A288D9]'
+                      : 'border-[#B6A5E0]/20 bg-[#19152B]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                      autoPlay ? 'translate-x-5.5 bg-[#090711]' : 'translate-x-1 bg-[#9D94B4]'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {autoPlay && nextAutoPlay && sleepTimerMode !== 'end' && (
+                <div className="flex items-center justify-between gap-2.5 border-t border-[#B6A5E0]/10 pt-2.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[10px] font-medium uppercase tracking-wider text-[#7D7496]">
+                      Up Next{nextEpTag ? ` · ${nextEpTag}` : ''}
+                    </p>
+                    <p className="mt-0.5 truncate text-xs font-medium text-[#DFD8F0]">
+                      {nextAutoPlay.episode.displayTitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onPlayNext}
+                    aria-label={`Play next episode: ${nextAutoPlay.episode.displayTitle}`}
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#A288D9]/30 bg-[#171326] px-2.5 text-[11px] font-medium text-[#ECE8F6] transition-colors hover:border-[#A288D9]/60 hover:bg-[#221C38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                  >
+                    <SkipForward className="h-3.5 w-3.5" />
+                    <span>Play</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
         </div>
-      )}
+      </Collapsible>
 
       {/* Quiet Bottom Toolbar (triggers 1 inline drawer at a time) */}
       <div

@@ -49,7 +49,7 @@ export function TopNav({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 backdrop-blur-md">
+    <header className="vt-header sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-8 sm:px-6">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button
@@ -85,7 +85,7 @@ export function TopNav({
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[1px] h-[2px] rounded-full bg-[#A288D9]"
+                    className="vt-nav-indicator-desktop absolute inset-x-0 -bottom-[1px] h-[2px] rounded-full bg-[#A288D9]"
                   />
                 )}
               </button>
@@ -166,11 +166,17 @@ export function TopNav({
               type="button"
               onClick={() => onSelectTab(item.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                isActive ? 'border-b-2 border-[#A288D9] text-[#E4DFF0]' : 'text-[#9D94B4]'
+              className={`relative inline-flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded px-3 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                isActive ? 'text-[#E4DFF0]' : 'text-[#9D94B4]'
               }`}
             >
               <span>{item.label}</span>
+              {isActive && (
+                <span
+                  aria-hidden="true"
+                  className="vt-nav-indicator-mobile absolute inset-x-1 bottom-0 h-[2px] rounded-full bg-[#A288D9]"
+                />
+              )}
             </button>
           );
         })}

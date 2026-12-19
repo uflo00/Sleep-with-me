@@ -1,13 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-
-const FOCUSABLE_SELECTOR = [
-  'a[href]',
-  'button:not([disabled])',
-  'input:not([disabled])',
-  'select:not([disabled])',
-  'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
-].join(', ');
+import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 
 interface ModalDialogProps {
   isOpen: boolean;
@@ -16,12 +7,16 @@ interface ModalDialogProps {
   ariaLabelledBy?: string;
   backdropClassName?: string;
   containerClassName?: string;
+  /** Optional animation style: bottom sheet glide vs centered scale dialog (auto-inferred if omitted). */
+  variant?: 'sheet' | 'modal';
   children: ReactNode;
 }
 
 /**
- * Accessible modal/sheet backdrop providing role="dialog", aria-modal="true",
- * Escape key dismissal, keyboard focus trapping, focus restoration, and body scroll lock.
+ * Modern native HTML `<dialog>` modal / bottom sheet using `showModal()` (Top Layer,
+ * native `::backdrop`, native focus trapping, and Escape dismissal) paired with CSS
+ * `@starting-style` and `transition-behavior: allow-discrete` for smooth enter & exit
+ * animations without external animation libraries.
  */
 export function ModalDialog({
   isOpen,
@@ -30,92 +25,119 @@ export function ModalDialog({
   ariaLabelledBy,
   backdropClassName = 'fixed inset-0 z-50 flex items-center justify-center bg-[#07060D]/80 p-4 backdrop-blur-md',
   containerClassName = '',
+  variant,
   children,
 }: ModalDialogProps) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [rendered, setRendered] = useState(isOpen);
+
+  // Infer bottom-sheet vs centered-modal motion when not explicitly specified
+  const resolvedVariant: 'sheet' | 'modal' =
+    variant ?? (backdropClassName.includes('items-end') ? 'sheet' : 'modal');
+
+  // Keep dialog mounted during exit transition so CSS `@starting-style` + `allow-discrete` can play
+  useEffect(() => {
+    if (isOpen) {
+      setRendered(true);
+    }
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    const dialog = dialogRef.current;
+    if (!dialog || !rendered) return;
 
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    // Focus first focusable element inside the dialog on open
-    const focusTimer = window.requestAnimationFrame(() => {
-      const container = containerRef.current;
-      if (!container) return;
-      const focusables = container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-      if (focusables.length > 0) {
-        focusables[0].focus();
-      } else {
-        container.focus();
-      }
-    });
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && onClose) {
-        e.preventDefault();
-        onClose();
-        return;
-      }
-
-      if (e.key === 'Tab') {
-        const container = containerRef.current;
-        if (!container) return;
-        const focusables = Array.from(
-          container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
-        );
-        if (focusables.length === 0) {
-          e.preventDefault();
-          return;
+    if (isOpen) {
+      if (!dialog.open) {
+        if (typeof dialog.showModal === 'function') {
+          dialog.showModal();
+        } else {
+          dialog.setAttribute('open', '');
         }
-        const first = focusables[0];
-        const last = focusables[focusables.length - 1];
-        if (e.shiftKey) {
-          if (document.activeElement === first || !container.contains(document.activeElement)) {
-            e.preventDefault();
-            last.focus();
-          }
-        } else if (document.activeElement === last || !container.contains(document.activeElement)) {
-          e.preventDefault();
-          first.focus();
-        }
+      }
+      return;
+    }
+
+    if (dialog.open) {
+      dialog.close();
+    }
+
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reducedMotion) {
+      setRendered(false);
+      return;
+    }
+
+    let finished = false;
+    const finishUnmount = () => {
+      if (finished) return;
+      finished = true;
+      setRendered(false);
+    };
+
+    const onTransitionEnd = (e: TransitionEvent) => {
+      if (e.target === dialog) {
+        finishUnmount();
       }
     };
 
-    window.addEventListener('keydown', onKeyDown);
+    dialog.addEventListener('transitionend', onTransitionEnd);
+    const fallbackTimer = window.setTimeout(finishUnmount, 280);
 
     return () => {
-      window.cancelAnimationFrame(focusTimer);
-      window.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = prevOverflow;
-      previousFocusRef.current?.focus?.();
+      dialog.removeEventListener('transitionend', onTransitionEnd);
+      window.clearTimeout(fallbackTimer);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, rendered]);
 
-  if (!isOpen) return null;
+  // Lock background body scroll while open
+  useEffect(() => {
+    if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen]);
+
+  if (!rendered) return null;
+
+  const isSheet = resolvedVariant === 'sheet';
+
+  const handleBackdropClick = (e: MouseEvent<HTMLDialogElement>) => {
+    if (!onClose) return;
+    // Clicking directly on the <dialog> top-layer canvas outside the inner panel closes it
+    if (e.target === dialogRef.current) {
+      onClose();
+    }
+  };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
-      className={backdropClassName}
-      onClick={onClose}
+      data-dialog-variant={resolvedVariant}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose?.();
+      }}
+      onClick={handleBackdropClick}
+      className={`swm-dialog m-0 h-dvh w-dvw max-h-none max-w-none overflow-hidden bg-transparent p-0 text-inherit ${
+        isSheet
+          ? 'swm-dialog-sheet items-end justify-center pt-[max(0.75rem,env(safe-area-inset-top))] sm:items-center sm:p-4'
+          : 'swm-dialog-modal items-center justify-center px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:p-4'
+      }`}
     >
       <div
-        ref={containerRef}
-        tabIndex={-1}
-        className={containerClassName}
+        className={`swm-dialog-panel ${containerClassName}`}
         onClick={(e) => e.stopPropagation()}
       >
         {children}
       </div>
-    </div>
+    </dialog>
   );
 }
