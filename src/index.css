@@ -175,28 +175,17 @@
 }
 
 /* ============================================================================
- * Native HTML <dialog> Top-Layer Modals & Bottom Sheets
- * Powered by @starting-style + transition-behavior: allow-discrete
+ * Native HTML <dialog> Top-Layer Modals & Draggable Bottom Sheets
+ * Driven by `showModal()` Top Layer + `[data-open="true"]` frame-synced transitions
  * ============================================================================ */
 
 dialog.swm-dialog {
   display: none;
-  opacity: 0;
-  transition:
-    opacity 220ms var(--ease-calm),
-    overlay 220ms var(--ease-calm) allow-discrete,
-    display 220ms var(--ease-calm) allow-discrete;
+  --drag-progress: 0;
 }
 
 dialog.swm-dialog[open] {
   display: flex;
-  opacity: 1;
-}
-
-@starting-style {
-  dialog.swm-dialog[open] {
-    opacity: 0;
-  }
 }
 
 dialog.swm-dialog::backdrop {
@@ -204,69 +193,52 @@ dialog.swm-dialog::backdrop {
   backdrop-filter: blur(0px);
   -webkit-backdrop-filter: blur(0px);
   transition:
-    background-color 240ms var(--ease-calm),
-    backdrop-filter 240ms var(--ease-calm),
-    overlay 240ms var(--ease-calm) allow-discrete,
-    display 240ms var(--ease-calm) allow-discrete;
+    background-color 260ms var(--ease-calm),
+    backdrop-filter 260ms var(--ease-calm),
+    -webkit-backdrop-filter 260ms var(--ease-calm);
 }
 
-dialog.swm-dialog[open]::backdrop {
-  background-color: rgba(4, 3, 8, 0.78);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+dialog.swm-dialog[open][data-open="true"]::backdrop {
+  background-color: rgba(4, 3, 8, calc(0.78 * (1 - var(--drag-progress, 0))));
+  backdrop-filter: blur(calc(6px * (1 - var(--drag-progress, 0))));
+  -webkit-backdrop-filter: blur(calc(6px * (1 - var(--drag-progress, 0))));
 }
 
-@starting-style {
-  dialog.swm-dialog[open]::backdrop {
-    background-color: rgba(4, 3, 8, 0);
-    backdrop-filter: blur(0px);
-    -webkit-backdrop-filter: blur(0px);
-  }
+dialog.swm-dialog[data-dragging="true"]::backdrop {
+  transition: none;
 }
 
 /* Inner modal/sheet panel motion */
 dialog.swm-dialog .swm-dialog-panel {
-  opacity: 0;
+  will-change: transform, opacity;
   transition:
-    transform 260ms var(--ease-calm),
-    opacity 200ms var(--ease-calm);
+    transform 300ms var(--ease-calm),
+    opacity 220ms var(--ease-calm);
+}
+
+dialog.swm-dialog[data-dragging="true"] .swm-dialog-panel {
+  transition: none;
 }
 
 dialog.swm-dialog-sheet .swm-dialog-panel {
-  transform: translateY(28px);
+  opacity: 0.4;
+  transform: translateY(100%);
 }
 
 dialog.swm-dialog-modal .swm-dialog-panel {
-  transform: translateY(10px) scale(0.965);
+  opacity: 0;
+  transform: translateY(14px) scale(0.96);
 }
 
-dialog.swm-dialog[open] .swm-dialog-panel {
+dialog.swm-dialog[open][data-open="true"] .swm-dialog-panel {
   opacity: 1;
   transform: translateY(0) scale(1);
 }
 
-@starting-style {
-  dialog.swm-dialog-sheet[open] .swm-dialog-panel {
-    opacity: 0;
-    transform: translateY(28px);
-  }
-
-  dialog.swm-dialog-modal[open] .swm-dialog-panel {
-    opacity: 0;
-    transform: translateY(10px) scale(0.965);
-  }
-}
-
 @media (min-width: 640px) {
   dialog.swm-dialog-sheet .swm-dialog-panel {
-    transform: translateY(14px) scale(0.975);
-  }
-
-  @starting-style {
-    dialog.swm-dialog-sheet[open] .swm-dialog-panel {
-      opacity: 0;
-      transform: translateY(14px) scale(0.975);
-    }
+    opacity: 0;
+    transform: translateY(20px) scale(0.97);
   }
 }
 

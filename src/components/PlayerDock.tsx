@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronUp,
   Loader2,
@@ -72,13 +72,103 @@ export function PlayerDock({
 }: PlayerDockProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [initialDrawer, setInitialDrawer] = useState<PlayerDrawerPanel | null>(null);
-
-  if (!episode || !cut) return null;
+  const [dockLiftY, setDockLiftY] = useState(0);
+  const [isLiftingDock, setIsLiftingDock] = useState(false);
+  const dockCardRef = useRef<HTMLDivElement | null>(null);
 
   const openSheet = (panel: PlayerDrawerPanel | null = null) => {
     setInitialDrawer(panel);
     setDrawerOpen(true);
   };
+
+  // Swipe up on the mini-player bar to lift and open the full-screen bedtime player
+  useEffect(() => {
+    const el = dockCardRef.current;
+    if (!el || !episode || !cut) return;
+
+    let tracking = false;
+    let engaged = false;
+    let startX = 0;
+    let startY = 0;
+    let lastY = 0;
+    let lastTime = 0;
+    let velocityY = 0;
+    let currentLift = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      tracking = true;
+      engaged = false;
+      startX = t.clientX;
+      startY = t.clientY;
+      lastY = t.clientY;
+      lastTime = performance.now();
+      velocityY = 0;
+      currentLift = 0;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dx = t.clientX - startX;
+      const dy = t.clientY - startY;
+
+      if (!engaged) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+          tracking = false;
+          return;
+        }
+        if (dy < -8) {
+          engaged = true;
+          setIsLiftingDock(true);
+        } else {
+          return;
+        }
+      }
+
+      e.preventDefault();
+      const now = performance.now();
+      const dt = Math.max(1, now - lastTime);
+      velocityY = (t.clientY - lastY) / dt;
+      lastY = t.clientY;
+      lastTime = now;
+
+      currentLift = dy < 0 ? Math.max(-44, dy * 0.5) : 0;
+      setDockLiftY(currentLift);
+    };
+
+    const onTouchEnd = () => {
+      if (!tracking) return;
+      const wasEngaged = engaged;
+      const finalLift = currentLift;
+      const finalVel = velocityY;
+      tracking = false;
+      engaged = false;
+
+      setIsLiftingDock(false);
+      setDockLiftY(0);
+
+      if (wasEngaged && (finalLift <= -22 || (finalVel < -0.35 && finalLift <= -10))) {
+        setInitialDrawer(null);
+        setDrawerOpen(true);
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+    el.addEventListener('touchcancel', onTouchEnd, { passive: true });
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, [episode, cut]);
+
+  if (!episode || !cut) return null;
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const hasRemaster = Boolean(episode.originalCut && episode.fullCut?.isRemaster);
@@ -156,12 +246,23 @@ export function PlayerDock({
         onPlayNextSameType={onPlayNextSameType}
       />
 
-      {/* Floating Calm Mini-Player Dock */}
+      {/* Floating Calm Mini-Player Dock (swipe up to expand) */}
       <aside
         aria-label="Audio player bar"
         className="vt-player-dock swm-dock-enter pointer-events-none fixed inset-x-0 bottom-0 z-30 px-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] sm:px-6 sm:pb-3"
       >
-        <div className="pointer-events-auto mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#B6A5E0]/16 bg-[#130F21]/95 shadow-2xl shadow-black/50 backdrop-blur-md">
+        <div
+          ref={dockCardRef}
+          style={
+            dockLiftY !== 0
+              ? {
+                  transform: `translateY(${dockLiftY}px)`,
+                  transition: isLiftingDock ? 'none' : 'transform 220ms var(--ease-calm)',
+                }
+              : { transition: 'transform 220ms var(--ease-calm)' }
+          }
+          className="pointer-events-auto mx-auto max-w-4xl overflow-hidden rounded-2xl border border-[#B6A5E0]/16 bg-[#130F21]/95 shadow-2xl shadow-black/50 backdrop-blur-md"
+        >
           <div className="h-[2px] w-full bg-[#1F1A33]">
             <div
               className="h-full transition-[width] duration-200"

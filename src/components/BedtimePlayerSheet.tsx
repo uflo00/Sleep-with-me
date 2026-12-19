@@ -177,22 +177,26 @@ export function BedtimePlayerSheet({
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
+      variant="sheet"
+      draggable={true}
       ariaLabel="Bedtime player controls"
       backdropClassName="fixed inset-0 z-40 flex items-end justify-center bg-[#040308]/80 backdrop-blur-sm sm:items-center sm:p-4"
-      containerClassName="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[#B6A5E0]/15 bg-[#0E0B18] px-5 pt-4 pb-6 shadow-2xl sm:rounded-3xl sm:px-6 sm:pb-6"
+      containerClassName="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[#B6A5E0]/15 bg-[#0E0B18] px-5 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:px-6 sm:pt-4 sm:pb-6"
     >
-      {/* Top Bar */}
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] font-medium text-[#8C82A6]">Now Playing</span>
-        <div className="h-1 w-9 rounded-full bg-[#B6A5E0]/25 sm:hidden" />
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close player drawer"
-          className="flex h-9 w-9 items-center justify-center rounded-xl text-[#9D94B4] transition-colors hover:bg-[#1B162D] hover:text-[#ECE8F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
-        >
-          <ChevronDown className="h-5 w-5" />
-        </button>
+      {/* Top Bar / Drag Handle */}
+      <div className="cursor-grab select-none active:cursor-grabbing">
+        <div className="mx-auto mb-2.5 h-1.5 w-11 rounded-full bg-[#B6A5E0]/30 sm:hidden" />
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium text-[#8C82A6]">Now Playing</span>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close player drawer"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-[#9D94B4] transition-colors hover:bg-[#1B162D] hover:text-[#ECE8F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          >
+            <ChevronDown className="h-5 w-5" />
+          </button>
+        </div>
       </div>
 
       {/* Centered Hero Cover & Title */}
