@@ -1,7 +1,11 @@
+import { useEffect, useState } from 'react';
 import {
   ChevronDown,
+  Gauge,
+  Layers,
   ListVideo,
   Loader2,
+  Moon,
   Pause,
   Play,
   RotateCcw,
@@ -10,9 +14,15 @@ import {
 } from 'lucide-react';
 import type { CutKind, SleepTimerOption, UnifiedEpisode } from '../types/podcast';
 import type { AutoPlayCandidate } from '../lib/autoPlay';
-import { formatEpisodeOrderLabel, formatTimecode, getCutLabel } from '../lib/format';
+import {
+  formatCompactSeasonEpisodeLabel,
+  formatTimecode,
+  getCutLabel,
+} from '../lib/format';
 import { ArtworkImage } from './ArtworkImage';
 import { ModalDialog } from './ModalDialog';
+
+export type PlayerDrawerPanel = 'timer' | 'speed' | 'cut' | 'queue';
 
 const PLAYBACK_RATES = [0.85, 0.95, 1.0, 1.1, 1.25] as const;
 
@@ -27,10 +37,10 @@ const TIMER_OPTIONS: ReadonlyArray<{ value: SleepTimerOption; label: string }> =
 
 interface BedtimePlayerSheetProps {
   isOpen: boolean;
+  initialDrawer?: PlayerDrawerPanel | null;
   onClose: () => void;
   episode: UnifiedEpisode;
   cutKind: CutKind;
-  cutDisplayLabel: string;
   hasRemaster: boolean;
   hasMultipleCuts: boolean;
   isPlaying: boolean;
@@ -60,10 +70,10 @@ interface BedtimePlayerSheetProps {
 
 export function BedtimePlayerSheet({
   isOpen,
+  initialDrawer = null,
   onClose,
   episode,
   cutKind,
-  cutDisplayLabel,
   hasRemaster,
   hasMultipleCuts,
   isPlaying,
@@ -90,8 +100,27 @@ export function BedtimePlayerSheet({
   onPlayNext,
   onPlayNextSameType,
 }: BedtimePlayerSheetProps) {
+  const [activeDrawer, setActiveDrawer] = useState<PlayerDrawerPanel | null>(initialDrawer);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveDrawer(initialDrawer);
+    }
+  }, [isOpen, initialDrawer]);
+
+  const toggleDrawer = (panel: PlayerDrawerPanel) => {
+    setActiveDrawer((cur) => (cur === panel ? null : panel));
+  };
+
+  const epSeasonTag = formatCompactSeasonEpisodeLabel(
+    episode.season,
+    episode.episodeOrder,
+    episode.episodeOrderEnd
+  );
+
   const nextEpTag = nextAutoPlay
-    ? formatEpisodeOrderLabel(
+    ? formatCompactSeasonEpisodeLabel(
+        nextAutoPlay.episode.season,
         nextAutoPlay.episode.episodeOrder,
         nextAutoPlay.episode.episodeOrderEnd
       )
@@ -102,7 +131,8 @@ export function BedtimePlayerSheet({
 
   const showFinishedNext = isEpisodeDone && !autoPlay && Boolean(nextSameType);
   const nextSameTypeEpTag = nextSameType
-    ? formatEpisodeOrderLabel(
+    ? formatCompactSeasonEpisodeLabel(
+        nextSameType.episode.season,
         nextSameType.episode.episodeOrder,
         nextSameType.episode.episodeOrderEnd
       )
@@ -111,53 +141,81 @@ export function BedtimePlayerSheet({
     ? getCutLabel(nextSameType.episode, nextSameType.cutKind)
     : null;
 
+  const accentHex =
+    cutKind === 'story' ? '#E3C578' : cutKind === 'original' ? '#C9C1DC' : '#A288D9';
+
+  const compactCutLabel =
+    cutKind === 'story'
+      ? episode.storyCut?.isSynthetic
+        ? 'Story ✨'
+        : 'Story'
+      : cutKind === 'original'
+        ? 'Original'
+        : hasRemaster
+          ? 'Remaster'
+          : 'Full';
+
+  const sleepToolbarLabel =
+    sleepTimerMode === 'off'
+      ? 'Sleep'
+      : sleepTimerMode === 'end'
+        ? 'End'
+        : sleepRemainingSec !== null
+          ? `${Math.max(1, Math.ceil(sleepRemainingSec / 60))}m`
+          : `${sleepTimerMode}m`;
+
+  const visibleDrawer = activeDrawer === 'cut' && !hasMultipleCuts ? null : activeDrawer;
+
   return (
     <ModalDialog
       isOpen={isOpen}
       onClose={onClose}
       ariaLabel="Bedtime player controls"
-      backdropClassName="fixed inset-0 z-40 flex items-end justify-center bg-[#040308]/75 backdrop-blur-sm"
-      containerClassName="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-3xl border border-[#B6A5E0]/15 bg-[#100E1B] p-6 pb-8 shadow-2xl"
+      backdropClassName="fixed inset-0 z-40 flex items-end justify-center bg-[#040308]/80 backdrop-blur-sm sm:items-center sm:p-4"
+      containerClassName="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[#B6A5E0]/15 bg-[#0E0B18] px-5 pt-4 pb-6 shadow-2xl sm:rounded-3xl sm:px-6 sm:pb-6"
     >
-      <div className="mx-auto mb-5 h-1.5 w-10 rounded-full bg-[#B6A5E0]/25" />
-
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3.5">
-          <ArtworkImage
-            src={episode.artworkUrl}
-            fallbackSrc={episode.fallbackArtwork || '/artwork/art_full.jpg'}
-            alt={episode.displayTitle}
-            loading="eager"
-            className="h-14 w-14 shrink-0 rounded-xl bg-[#181428] object-cover"
-          />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#9D94B4]">
-              <span>
-                {episode.series} · {cutDisplayLabel}
-              </span>
-              {isPlayingOffline && (
-                <span className="rounded-full border border-[#7FB3D5]/35 bg-[#7FB3D5]/15 px-1.5 py-0.5 text-[10px] font-medium text-[#9CC8E4]">
-                  Offline
-                </span>
-              )}
-            </div>
-            <h3 className="mt-0.5 truncate font-display text-lg font-semibold text-[#E4DFF0]">
-              {episode.displayTitle}
-            </h3>
-          </div>
-        </div>
+      {/* Top Bar */}
+      <div className="flex items-center justify-between">
+        <span className="text-[11px] font-medium text-[#8C82A6]">Now Playing</span>
+        <div className="h-1 w-9 rounded-full bg-[#B6A5E0]/25 sm:hidden" />
         <button
           type="button"
           onClick={onClose}
           aria-label="Close player drawer"
-          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#9D94B4] hover:bg-[#1B162D] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          className="flex h-9 w-9 items-center justify-center rounded-xl text-[#9D94B4] transition-colors hover:bg-[#1B162D] hover:text-[#ECE8F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
         >
           <ChevronDown className="h-5 w-5" />
         </button>
       </div>
 
+      {/* Centered Hero Cover & Title */}
+      <div className="mt-3 flex flex-col items-center text-center">
+        <div className="relative h-44 w-44 overflow-hidden rounded-2xl border border-[#B6A5E0]/18 bg-[#181428] shadow-2xl shadow-[#A288D9]/15 sm:h-52 sm:w-52">
+          <ArtworkImage
+            src={episode.artworkUrl}
+            fallbackSrc={episode.fallbackArtwork || '/artwork/art_full.jpg'}
+            alt={episode.displayTitle}
+            loading="eager"
+            className="h-full w-full object-cover"
+          />
+          {isPlayingOffline && (
+            <span className="pointer-events-none absolute bottom-2 left-2 rounded-md border border-[#7FB3D5]/35 bg-[#090711]/85 px-1.5 py-0.5 text-[10px] font-medium text-[#9CC8E4] backdrop-blur-sm">
+              Offline
+            </span>
+          )}
+        </div>
+
+        <p className="mt-4 max-w-full truncate text-xs text-[#B8A3E3]">
+          {episode.series}
+          {epSeasonTag ? <span className="font-mono-nums text-[#8C82A6]"> · {epSeasonTag}</span> : null}
+        </p>
+        <h3 className="mt-0.5 line-clamp-2 font-display text-lg font-semibold leading-snug text-[#F4F0FC] sm:text-xl">
+          {episode.displayTitle}
+        </h3>
+      </div>
+
       {/* Scrubber */}
-      <div className="mt-6 space-y-2">
+      <div className="mt-5 space-y-1.5">
         <input
           type="range"
           aria-label="Seek audio position"
@@ -167,44 +225,45 @@ export function BedtimePlayerSheet({
           value={Math.min(currentTime, duration || 1)}
           onChange={(e) => onSeek(Number(e.target.value))}
           style={{
-            background: `linear-gradient(to right, #A288D9 ${progressPercent}%, rgba(182,165,224,0.18) ${progressPercent}%)`,
+            background: `linear-gradient(to right, ${accentHex} ${progressPercent}%, rgba(182,165,224,0.16) ${progressPercent}%)`,
           }}
-          className="sleep-scrubber h-2 w-full rounded-full"
+          className="sleep-scrubber h-1.5 w-full rounded-full"
         />
-        <div className="flex justify-between font-mono-nums text-xs text-[#9D94B4]">
+        <div className="flex justify-between font-mono-nums text-[11px] text-[#8C82A6]">
           <span>{formatTimecode(currentTime)}</span>
           <span>-{formatTimecode(Math.max(0, duration - currentTime))}</span>
         </div>
       </div>
 
-      {/* Primary Transport */}
+      {/* Generous Centered Primary Transport */}
       <div
         className={`mt-4 flex items-center justify-center ${
-          showFinishedNext ? 'gap-4 sm:gap-6' : 'gap-6'
+          showFinishedNext ? 'gap-5 sm:gap-6' : 'gap-7'
         }`}
       >
         <button
           type="button"
           onClick={() => onSkip(-15)}
           aria-label="Rewind 15 seconds"
-          className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center rounded-xl text-[#C9C1DC] hover:bg-[#1B162D] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          className="flex h-12 w-12 flex-col items-center justify-center rounded-xl text-[#C9C1DC] transition-colors hover:bg-[#1B162D] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
         >
           <RotateCcw className="h-5 w-5" />
-          <span className="mt-0.5 font-mono-nums text-[10px]">15s</span>
+          <span className="mt-0.5 font-mono-nums text-[10px] text-[#8C82A6]">15</span>
         </button>
 
         <button
           type="button"
           onClick={onTogglePlayPause}
           aria-label={isPlaying ? 'Pause' : 'Play'}
-          className="flex h-14 w-14 items-center justify-center rounded-full bg-[#A288D9] text-[#090711] transition-colors hover:bg-[#B49EE0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0]"
+          style={{ backgroundColor: accentHex }}
+          className="flex h-16 w-16 items-center justify-center rounded-full text-[#090711] shadow-lg transition-transform hover:brightness-110 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#ECE8F6]"
         >
           {isBuffering ? (
-            <Loader2 className="h-6 w-6 animate-spin" />
+            <Loader2 className="h-7 w-7 animate-spin" />
           ) : isPlaying ? (
-            <Pause className="h-6 w-6 fill-current" />
+            <Pause className="h-7 w-7 fill-current" />
           ) : (
-            <Play className="ml-0.5 h-6 w-6 fill-current" />
+            <Play className="ml-0.5 h-7 w-7 fill-current" />
           )}
         </button>
 
@@ -212,10 +271,10 @@ export function BedtimePlayerSheet({
           type="button"
           onClick={() => onSkip(30)}
           aria-label="Forward 30 seconds"
-          className="flex min-h-[48px] min-w-[48px] flex-col items-center justify-center rounded-xl text-[#C9C1DC] hover:bg-[#1B162D] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+          className="flex h-12 w-12 flex-col items-center justify-center rounded-xl text-[#C9C1DC] transition-colors hover:bg-[#1B162D] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
         >
           <RotateCw className="h-5 w-5" />
-          <span className="mt-0.5 font-mono-nums text-[10px]">30s</span>
+          <span className="mt-0.5 font-mono-nums text-[10px] text-[#8C82A6]">30</span>
         </button>
 
         {showFinishedNext && nextSameType && (
@@ -224,10 +283,10 @@ export function BedtimePlayerSheet({
             onClick={onPlayNextSameType}
             title={`Next (${nextSameTypeCutLabel}): ${nextSameType.episode.displayTitle}`}
             aria-label={`Play next ${nextSameTypeCutLabel} episode: ${nextSameType.episode.displayTitle}`}
-            className={`flex min-h-[48px] min-w-[52px] flex-col items-center justify-center rounded-xl border px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+            className={`flex h-12 min-w-[52px] flex-col items-center justify-center rounded-xl border px-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
               nextSameType.cutKind === 'story'
                 ? 'border-[#E3C578]/35 bg-[#E3C578]/12 text-[#E3C578] hover:border-[#E3C578]/60 hover:bg-[#E3C578]/20'
-                : 'border-[#A288D9]/35 bg-[#A288D9]/14 text-[#E4DFF0] hover:border-[#A288D9]/60 hover:bg-[#A288D9]/24'
+                : 'border-[#A288D9]/35 bg-[#A288D9]/14 text-[#ECE8F6] hover:border-[#A288D9]/60 hover:bg-[#A288D9]/24'
             }`}
           >
             <SkipForward className="h-5 w-5" aria-hidden="true" />
@@ -243,21 +302,74 @@ export function BedtimePlayerSheet({
             <span className="mr-1 font-mono-nums text-[#B8A3E3]">{nextSameTypeEpTag}</span>
           )}
           <span className="text-[#D3CCE3]">{nextSameType.episode.displayTitle}</span>
-          <span className="text-[#8C82A6]"> · </span>
-          <span
-            className={nextSameType.cutKind === 'story' ? 'text-[#E3C578]' : 'text-[#B8A3E3]'}
-          >
-            {nextSameTypeCutLabel}
-          </span>
         </p>
       )}
 
-      {/* Cut Switcher inside Player */}
-      {hasMultipleCuts && (
-        <div className="mt-6">
-          <p className="mb-2 text-xs font-medium text-[#9D94B4]">Episode Version</p>
+      {audioError && (
+        <p role="alert" className="mt-3 text-center text-xs text-[#E3C578]">
+          {audioError}
+        </p>
+      )}
+
+      {/* Single Active Inline Drawer (at most 1 visible at a time) */}
+      {visibleDrawer === 'timer' && (
+        <div className="mt-5 space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="text-[#9D94B4]">Sleep Timer · gentle 15s fade</span>
+            {sleepRemainingSec !== null && (
+              <span className="font-mono-nums text-[#E3C578]">
+                {formatTimecode(sleepRemainingSec)} left
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-6 gap-1">
+            {TIMER_OPTIONS.map((opt) => (
+              <button
+                key={String(opt.value)}
+                type="button"
+                aria-pressed={sleepTimerMode === opt.value}
+                onClick={() => onChangeSleepTimer(opt.value)}
+                className={`min-h-[36px] rounded-lg text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                  sleepTimerMode === opt.value
+                    ? 'bg-[#E3C578]/20 text-[#E3C578]'
+                    : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {visibleDrawer === 'speed' && (
+        <div className="mt-5 space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+          <span className="block text-[11px] text-[#9D94B4]">Playback Speed</span>
+          <div className="grid grid-cols-5 gap-1">
+            {PLAYBACK_RATES.map((rate) => (
+              <button
+                key={rate}
+                type="button"
+                aria-pressed={playbackRate === rate}
+                onClick={() => onChangeRate(rate)}
+                className={`min-h-[36px] rounded-lg font-mono-nums text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                  playbackRate === rate
+                    ? 'bg-[#A288D9]/25 text-[#ECE8F6]'
+                    : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
+                }`}
+              >
+                {rate}×
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {visibleDrawer === 'cut' && hasMultipleCuts && (
+        <div className="mt-5 space-y-2 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+          <span className="block text-[11px] text-[#9D94B4]">Episode Version</span>
           <div
-            className={`grid gap-2 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 ${
+            className={`grid gap-1.5 ${
               episode.fullCut && episode.storyCut && episode.originalCut
                 ? 'grid-cols-3'
                 : 'grid-cols-2'
@@ -268,10 +380,10 @@ export function BedtimePlayerSheet({
                 type="button"
                 onClick={() => onSwitchCut(episode, 'full')}
                 aria-pressed={cutKind === 'full'}
-                className={`min-h-[44px] rounded-lg px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                   cutKind === 'full'
                     ? 'bg-[#A288D9] text-[#090711]'
-                    : 'text-[#C9C1DC] hover:bg-[#19152B]'
+                    : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
                 }`}
               >
                 {hasRemaster ? 'Remaster' : 'Full'}
@@ -283,13 +395,13 @@ export function BedtimePlayerSheet({
                 type="button"
                 onClick={() => onSwitchCut(episode, 'story')}
                 aria-pressed={cutKind === 'story'}
-                className={`min-h-[44px] rounded-lg px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                   cutKind === 'story'
                     ? 'bg-[#E3C578] text-[#0B0914]'
-                    : 'text-[#C9C1DC] hover:bg-[#19152B]'
+                    : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
                 }`}
               >
-                {getCutLabel(episode, 'story')}
+                {episode.storyCut.isSynthetic ? 'Story ✨' : 'Story'}
                 {episode.storyCut.durationLabel ? ` · ${episode.storyCut.durationLabel}` : ''}
               </button>
             )}
@@ -298,10 +410,10 @@ export function BedtimePlayerSheet({
                 type="button"
                 onClick={() => onSwitchCut(episode, 'original')}
                 aria-pressed={cutKind === 'original'}
-                className={`min-h-[44px] rounded-lg px-2.5 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
                   cutKind === 'original'
                     ? 'bg-[#C9C1DC] text-[#0B0914]'
-                    : 'text-[#C9C1DC] hover:bg-[#19152B]'
+                    : 'bg-[#141022] text-[#C9C1DC] hover:bg-[#1C1730]'
                 }`}
               >
                 Original
@@ -312,19 +424,12 @@ export function BedtimePlayerSheet({
         </div>
       )}
 
-      {/* Auto Play Mode */}
-      <div className="mt-5 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-3">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-start gap-2.5">
-            <ListVideo
-              className={`mt-0.5 h-4 w-4 shrink-0 ${
-                autoPlay && sleepTimerMode !== 'end' ? 'text-[#B8A3E3]' : 'text-[#8C82A6]'
-              }`}
-              aria-hidden="true"
-            />
+      {visibleDrawer === 'queue' && (
+        <div className="mt-5 space-y-2.5 rounded-xl border border-[#B6A5E0]/12 bg-[#090711] p-3">
+          <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs font-medium text-[#E4DFF0]">Auto Play</p>
-              <p className="mt-0.5 truncate text-[11px] text-[#9D94B4]">
+              <p className="text-xs font-medium text-[#ECE8F6]">Auto Play</p>
+              <p className="mt-0.5 truncate text-[11px] text-[#8C82A6]">
                 {!autoPlay
                   ? 'Stops after this episode'
                   : sleepTimerMode === 'end'
@@ -334,115 +439,129 @@ export function BedtimePlayerSheet({
                       : `End of ${episode.series}`}
               </p>
             </div>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoPlay}
-            aria-label="Toggle Auto Play"
-            onClick={onToggleAutoPlay}
-            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-              autoPlay
-                ? 'border-[#A288D9] bg-[#A288D9]'
-                : 'border-[#B6A5E0]/20 bg-[#19152B]'
-            }`}
-          >
-            <span
-              className={`inline-block h-5 w-5 transform rounded-full transition-transform ${
-                autoPlay ? 'translate-x-6 bg-[#090711]' : 'translate-x-1 bg-[#9D94B4]'
-              }`}
-            />
-          </button>
-        </div>
-
-        {autoPlay && nextAutoPlay && sleepTimerMode !== 'end' && (
-          <div className="mt-2.5 flex items-center justify-between gap-2.5 border-t border-[#B6A5E0]/10 pt-2.5">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wider text-[#8C82A6]">
-                <span>Up Next</span>
-                {nextEpTag && (
-                  <span className="rounded bg-[#19152B] px-1.5 py-0.5 font-mono-nums text-[#B8A3E3]">
-                    {nextEpTag}
-                  </span>
-                )}
-              </div>
-              <p className="mt-0.5 truncate text-xs font-medium text-[#D3CCE3]">
-                {nextAutoPlay.episode.displayTitle}
-              </p>
-            </div>
 
             <button
               type="button"
-              onClick={onPlayNext}
-              aria-label={`Play next episode: ${nextAutoPlay.episode.displayTitle}`}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#A288D9]/30 bg-[#181428] px-2.5 text-xs font-medium text-[#E4DFF0] transition-colors hover:border-[#A288D9]/60 hover:bg-[#231D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+              role="switch"
+              aria-checked={autoPlay}
+              aria-label="Toggle Auto Play"
+              onClick={onToggleAutoPlay}
+              className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                autoPlay
+                  ? 'border-[#A288D9] bg-[#A288D9]'
+                  : 'border-[#B6A5E0]/20 bg-[#19152B]'
+              }`}
             >
-              <SkipForward className="h-3.5 w-3.5" />
-              <span>Next</span>
+              <span
+                className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                  autoPlay ? 'translate-x-5.5 bg-[#090711]' : 'translate-x-1 bg-[#9D94B4]'
+                }`}
+              />
             </button>
           </div>
-        )}
-      </div>
 
-      {/* Sleep Timer with gentle 15s fade */}
-      <div className="mt-5">
-        <div className="mb-2 flex items-center justify-between text-xs">
-          <span className="font-medium text-[#9D94B4]">
-            Sleep Timer (fades gently over 15s)
-          </span>
-          {sleepRemainingSec !== null && (
-            <span className="font-mono-nums text-[#E3C578]">
-              {formatTimecode(sleepRemainingSec)} left
-            </span>
+          {autoPlay && nextAutoPlay && sleepTimerMode !== 'end' && (
+            <div className="flex items-center justify-between gap-2.5 border-t border-[#B6A5E0]/10 pt-2.5">
+              <div className="min-w-0 flex-1">
+                <p className="text-[10px] font-medium uppercase tracking-wider text-[#7D7496]">
+                  Up Next{nextEpTag ? ` · ${nextEpTag}` : ''}
+                </p>
+                <p className="mt-0.5 truncate text-xs font-medium text-[#DFD8F0]">
+                  {nextAutoPlay.episode.displayTitle}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onPlayNext}
+                aria-label={`Play next episode: ${nextAutoPlay.episode.displayTitle}`}
+                className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#A288D9]/30 bg-[#171326] px-2.5 text-[11px] font-medium text-[#ECE8F6] transition-colors hover:border-[#A288D9]/60 hover:bg-[#221C38] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                <span>Play</span>
+              </button>
+            </div>
           )}
         </div>
-        <div className="grid grid-cols-6 gap-1.5 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1">
-          {TIMER_OPTIONS.map((opt) => (
-            <button
-              key={String(opt.value)}
-              type="button"
-              aria-pressed={sleepTimerMode === opt.value}
-              onClick={() => onChangeSleepTimer(opt.value)}
-              className={`min-h-[40px] rounded-lg text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                sleepTimerMode === opt.value
-                  ? 'bg-[#E3C578]/20 text-[#E3C578]'
-                  : 'text-[#9D94B4] hover:text-[#E4DFF0]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Playback Speed */}
-      <div className="mt-5">
-        <p className="mb-2 text-xs font-medium text-[#9D94B4]">Playback Speed</p>
-        <div className="grid grid-cols-5 gap-1.5 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1">
-          {PLAYBACK_RATES.map((rate) => (
-            <button
-              key={rate}
-              type="button"
-              aria-pressed={playbackRate === rate}
-              onClick={() => onChangeRate(rate)}
-              className={`min-h-[40px] rounded-lg font-mono-nums text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                playbackRate === rate
-                  ? 'bg-[#A288D9]/25 text-[#E4DFF0]'
-                  : 'text-[#9D94B4] hover:text-[#E4DFF0]'
-              }`}
-            >
-              {rate}x
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {audioError && (
-        <p role="alert" className="mt-4 text-center text-xs text-[#E3C578]">
-          {audioError}
-        </p>
       )}
+
+      {/* Quiet Bottom Toolbar (triggers 1 inline drawer at a time) */}
+      <div
+        className={`mt-5 grid gap-1 border-t border-[#B6A5E0]/10 pt-3 ${
+          hasMultipleCuts ? 'grid-cols-4' : 'grid-cols-3'
+        }`}
+      >
+        <button
+          type="button"
+          onClick={() => toggleDrawer('timer')}
+          aria-expanded={visibleDrawer === 'timer'}
+          aria-label="Sleep timer options"
+          className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+            visibleDrawer === 'timer' || sleepTimerMode !== 'off'
+              ? 'bg-[#E3C578]/12 text-[#E3C578]'
+              : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
+          }`}
+        >
+          <Moon className="h-4 w-4" aria-hidden="true" />
+          <span className="font-mono-nums">{sleepToolbarLabel}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleDrawer('speed')}
+          aria-expanded={visibleDrawer === 'speed'}
+          aria-label="Playback speed options"
+          className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+            visibleDrawer === 'speed' || playbackRate !== 1.0
+              ? 'bg-[#A288D9]/15 text-[#ECE8F6]'
+              : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
+          }`}
+        >
+          <Gauge className="h-4 w-4" aria-hidden="true" />
+          <span className="font-mono-nums">{playbackRate}×</span>
+        </button>
+
+        {hasMultipleCuts && (
+          <button
+            type="button"
+            onClick={() => toggleDrawer('cut')}
+            aria-expanded={visibleDrawer === 'cut'}
+            aria-label="Switch episode version"
+            className={`flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+              visibleDrawer === 'cut'
+                ? 'bg-[#A288D9]/15 text-[#ECE8F6]'
+                : cutKind === 'story'
+                  ? 'text-[#E3C578] hover:bg-[#19152B]'
+                  : 'text-[#B8A3E3] hover:bg-[#19152B]'
+            }`}
+          >
+            <Layers className="h-4 w-4" aria-hidden="true" />
+            <span className="truncate max-w-full px-1">{compactCutLabel}</span>
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => toggleDrawer('queue')}
+          aria-expanded={visibleDrawer === 'queue'}
+          aria-label="Auto play and up next"
+          className={`relative flex flex-col items-center gap-1 rounded-xl py-1.5 text-[11px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+            visibleDrawer === 'queue'
+              ? 'bg-[#A288D9]/15 text-[#ECE8F6]'
+              : 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#ECE8F6]'
+          }`}
+        >
+          <span className="relative">
+            <ListVideo className="h-4 w-4" aria-hidden="true" />
+            {autoPlay && sleepTimerMode !== 'end' && (
+              <span
+                aria-hidden="true"
+                className="absolute -right-1.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-[#A288D9]"
+              />
+            )}
+          </span>
+          <span>Up Next</span>
+        </button>
+      </div>
     </ModalDialog>
   );
 }

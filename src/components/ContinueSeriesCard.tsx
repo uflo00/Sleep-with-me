@@ -244,7 +244,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
           type="button"
           onClick={() => onSelectSeries(series, subSeries, null)}
           aria-label={`Open ${seriesTitle} series page`}
-          className="group relative w-[96px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9] sm:w-[116px]"
+          className="group relative w-[110px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#A288D9] min-[390px]:w-[120px] sm:w-[132px]"
         >
           <ArtworkImage
             src={heroEpisode.artworkUrl || currentEpisode.artworkUrl}

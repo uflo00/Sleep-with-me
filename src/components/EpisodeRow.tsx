@@ -152,13 +152,13 @@ export const EpisodeRow = memo(function EpisodeRow({
       }`}
     >
       <div className="flex items-stretch">
-        {/* Full-card-height flush left artwork with subtle non-Main feed badge */}
-        <div className="relative w-[92px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] sm:w-[104px]">
+        {/* Full-card-height square left artwork with subtle non-Main feed badge */}
+        <div className="relative w-[108px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] min-[390px]:w-[116px] sm:w-[120px]">
           <ArtworkImage
             src={episode.artworkUrl}
             fallbackSrc={episode.fallbackArtwork}
             alt={`${episode.displayTitle} artwork`}
-            className={`h-full w-full object-cover transition-opacity ${
+            className={`h-full w-full aspect-square object-cover transition-opacity ${
               isListened && !isCurrentEp ? 'opacity-75' : ''
             }`}
           />
@@ -174,9 +174,9 @@ export const EpisodeRow = memo(function EpisodeRow({
         </div>
 
         {/* Right column: Header + Play Switcher */}
-        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-3.5">
+        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2 px-2.5 py-2.5 min-[390px]:px-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4 sm:py-3">
           {/* Header: Series eyebrow, Title + compact checkmark, Season/Ep + Date + Notes */}
-          <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-start justify-between gap-1.5 min-[390px]:gap-2">
             <div className="min-w-0 flex-1">
               {/* Series eyebrow (no #number, no Main Feed clutter) */}
               <div className="flex min-w-0 items-center gap-1 text-[11px] text-[#7D7496] sm:text-xs">
@@ -330,7 +330,7 @@ export const EpisodeRow = memo(function EpisodeRow({
                     onClick={() => onPlayCut(episode, primaryCutKind)}
                     aria-label={`${fullPlaying ? 'Pause' : 'Play'} ${fullLabel} — ${episode.displayTitle}${fullOffline ? ' (saved offline)' : ''}`}
                     aria-pressed={fullPlaying}
-                    className={`inline-flex min-h-[34px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:min-h-[38px] sm:flex-initial sm:shrink-0 sm:gap-1.5 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs ${
+                    className={`inline-flex min-h-[32px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] min-[390px]:px-2 sm:min-h-[38px] sm:flex-initial sm:shrink-0 sm:gap-1.5 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs ${
                       fullActive
                         ? 'bg-[#A288D9] text-[#090711]'
                         : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
@@ -368,7 +368,7 @@ export const EpisodeRow = memo(function EpisodeRow({
                     onClick={() => onPlayCut(episode, 'story')}
                     aria-label={`${storyPlaying ? 'Pause' : 'Play'} ${storyLabel} — ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
                     aria-pressed={storyPlaying}
-                    className={`inline-flex min-h-[34px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:min-h-[38px] sm:flex-initial sm:shrink-0 sm:gap-1.5 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs ${
+                    className={`inline-flex min-h-[32px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] min-[390px]:px-2 sm:min-h-[38px] sm:flex-initial sm:shrink-0 sm:gap-1.5 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs ${
                       isCurrentEp && activeCutKind === 'story'
                         ? 'bg-[#E3C578] text-[#0B0914]'
                         : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
