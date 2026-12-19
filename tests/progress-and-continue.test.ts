@@ -7,7 +7,7 @@ import {
   makeContinueDismissToken,
 } from '../src/lib/continueSeries.ts';
 import {
-  computeScopeLapStats,
+  computeScopeListenStats,
   computeUpdatedProgressEntry,
   getCutClipBounds,
   getProgressKey,
@@ -55,7 +55,7 @@ function makeEpisode(overrides: Partial<UnifiedEpisode> & { id: string }): Unifi
   };
 }
 
-describe('Episode progress, laps & chronological sorting', () => {
+describe('Episode progress, listen stats & chronological sorting', () => {
   it('increments playCount on completion and preserves completed state on flush', () => {
     const first = computeUpdatedProgressEntry(undefined, 3590, 3600, { now: 1000 });
     assert.equal(first.completed, true);
@@ -79,7 +79,7 @@ describe('Episode progress, laps & chronological sorting', () => {
     assert.equal(flushed.playCount, 1);
   });
 
-  it('keeps season laps aligned with series-wide parentTargetLap instead of lapping independently per season', () => {
+  it('tracks simple listened and in-progress counts across a scope without lap states', () => {
     const ep1 = makeEpisode({ id: 'ep-1', season: 'Season 1', seasonOrder: 1, episodeOrder: 1 });
     const ep2 = makeEpisode({ id: 'ep-2', season: 'Season 1', seasonOrder: 1, episodeOrder: 2 });
     const progressMap: Record<string, ProgressEntry> = {
@@ -101,24 +101,32 @@ describe('Episode progress, laps & chronological sorting', () => {
       },
     };
 
-    // Standalone/series-wide scope advances to Lap 2 once all episodes are finished and replay starts
-    const seriesStats = computeScopeLapStats([ep1, ep2], progressMap, null, 'full');
-    assert.equal(seriesStats.completedLaps, 1);
-    assert.equal(seriesStats.currentLap, 2);
-    assert.equal(seriesStats.doneThisLap, 0);
-    assert.equal(seriesStats.inProgressCount, 1);
+    const stats = computeScopeListenStats([ep1, ep2], progressMap, null, 'full');
+    assert.equal(stats.total, 2);
+    assert.equal(stats.listenedCount, 2);
+    assert.equal(stats.inProgressCount, 1);
+    assert.equal(stats.isAllListened, false);
+    assert.equal(stats.hasActivity, true);
 
-    // A single season inside a multi-season series still on Lap 1 stays aligned at Lap 1
-    const seasonOnSeriesLap1 = computeScopeLapStats([ep1, ep2], progressMap, null, 'full', 1);
-    assert.equal(seasonOnSeriesLap1.completedLaps, 1);
-    assert.equal(seasonOnSeriesLap1.currentLap, 1);
-    assert.equal(seasonOnSeriesLap1.doneThisLap, 2);
-    assert.equal(seasonOnSeriesLap1.inProgressCount, 1);
-
-    // Once the whole series moves to Lap 2, the season tracks Lap 2 progress
-    const seasonOnSeriesLap2 = computeScopeLapStats([ep1, ep2], progressMap, null, 'full', 2);
-    assert.equal(seasonOnSeriesLap2.currentLap, 2);
-    assert.equal(seasonOnSeriesLap2.doneThisLap, 0);
+    const allDone = computeScopeListenStats(
+      [ep1, ep2],
+      {
+        ...progressMap,
+        [getProgressKey('ep-1', 'full')]: {
+          positionSec: 3600,
+          durationSec: 3600,
+          updatedAt: 3000,
+          completed: true,
+          playCount: 2,
+          lastCompletedAt: 3000,
+        },
+      },
+      null,
+      'full'
+    );
+    assert.equal(allDone.listenedCount, 2);
+    assert.equal(allDone.inProgressCount, 0);
+    assert.equal(allDone.isAllListened, true);
   });
 
   it('advances Continue chronologically across seasons without lap skipping and wraps only after the final season', () => {

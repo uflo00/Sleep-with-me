@@ -24,20 +24,14 @@ export interface EpisodeProgressSummary {
   listenCount: number;
 }
 
-export interface ScopeLapStats {
+export interface ScopeListenStats {
   total: number;
-  /** Minimum listen count across all episodes in this scope (completed full laps). */
-  completedLaps: number;
-  /** Active lap number being tracked (1 for first pass, 2 for second lap, etc.). */
-  currentLap: number;
-  /** Number of episodes finished on `currentLap` (listenCount >= currentLap). */
-  doneThisLap: number;
   /** Number of episodes listened to at least once (listenCount >= 1). */
-  everListened: number;
+  listenedCount: number;
   /** Number of episodes currently mid-playback (inProgress). */
   inProgressCount: number;
-  /** True when every episode in scope has been completed on `currentLap` and none are mid-replay. */
-  isAllCaughtUpOnLap: boolean;
+  /** True when every episode in scope has been listened to at least once and none are in progress. */
+  isAllListened: boolean;
   /** True when at least one episode has been started or completed. */
   hasActivity: boolean;
 }
@@ -361,75 +355,41 @@ export function getEpisodeProgressSummary(
   return null;
 }
 
-export function computeScopeLapStats(
+export function computeScopeListenStats(
   episodes: UnifiedEpisode[],
   progressMap: Record<string, ProgressEntry>,
   activeEpisodeId: string | null = null,
-  activeCutKind: CutKind = 'full',
-  parentTargetLap?: number
-): ScopeLapStats {
+  activeCutKind: CutKind = 'full'
+): ScopeListenStats {
   const total = episodes.length;
   if (total === 0) {
     return {
       total: 0,
-      completedLaps: 0,
-      currentLap: parentTargetLap ?? 1,
-      doneThisLap: 0,
-      everListened: 0,
+      listenedCount: 0,
       inProgressCount: 0,
-      isAllCaughtUpOnLap: false,
+      isAllListened: false,
       hasActivity: false,
     };
   }
 
-  let minCount = Infinity;
-  let maxCount = 0;
-  let everListened = 0;
+  let listenedCount = 0;
   let inProgressCount = 0;
 
-  const counts: number[] = new Array(total);
   for (let i = 0; i < total; i++) {
     const ep = episodes[i];
-    const c = getEpisodeListenCount(ep, progressMap);
-    counts[i] = c;
-    if (c < minCount) minCount = c;
-    if (c > maxCount) maxCount = c;
-    if (c >= 1) everListened++;
+    if (getEpisodeListenCount(ep, progressMap) >= 1) listenedCount++;
     const summary = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
     if (summary?.inProgress) inProgressCount++;
   }
 
-  const completedLaps = Number.isFinite(minCount) ? minCount : 0;
-
-  let currentLap: number;
-  if (parentTargetLap && parentTargetLap >= 1) {
-    // Keep child scopes (individual seasons) aligned with the series-wide lap so
-    // finishing or replaying one season never jumps it to Lap 2 independently.
-    currentLap = parentTargetLap;
-  } else if (completedLaps === 0) {
-    currentLap = 1;
-  } else if (maxCount > completedLaps || inProgressCount > 0) {
-    currentLap = completedLaps + 1;
-  } else {
-    currentLap = completedLaps;
-  }
-
-  let doneThisLap = 0;
-  for (let i = 0; i < total; i++) {
-    if (counts[i] >= currentLap) doneThisLap++;
-  }
-
-  const isAllCaughtUpOnLap = doneThisLap === total && inProgressCount === 0;
-  const hasActivity = everListened > 0 || inProgressCount > 0;
+  const isAllListened = listenedCount === total && inProgressCount === 0;
+  const hasActivity = listenedCount > 0 || inProgressCount > 0;
 
   return {
     total,
-    completedLaps,
-    currentLap,
-    doneThisLap,
-    everListened,
+    listenedCount,
     inProgressCount,
-    isAllCaughtUpOnLap,
+    isAllListened,
     hasActivity,
   };
 }

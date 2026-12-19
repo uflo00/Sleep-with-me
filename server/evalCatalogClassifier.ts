@@ -14,6 +14,7 @@ interface EvalCase {
   expectedSubSeries: string | null;
   expectedDuplicateOfId: string | null;
   expectedRemasterOfId: string | null;
+  expectedLinkedToFullId?: string | null;
 }
 
 const FIXTURE_PATH = path.resolve(process.cwd(), 'tests/fixtures/catalog-dedupe-eval.json');
@@ -35,15 +36,16 @@ async function runEval(): Promise<void> {
   // Hold out all test items simultaneously so Gemini evaluates them against the remaining real catalog
   const allHoldOutIds = new Set<string>(cases.flatMap((c) => c.holdOutIds));
   const evalMapping = cloneMappingWithout(fullMapping, allHoldOutIds);
+  const items = cases.map((c) => c.item);
 
   console.log(
-    `[eval-classifier] Running ${cases.length} historical & edge cases against ${Object.keys(evalMapping.episodes).length} checked-in episodes...`
+    `[eval-classifier] Running ${cases.length} real historical & edge cases against ${Object.keys(evalMapping.episodes).length} checked-in episodes...`
   );
 
   // 1. Check regex/heuristic candidate recall first (works even without GEMINI_API_KEY)
   let candidatePass = 0;
   for (const tc of cases) {
-    const cands = findPossibleDuplicateCandidates(tc.item, evalMapping, []);
+    const cands = findPossibleDuplicateCandidates(tc.item, evalMapping, items);
     const candIds = new Set(cands.map((c) => c.id));
     const missing = tc.expectedCandidateIds.filter((id) => !candIds.has(id));
     if (missing.length === 0) {
@@ -63,7 +65,6 @@ async function runEval(): Promise<void> {
   }
 
   // 2. Run all cases through Gemini in a single batch call
-  const items = cases.map((c) => c.item);
   const predictions = await classifyNewEpisodesWithGemini(items, evalMapping);
 
   let passed = 0;
@@ -85,6 +86,14 @@ async function runEval(): Promise<void> {
       }
       if ((pred.remasterOfId ?? null) !== tc.expectedRemasterOfId) {
         failures.push(`remasterOfId="${pred.remasterOfId ?? null}" (expected "${tc.expectedRemasterOfId}")`);
+      }
+      if (
+        tc.expectedLinkedToFullId !== undefined &&
+        (pred.linkedToFullId ?? null) !== tc.expectedLinkedToFullId
+      ) {
+        failures.push(
+          `linkedToFullId="${pred.linkedToFullId ?? null}" (expected "${tc.expectedLinkedToFullId}")`
+        );
       }
     }
 

@@ -248,7 +248,7 @@ export const EpisodeRow = memo(function EpisodeRow({
               {isInProgress && progressSummary && (
                 <>
                   <span className="font-mono-nums text-[#B8A3E3]">
-                    {isReListening ? `Lap ${listenCount + 1} · ` : ''}
+                    {isReListening ? 'Re-listening · ' : ''}
                     {Math.round(progressRatio * 100)}%
                     {progressSummary.remainingSec > 0
                       ? ` · ${formatTimecode(progressSummary.remainingSec)} left`

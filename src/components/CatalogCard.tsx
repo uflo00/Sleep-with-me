@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Check, CheckCircle2, ChevronRight, Heart } from 'lucide-react';
-import type { ScopeLapStats } from '../lib/episodeProgress';
+import type { ScopeListenStats } from '../lib/episodeProgress';
 import { ArtworkImage } from './ArtworkImage';
 
 interface CatalogCardProps {
@@ -8,7 +8,7 @@ interface CatalogCardProps {
   artworkSrc: string;
   fallbackArtworkSrc: string;
   metaItems: string[];
-  stats?: ScopeLapStats;
+  stats?: ScopeListenStats;
   offlineCount?: number;
   liked: boolean;
   onSelect: () => void;
@@ -30,7 +30,7 @@ export const CatalogCard = memo(function CatalogCard({
   onSelect,
   onToggleLike,
 }: CatalogCardProps) {
-  const ratio = stats && stats.total > 0 ? Math.min(1, stats.doneThisLap / stats.total) : 0;
+  const ratio = stats && stats.total > 0 ? Math.min(1, stats.listenedCount / stats.total) : 0;
 
   return (
     <div className="group relative flex flex-col overflow-hidden rounded-2xl border border-[#B6A5E0]/14 bg-[#100E1B] transition-all hover:border-[#A288D9]/50 hover:bg-[#161224]">
@@ -55,24 +55,18 @@ export const CatalogCard = memo(function CatalogCard({
           {stats && stats.hasActivity && (
             <span
               className={`pointer-events-none absolute left-2 top-2 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono-nums text-[10px] font-medium backdrop-blur-md sm:text-[11px] ${
-                stats.isAllCaughtUpOnLap
+                stats.isAllListened
                   ? 'border-[#7EC8B0]/45 bg-[#0C1917]/85 text-[#8ED6BE]'
-                  : stats.currentLap >= 2
-                    ? 'border-[#E3C578]/45 bg-[#1B150B]/85 text-[#E3C578]'
-                    : 'border-[#A288D9]/40 bg-[#120D1E]/85 text-[#D0C1F0]'
+                  : 'border-[#A288D9]/40 bg-[#120D1E]/85 text-[#D0C1F0]'
               }`}
             >
-              {stats.isAllCaughtUpOnLap && (
+              {stats.isAllListened && (
                 <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
               )}
               <span>
-                {stats.isAllCaughtUpOnLap
-                  ? stats.completedLaps >= 2
-                    ? `${stats.completedLaps} laps`
-                    : 'Finished'
-                  : stats.currentLap >= 2
-                    ? `Lap ${stats.currentLap} · ${stats.doneThisLap}/${stats.total}`
-                    : `${stats.doneThisLap}/${stats.total} listened`}
+                {stats.isAllListened
+                  ? 'Finished'
+                  : `${stats.listenedCount}/${stats.total} listened`}
               </span>
             </span>
           )}
@@ -130,13 +124,7 @@ export const CatalogCard = memo(function CatalogCard({
       {stats && stats.hasActivity && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-[#1C1730]">
           <div
-            className={`h-full ${
-              stats.isAllCaughtUpOnLap
-                ? 'bg-[#7EC8B0]/85'
-                : stats.currentLap >= 2
-                  ? 'bg-[#E3C578]'
-                  : 'bg-[#A288D9]'
-            }`}
+            className={`h-full ${stats.isAllListened ? 'bg-[#7EC8B0]/85' : 'bg-[#A288D9]'}`}
             style={{ width: `${Math.max(8, Math.round(ratio * 100))}%` }}
           />
         </div>

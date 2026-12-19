@@ -140,14 +140,13 @@ describe('Offline cut resolution & bulk planning', () => {
       'ep-3::story': makeMeta(eps[2], 'story', 32_000_000),
     };
 
-    // Unplayed on Lap 1 -> ep-3, ep-4, ep-5, ep-6 (ep-3 story already downloaded; ep-4 & ep-6 fall back to full)
+    // Unplayed -> ep-3, ep-4, ep-5, ep-6 (ep-3 story already downloaded; ep-4 & ep-6 fall back to full)
     const unplayedPlan = planBulkDownload({
       episodes: eps,
       preferredCut: 'story',
       fallbackToOtherCut: true,
       scope: 'unplayed',
       progressMap,
-      targetLap: 1,
       downloadedMap,
     });
     assert.equal(unplayedPlan.unplayedCount, 4);
@@ -165,7 +164,6 @@ describe('Offline cut resolution & bulk planning', () => {
       fallbackToOtherCut: false,
       scope: 'unplayed',
       progressMap,
-      targetLap: 1,
       downloadedMap,
     });
     assert.equal(strictStoryPlan.skippedUnavailableCount, 2);
@@ -174,14 +172,19 @@ describe('Offline cut resolution & bulk planning', () => {
       ['ep-5']
     );
 
-    // Next 5 on Lap 2 (all 6 episodes are unplayed on Lap 2 since playCount <= 1)
+    // Next 5 when all episodes are listened falls back to the first 5 episodes
+    const allListenedProgress = Object.fromEntries(
+      eps.map((ep, idx) => [
+        `${ep.id}::full`,
+        { positionSec: 3600, durationSec: 3600, updatedAt: idx + 1, completed: true, playCount: 1 },
+      ])
+    );
     const next5Plan = planBulkDownload({
       episodes: eps,
       preferredCut: 'full',
       fallbackToOtherCut: true,
       scope: 'next_5',
-      progressMap,
-      targetLap: 2,
+      progressMap: allListenedProgress,
       downloadedMap: {},
     });
     assert.equal(next5Plan.scopeEpisodesCount, 5);
@@ -205,7 +208,6 @@ describe('Offline cut resolution & bulk planning', () => {
       fallbackToOtherCut: false,
       scope: 'next_5',
       progressMap: {},
-      targetLap: 1,
       downloadedMap: {},
     });
 
@@ -222,7 +224,6 @@ describe('Offline cut resolution & bulk planning', () => {
       fallbackToOtherCut: false,
       scope: 'next_5',
       progressMap: {},
-      targetLap: 1,
       downloadedMap: {
         'nuns-1::story': makeMeta(eps[0], 'story', 38_000_000),
       },

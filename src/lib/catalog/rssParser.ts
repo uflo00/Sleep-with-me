@@ -46,7 +46,7 @@ const NAMED_HTML_ENTITIES: Readonly<Record<string, string>> = {
 };
 
 function stripCdata(value: string): string {
-  return value.replace(/^<!\[CDATA\[/, '').replace(/\]\]>$/, '').trim();
+  return value.trim().replace(/^<!\[CDATA\[/, '').replace(/\]\]>$/, '').trim();
 }
 
 function safeFromCodePoint(codePoint: number, fallback: string): string {

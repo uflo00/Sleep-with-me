@@ -1,7 +1,7 @@
 import type { CutKind, ProgressEntry, UnifiedEpisode } from '../types/podcast';
 import {
   IN_PROGRESS_MIN_SEC,
-  computeScopeLapStats,
+  computeScopeListenStats,
   getCutDurationSec,
   getEpisodeListenCount,
   getLatestEntryForEpisode,
@@ -11,7 +11,7 @@ import {
   makeSeriesScopeKey,
   sortEpisodesNewestFirst,
   sortSeriesEpisodesChronologically,
-  type ScopeLapStats,
+  type ScopeListenStats,
 } from './episodeProgress';
 
 const CONTINUE_DISMISS_TS_PREFIX = 'ts:';
@@ -44,11 +44,11 @@ export interface ContinueSeriesItem {
   nextEpisode: UnifiedEpisode | null;
   nextPreferredCut: CutKind | null;
   nextLabel: string | null;
-  /** When `nextEpisode` has no Story-Only cut, the next unplayed episode in this series that does. */
+  /** When `nextEpisode` has no Story-Only cut, the next episode in this series that does. */
   nextStoryEpisode: UnifiedEpisode | null;
-  /** When `nextEpisode` has no Full/Original cut, the next unplayed episode in this series that does. */
+  /** When `nextEpisode` has no Full/Original cut, the next episode in this series that does. */
   nextFullEpisode: UnifiedEpisode | null;
-  lapStats: ScopeLapStats;
+  listenStats: ScopeListenStats;
   lastPlayedAt: number;
 }
 
@@ -346,7 +346,7 @@ export function computeContinueSeriesItems(
       (ep) => ep.category !== 'feed-meta' && ep.episodeType !== 'announcement'
     );
     const effectiveScope = nonAnnouncementScope.length > 0 ? nonAnnouncementScope : scopeEpisodes;
-    const lapStats = computeScopeLapStats(
+    const listenStats = computeScopeListenStats(
       effectiveScope,
       progressMap,
       liveState?.activeEpisodeId ?? null,
@@ -410,7 +410,7 @@ export function computeContinueSeriesItems(
         nextLabel: starterLabel,
         nextStoryEpisode,
         nextFullEpisode,
-        lapStats,
+        listenStats,
         lastPlayedAt: 0,
       });
       continue;
@@ -480,7 +480,7 @@ export function computeContinueSeriesItems(
       nextLabel,
       nextStoryEpisode,
       nextFullEpisode,
-      lapStats,
+      listenStats,
       lastPlayedAt: mostRecent.entry.updatedAt,
     });
   }

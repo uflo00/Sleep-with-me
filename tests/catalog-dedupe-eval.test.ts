@@ -122,14 +122,14 @@ describe('Catalog & dedupe eval suite (calendar years, regex candidate recall, a
     const prevFlag = process.env.GITHUB_MAPPING_SYNC_ENABLED;
     process.env.GITHUB_MAPPING_SYNC_ENABLED = 'false';
     try {
-      const mapping = await readMappingFile();
+      const mapping = cloneMappingWithout(await readMappingFile(), ['bonus-6580757', 'bonus-6580758']);
 
       const fullXml = `<rss><channel>
         ${makeRssItemXml({
           title: '1505 - 1991 Disney Parade | SWM+ Sneak Peek',
           supercastId: '6580753',
           pubDate: 'Tue, 15 Dec 2026 21:00:00 GMT',
-          durationSec: 4920,
+          durationSec: 4968,
         })}
       </channel></rss>`;
 
@@ -137,20 +137,20 @@ describe('Catalog & dedupe eval suite (calendar years, regex candidate recall, a
         ${makeRssItemXml({
           title: '1992 Disney Parade',
           supercastId: '570159',
-          pubDate: 'Sun, 15 Dec 2024 21:00:00 GMT',
-          durationSec: 4800,
+          pubDate: 'Mon, 16 Dec 2024 00:00:00 GMT',
+          durationSec: 3631,
         })}
         ${makeRssItemXml({
           title: '1988 Disney Parade',
-          supercastId: '6580799',
-          pubDate: 'Tue, 15 Dec 2026 21:00:00 GMT',
-          durationSec: 4900,
+          supercastId: '6580757',
+          pubDate: 'Tue, 15 Dec 2026 21:00:01 GMT',
+          durationSec: 4004,
         })}
         ${makeRssItemXml({
           title: '(Story Only from) 1988 Disney Parade',
-          supercastId: '6580800',
-          pubDate: 'Tue, 15 Dec 2026 21:00:00 GMT',
-          durationSec: 3500,
+          supercastId: '6580758',
+          pubDate: 'Tue, 15 Dec 2026 21:00:02 GMT',
+          durationSec: 2618,
         })}
       </channel></rss>`;
 
@@ -175,15 +175,15 @@ describe('Catalog & dedupe eval suite (calendar years, regex candidate recall, a
       assert.deepEqual(titles, ['1988 Disney Parade', '1991 Disney Parade', '1992 Disney Parade']);
 
       // The misfiled Story-Only 1988 cut in Bonus attaches to 1988 Disney Parade (NOT 1992)
-      const ep1988 = catalog.episodes.find((e) => e.id === 'bonus-6580799');
+      const ep1988 = catalog.episodes.find((e) => e.id === 'bonus-6580757');
       const ep1992 = catalog.episodes.find((e) => e.id === 'bonus-570159');
       assert.ok(ep1988?.storyCut, '1988 Disney Parade should receive its misfiled bonus Story-Only cut');
       assert.equal(ep1992?.storyCut, null, '1992 Disney Parade must not absorb 1988 Story-Only cut');
 
       // Both new Supercast bonus items must be surfaced to unmappedItems so sync-mapping classifies them
       const unmappedIds = new Set(catalog.unmappedItems.map((u) => u.id));
-      assert.ok(unmappedIds.has('bonus-6580799'));
-      assert.ok(unmappedIds.has('bonus-6580800'));
+      assert.ok(unmappedIds.has('bonus-6580757'));
+      assert.ok(unmappedIds.has('bonus-6580758'));
     } finally {
       if (prevFlag === undefined) delete process.env.GITHUB_MAPPING_SYNC_ENABLED;
       else process.env.GITHUB_MAPPING_SYNC_ENABLED = prevFlag;

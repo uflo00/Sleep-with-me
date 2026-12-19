@@ -6,7 +6,7 @@ import type {
   ProgressEntry,
   UnifiedEpisode,
 } from '../types/podcast';
-import type { ScopeLapStats } from '../lib/episodeProgress';
+import type { ScopeListenStats } from '../lib/episodeProgress';
 import { formatYearMonth, slugify } from '../lib/format';
 import { computeOfflineScopeStats } from '../lib/offlinePlanner';
 import { SeriesEpisodeItem } from './SeriesEpisodeItem';
@@ -17,24 +17,23 @@ export interface SeasonGroup {
   episodes: UnifiedEpisode[];
   visibleEpisodes: UnifiedEpisode[];
   latestTimestamp: number;
-  lapStats: ScopeLapStats;
+  listenStats: ScopeListenStats;
 }
 
 interface CatalogSeasonListProps {
   seasonGroups: SeasonGroup[];
   expandedSeasons: Set<string>;
-  hideDoneThisLap: boolean;
+  hideListened: boolean;
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
   progressMap: Record<string, ProgressEntry>;
-  targetLap: number;
   downloadedMap?: Record<string, OfflineDownloadMeta>;
   jobs?: Record<string, DownloadJobState>;
   onToggleSeason: (seasonKey: string) => void;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onOpenEpisode?: (episode: UnifiedEpisode) => void;
-  onRequestSeasonDownload?: (seasonLabel: string, episodes: UnifiedEpisode[], targetLap: number) => void;
+  onRequestSeasonDownload?: (seasonLabel: string, episodes: UnifiedEpisode[]) => void;
   onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
   onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
   onCancelDownload?: (key: string) => void;
@@ -43,12 +42,11 @@ interface CatalogSeasonListProps {
 export function CatalogSeasonList({
   seasonGroups,
   expandedSeasons,
-  hideDoneThisLap,
+  hideListened,
   activeEpisodeId,
   activeCutKind,
   isPlaying,
   progressMap,
-  targetLap,
   downloadedMap = {},
   jobs = {},
   onToggleSeason,
@@ -62,12 +60,12 @@ export function CatalogSeasonList({
   return (
     <div className="space-y-2.5">
       {seasonGroups
-        .filter((group) => !hideDoneThisLap || group.visibleEpisodes.length > 0)
+        .filter((group) => !hideListened || group.visibleEpisodes.length > 0)
         .map((group) => {
           const isOpen = expandedSeasons.has(group.key);
-          const { lapStats } = group;
-          const total = lapStats.total;
-          const completionRatio = total > 0 ? Math.min(1, lapStats.doneThisLap / total) : 0;
+          const { listenStats } = group;
+          const total = listenStats.total;
+          const completionRatio = total > 0 ? Math.min(1, listenStats.listenedCount / total) : 0;
           const panelId = `season-panel-${slugify(group.key)}`;
           const offlineStats = computeOfflineScopeStats(group.episodes, downloadedMap, jobs);
 
@@ -75,7 +73,7 @@ export function CatalogSeasonList({
             <div
               key={group.key}
               className={`overflow-hidden rounded-2xl border ${
-                lapStats.isAllCaughtUpOnLap
+                listenStats.isAllListened
                   ? 'border-[#7EC8B0]/20 bg-[#0D0B17]'
                   : 'border-[#B6A5E0]/12 bg-[#100E1B]'
               }`}
@@ -92,19 +90,15 @@ export function CatalogSeasonList({
                     <span className="flex flex-wrap items-center gap-2">
                       <span
                         className={`truncate font-display text-base font-semibold ${
-                          lapStats.isAllCaughtUpOnLap ? 'text-[#B8B0CC]' : 'text-[#E4DFF0]'
+                          listenStats.isAllListened ? 'text-[#B8B0CC]' : 'text-[#E4DFF0]'
                         }`}
                       >
                         {group.label}
                       </span>
-                      {lapStats.isAllCaughtUpOnLap && (
+                      {listenStats.isAllListened && (
                         <span className="inline-flex items-center gap-1 rounded-full border border-[#7EC8B0]/30 bg-[#7EC8B0]/14 px-2 py-0.5 font-mono-nums text-[11px] font-medium text-[#8ED6BE]">
                           <Check className="h-3 w-3" aria-hidden="true" />
-                          <span>
-                            {lapStats.currentLap >= 2
-                              ? `Lap ${lapStats.currentLap} done`
-                              : 'Listened'}
-                          </span>
+                          <span>Listened</span>
                         </span>
                       )}
                       {offlineStats.downloadedEpisodes > 0 && (
@@ -122,17 +116,11 @@ export function CatalogSeasonList({
                       <span>
                         {total} ep{total === 1 ? '' : 's'}
                       </span>
-                      {lapStats.hasActivity && !lapStats.isAllCaughtUpOnLap && (
+                      {listenStats.hasActivity && !listenStats.isAllListened && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span
-                            className={
-                              lapStats.currentLap >= 2 ? 'text-[#E3C578]' : 'text-[#B8A3E3]'
-                            }
-                          >
-                            {lapStats.currentLap >= 2
-                              ? `Lap ${lapStats.currentLap} · ${lapStats.doneThisLap}/${total}`
-                              : `${lapStats.doneThisLap}/${total} listened`}
+                          <span className="text-[#B8A3E3]">
+                            {listenStats.listenedCount}/{total} listened
                           </span>
                         </>
                       )}
@@ -157,9 +145,7 @@ export function CatalogSeasonList({
                   <div className="shrink-0 pr-3">
                     <button
                       type="button"
-                      onClick={() =>
-                        onRequestSeasonDownload(group.label, group.episodes, targetLap)
-                      }
+                      onClick={() => onRequestSeasonDownload(group.label, group.episodes)}
                       aria-label={`Download ${group.label} for offline listening`}
                       title={
                         offlineStats.activeCount > 0
@@ -191,15 +177,11 @@ export function CatalogSeasonList({
                 )}
               </div>
 
-              {lapStats.hasActivity && !isOpen && (
+              {listenStats.hasActivity && !isOpen && (
                 <div className="h-[2.5px] w-full bg-[#1C1730]">
                   <div
                     className={`h-full ${
-                      lapStats.isAllCaughtUpOnLap
-                        ? 'bg-[#7EC8B0]/70'
-                        : lapStats.currentLap >= 2
-                          ? 'bg-[#E3C578]/85'
-                          : 'bg-[#A288D9]/80'
+                      listenStats.isAllListened ? 'bg-[#7EC8B0]/70' : 'bg-[#A288D9]/80'
                     }`}
                     style={{ width: `${Math.max(5, Math.round(completionRatio * 100))}%` }}
                   />
@@ -219,7 +201,6 @@ export function CatalogSeasonList({
                       activeCutKind={activeCutKind}
                       isPlaying={isPlaying}
                       progressMap={progressMap}
-                      targetLap={targetLap}
                       downloadedMap={downloadedMap}
                       jobs={jobs}
                       onPlayCut={onPlayCut}

@@ -108,7 +108,6 @@ export function planBulkDownload(params: {
   fallbackToOtherCut: boolean;
   scope: BulkDownloadScope;
   progressMap: Record<string, ProgressEntry>;
-  targetLap?: number;
   downloadedMap: Record<string, OfflineDownloadMeta>;
   activeJobs?: Record<string, DownloadJobState>;
 }): BulkDownloadPlan {
@@ -118,18 +117,17 @@ export function planBulkDownload(params: {
     fallbackToOtherCut,
     scope,
     progressMap,
-    targetLap = 1,
     downloadedMap,
     activeJobs = {},
   } = params;
 
-  const isUnplayedOnLap = (ep: UnifiedEpisode): boolean => {
+  const isUnplayed = (ep: UnifiedEpisode): boolean => {
     const summary = getEpisodeProgressSummary(ep, progressMap, null, 'full');
     if (summary?.inProgress) return true;
-    return getEpisodeListenCount(ep, progressMap) < targetLap;
+    return getEpisodeListenCount(ep, progressMap) === 0;
   };
 
-  const unplayedList = episodes.filter(isUnplayedOnLap);
+  const unplayedList = episodes.filter(isUnplayed);
 
   const candidates =
     scope === 'unplayed'

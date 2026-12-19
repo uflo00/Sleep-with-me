@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Check, Info, Pause, Play, RotateCcw } from 'lucide-react';
+import { Check, Info, Pause, Play } from 'lucide-react';
 import type {
   CutKind,
   DownloadJobState,
@@ -19,8 +19,6 @@ interface SeriesEpisodeItemProps {
   activeCutKind: CutKind;
   isPlaying: boolean;
   progressMap: Record<string, ProgressEntry>;
-  /** Active lap number for the enclosing series/season (1 = first listen, 2+ = re-listen lap). */
-  targetLap?: number;
   downloadedMap?: Record<string, OfflineDownloadMeta>;
   jobs?: Record<string, DownloadJobState>;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
@@ -36,7 +34,6 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
   activeCutKind,
   isPlaying,
   progressMap,
-  targetLap = 1,
   downloadedMap = {},
   jobs = {},
   onPlayCut,
@@ -54,8 +51,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
   );
   const listenCount = progressSummary?.listenCount ?? getEpisodeListenCount(episode, progressMap);
   const isInProgress = Boolean(progressSummary?.inProgress);
-  const doneThisLap = listenCount >= targetLap && !isInProgress;
-  const heardPreviousLap = listenCount > 0 && listenCount < targetLap && !isInProgress;
+  const isListened = listenCount > 0 && !isInProgress;
   const isReListening = isInProgress && listenCount > 0;
   const progressRatio = progressSummary?.ratio ?? 0;
 
@@ -87,7 +83,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
       className={`overflow-hidden rounded-xl border transition-colors ${
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'
-          : doneThisLap
+          : isListened
             ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
             : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
       }`}
@@ -98,25 +94,25 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
           {episodeTag ? (
             <span
               title={
-                doneThisLap
+                isListened
                   ? listenCount >= 2
                     ? `Listened ${listenCount} times`
                     : 'Listened'
                   : undefined
               }
               className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono-nums text-[11px] font-medium sm:mt-0 ${
-                doneThisLap
+                isListened
                   ? 'border border-[#7EC8B0]/25 bg-[#7EC8B0]/14 text-[#8ED6BE]'
                   : 'bg-[#19152B] text-[#9D94B4]'
               }`}
             >
-              {doneThisLap && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
+              {isListened && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
               <span>{episodeTag}</span>
-              {doneThisLap && listenCount >= 2 && (
+              {isListened && listenCount >= 2 && (
                 <span className="text-[10px] opacity-90">· {listenCount}×</span>
               )}
             </span>
-          ) : doneThisLap ? (
+          ) : isListened ? (
             <span
               title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
               aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
@@ -127,20 +123,10 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
             </span>
           ) : null}
 
-          {heardPreviousLap && (
-            <span
-              title={`Listened ${listenCount}× on an earlier lap · still up on Lap ${targetLap}`}
-              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md border border-[#E3C578]/25 bg-[#E3C578]/10 px-1.5 py-0.5 font-mono-nums text-[10px] font-medium text-[#E3C578] sm:mt-0"
-            >
-              <RotateCcw className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
-              <span>{listenCount}×</span>
-            </span>
-          )}
-
           <div className="min-w-0 flex-1">
             <h4
               className={`text-sm font-medium leading-snug sm:text-[15px] ${
-                doneThisLap && !isCurrentEp ? 'text-[#9E96B5]' : 'text-[#E4DFF0]'
+                isListened && !isCurrentEp ? 'text-[#9E96B5]' : 'text-[#E4DFF0]'
               }`}
             >
               {onOpenEpisode ? (
@@ -158,7 +144,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
 
             {isInProgress && (
               <p className="mt-0.5 font-mono-nums text-[11px] text-[#B8A3E3]">
-                {isReListening ? `Lap ${listenCount + 1} · ` : ''}
+                {isReListening ? 'Re-listening · ' : ''}
                 {Math.round(progressRatio * 100)}% played
               </p>
             )}
@@ -192,7 +178,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
                 className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   fullActive
                     ? 'bg-[#A288D9] text-[#090711]'
-                    : doneThisLap
+                    : isListened
                       ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                       : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
@@ -221,7 +207,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
                 className={`inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial ${
                   storyActive
                     ? 'bg-[#E3C578] text-[#0B0914]'
-                    : doneThisLap
+                    : isListened
                       ? 'text-[#9D94B4] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                       : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
                 }`}
@@ -278,7 +264,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
             style={{ width: `${Math.max(4, Math.round(progressRatio * 100))}%` }}
           />
         )}
-        {doneThisLap && <div className="h-full w-full bg-[#7EC8B0]/45" />}
+        {isListened && <div className="h-full w-full bg-[#7EC8B0]/45" />}
       </div>
     </article>
   );

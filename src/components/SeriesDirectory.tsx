@@ -30,13 +30,13 @@ import {
   type UnifiedEpisode,
 } from '../types/podcast';
 import {
-  computeScopeLapStats,
+  computeScopeListenStats,
   getEffectiveReleaseTimestamp,
   getEpisodeListenCount,
   getEpisodeProgressSummary,
   makeSeriesScopeKey,
   sortSeriesEpisodesChronologically,
-  type ScopeLapStats,
+  type ScopeListenStats,
 } from '../lib/episodeProgress';
 import { formatYearMonth } from '../lib/format';
 import { computeOfflineScopeStats, makeOfflineKey } from '../lib/offlinePlanner';
@@ -72,8 +72,7 @@ interface SeriesDirectoryProps {
   onRequestBulkDownload?: (
     scopeKind: 'season' | 'series',
     scopeLabel: string,
-    episodes: UnifiedEpisode[],
-    targetLap: number
+    episodes: UnifiedEpisode[]
   ) => void;
   onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
   onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
@@ -93,17 +92,12 @@ const CATEGORY_VISUALS: Readonly<
   'feed-meta': { Icon: Radio, accent: 'bg-[#9D94B4]/15 text-[#C9C1DC]' },
 };
 
-function formatLapProgressSummary(stats: ScopeLapStats | null): string {
+function formatListenProgressSummary(stats: ScopeListenStats | null): string {
   if (!stats || !stats.hasActivity) return '';
-  if (stats.isAllCaughtUpOnLap) {
-    return stats.completedLaps >= 2
-      ? `✓ ${stats.completedLaps} laps completed`
-      : `✓ All ${stats.total} listened`;
+  if (stats.isAllListened) {
+    return `✓ All ${stats.total} listened`;
   }
-  if (stats.currentLap >= 2) {
-    return `Lap ${stats.currentLap} · ${stats.doneThisLap}/${stats.total}`;
-  }
-  return `${stats.doneThisLap}/${stats.total} listened`;
+  return `${stats.listenedCount}/${stats.total} listened`;
 }
 
 export function SeriesDirectory({
@@ -137,7 +131,7 @@ export function SeriesDirectory({
   const expandedSeasonsMemoryRef = useRef(new Map<string, Set<string>>());
 
   const [sortMode, setSortMode] = useState<'chronological' | 'newest'>('chronological');
-  const [hideDoneThisLap, setHideDoneThisLap] = useState(false);
+  const [hideListened, setHideListened] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [searchVisibleCount, setSearchVisibleCount] = useState(PAGE_SIZE);
   const [expandedSeasons, setExpandedSeasons] = useState<Set<string>>(() => {
@@ -191,11 +185,11 @@ export function SeriesDirectory({
     const next = new Set<string>(remembered ?? []);
     if (path.seasonName) next.add(path.seasonName);
     setExpandedSeasons(next);
-    setHideDoneThisLap(false);
+    setHideListened(false);
   }, [scopeMemoryKey, path.seasonName]);
 
-  // Precompute lap-aware listening stats per series and sub-series
-  const lapStatsByScope = useMemo(() => {
+  // Precompute listening stats per series and sub-series
+  const listenStatsByScope = useMemo(() => {
     const epsBySeries = new Map<string, UnifiedEpisode[]>();
     const epsBySubSeries = new Map<string, UnifiedEpisode[]>();
 
@@ -212,40 +206,38 @@ export function SeriesDirectory({
       }
     }
 
-    const bySeries = new Map<string, ScopeLapStats>();
+    const bySeries = new Map<string, ScopeListenStats>();
     for (const [seriesName, list] of epsBySeries.entries()) {
       bySeries.set(
         seriesName,
-        computeScopeLapStats(list, progressMap, activeEpisodeId, activeCutKind)
+        computeScopeListenStats(list, progressMap, activeEpisodeId, activeCutKind)
       );
     }
 
-    const bySubSeries = new Map<string, ScopeLapStats>();
+    const bySubSeries = new Map<string, ScopeListenStats>();
     for (const [subKey, list] of epsBySubSeries.entries()) {
       bySubSeries.set(
         subKey,
-        computeScopeLapStats(list, progressMap, activeEpisodeId, activeCutKind)
+        computeScopeListenStats(list, progressMap, activeEpisodeId, activeCutKind)
       );
     }
 
     return { bySeries, bySubSeries };
   }, [episodes, progressMap, activeEpisodeId, activeCutKind]);
 
-  const activeScopeLapStats: ScopeLapStats | null = useMemo(() => {
+  const activeScopeListenStats: ScopeListenStats | null = useMemo(() => {
     if (selectedSeriesObj && selectedSubSeriesObj) {
       return (
-        lapStatsByScope.bySubSeries.get(
+        listenStatsByScope.bySubSeries.get(
           `${selectedSeriesObj.name}::${selectedSubSeriesObj.name}`
         ) ?? null
       );
     }
     if (selectedSeriesObj) {
-      return lapStatsByScope.bySeries.get(selectedSeriesObj.name) ?? null;
+      return listenStatsByScope.bySeries.get(selectedSeriesObj.name) ?? null;
     }
     return null;
-  }, [selectedSeriesObj, selectedSubSeriesObj, lapStatsByScope]);
-
-  const activeTargetLap = activeScopeLapStats?.currentLap ?? 1;
+  }, [selectedSeriesObj, selectedSubSeriesObj, listenStatsByScope]);
 
   // Count downloaded episodes per series and sub-series for catalog card badges
   const offlineCountsByScope = useMemo(() => {
@@ -320,19 +312,18 @@ export function SeriesDirectory({
             )
           : sortSeriesEpisodesChronologically(raw);
 
-      const lapStats = computeScopeLapStats(
+      const listenStats = computeScopeListenStats(
         sorted,
         progressMap,
         activeEpisodeId,
-        activeCutKind,
-        activeTargetLap
+        activeCutKind
       );
 
-      const visibleEpisodes = hideDoneThisLap
+      const visibleEpisodes = hideListened
         ? sorted.filter((ep) => {
             const sum = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
             if (sum?.inProgress) return true;
-            return getEpisodeListenCount(ep, progressMap) < activeTargetLap;
+            return getEpisodeListenCount(ep, progressMap) === 0;
           })
         : sorted;
 
@@ -342,7 +333,7 @@ export function SeriesDirectory({
         episodes: sorted,
         visibleEpisodes,
         latestTimestamp: latestTs,
-        lapStats,
+        listenStats,
       });
     };
 
@@ -363,8 +354,7 @@ export function SeriesDirectory({
     progressMap,
     activeEpisodeId,
     activeCutKind,
-    activeTargetLap,
-    hideDoneThisLap,
+    hideListened,
   ]);
 
   const levelEpisodes = useMemo(() => {
@@ -374,9 +364,9 @@ export function SeriesDirectory({
       if (ep.category !== selectedCategory.id) return false;
       if (selectedSeriesObj && ep.series !== selectedSeriesObj.name) return false;
       if (selectedSubSeriesObj && ep.subSeries !== selectedSubSeriesObj.name) return false;
-      if (hideDoneThisLap) {
+      if (hideListened) {
         const sum = getEpisodeProgressSummary(ep, progressMap, activeEpisodeId, activeCutKind);
-        if (!sum?.inProgress && getEpisodeListenCount(ep, progressMap) >= activeTargetLap) {
+        if (!sum?.inProgress && getEpisodeListenCount(ep, progressMap) > 0) {
           return false;
         }
       }
@@ -399,11 +389,10 @@ export function SeriesDirectory({
     selectedSeriesObj,
     selectedSubSeriesObj,
     sortMode,
-    hideDoneThisLap,
+    hideListened,
     progressMap,
     activeEpisodeId,
     activeCutKind,
-    activeTargetLap,
   ]);
 
   const navigate = (next: SeriesHierarchyPath, defaultSort?: 'chronological' | 'newest') => {
@@ -484,13 +473,13 @@ export function SeriesDirectory({
         subtitle: `${selectedCategory.seriesCount} series · ${selectedCategory.episodeCount.toLocaleString()} episodes`,
       };
     }
-    const lapSummary = formatLapProgressSummary(activeScopeLapStats);
-    const lapSuffix = lapSummary ? ` · ${lapSummary}` : '';
+    const listenSummary = formatListenProgressSummary(activeScopeListenStats);
+    const listenSuffix = listenSummary ? ` · ${listenSummary}` : '';
 
     if (currentLevel === 'subSeries' && selectedSeriesObj) {
       return {
         title: selectedSeriesObj.name,
-        subtitle: `${selectedSeriesObj.subSeries.length} shows & books · ${selectedSeriesObj.count} episodes${lapSuffix}`,
+        subtitle: `${selectedSeriesObj.subSeries.length} shows & books · ${selectedSeriesObj.count} episodes${listenSuffix}`,
       };
     }
     if (currentLevel === 'seasons' && selectedSeriesObj) {
@@ -500,13 +489,13 @@ export function SeriesDirectory({
       const total = selectedSubSeriesObj ? selectedSubSeriesObj.count : selectedSeriesObj.count;
       return {
         title: targetName,
-        subtitle: `${seasonGroups.length} seasons · ${total} episodes${lapSuffix}`,
+        subtitle: `${seasonGroups.length} seasons · ${total} episodes${listenSuffix}`,
       };
     }
     const leafParts = [selectedSeriesObj?.name, selectedSubSeriesObj?.name].filter(Boolean);
     return {
       title: leafParts.length > 0 ? leafParts.join(' · ') : selectedCategory.label,
-      subtitle: `${levelEpisodes.length.toLocaleString()} episode${levelEpisodes.length === 1 ? '' : 's'}${lapSuffix}`,
+      subtitle: `${levelEpisodes.length.toLocaleString()} episode${levelEpisodes.length === 1 ? '' : 's'}${listenSuffix}`,
     };
   }, [
     selectedCategory,
@@ -517,7 +506,7 @@ export function SeriesDirectory({
     levelEpisodes.length,
     episodes.length,
     series.length,
-    activeScopeLapStats,
+    activeScopeListenStats,
   ]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
@@ -624,23 +613,21 @@ export function SeriesDirectory({
               )}
 
               {(currentLevel === 'episodes' || currentLevel === 'seasons') &&
-                activeScopeLapStats &&
-                activeScopeLapStats.doneThisLap > 0 &&
-                !activeScopeLapStats.isAllCaughtUpOnLap && (
+                activeScopeListenStats &&
+                activeScopeListenStats.listenedCount > 0 &&
+                !activeScopeListenStats.isAllListened && (
                   <button
                     type="button"
-                    onClick={() => setHideDoneThisLap((v) => !v)}
-                    aria-pressed={hideDoneThisLap}
+                    onClick={() => setHideListened((v) => !v)}
+                    aria-pressed={hideListened}
                     className={`inline-flex min-h-[38px] items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                      hideDoneThisLap
+                      hideListened
                         ? 'border-[#7EC8B0]/45 bg-[#7EC8B0]/14 text-[#8ED6BE]'
                         : 'border-[#B6A5E0]/15 bg-[#100E1B] text-[#C9C1DC] hover:border-[#A288D9]/45 hover:text-[#E4DFF0]'
                     }`}
                   >
                     <Check className="h-3.5 w-3.5" />
-                    <span>
-                      {activeTargetLap >= 2 ? `Left on Lap ${activeTargetLap}` : 'Unplayed'}
-                    </span>
+                    <span>Unplayed</span>
                   </button>
                 )}
 
@@ -767,8 +754,7 @@ export function SeriesDirectory({
                   onRequestBulkDownload(
                     'series',
                     headingInfo.title,
-                    activeScopeEpisodes,
-                    activeTargetLap
+                    activeScopeEpisodes
                   )
                 }
                 aria-label={`Download ${headingInfo.title} for offline listening`}
@@ -920,7 +906,7 @@ export function SeriesDirectory({
                             artworkSrc={item.sampleArtwork}
                             fallbackArtworkSrc="/artwork/art_full.jpg"
                             metaItems={metaItems}
-                            stats={lapStatsByScope.bySeries.get(item.name)}
+                            stats={listenStatsByScope.bySeries.get(item.name)}
                             offlineCount={offlineCountsByScope.bySeries.get(item.name) ?? 0}
                             liked={Boolean(likedSeries[makeSeriesScopeKey(item.name, null)])}
                             onSelect={() => {
@@ -1089,7 +1075,7 @@ export function SeriesDirectory({
                 artworkSrc={item.sampleArtwork}
                 fallbackArtworkSrc="/artwork/art_full.jpg"
                 metaItems={metaItems}
-                stats={lapStatsByScope.bySeries.get(item.name)}
+                stats={listenStatsByScope.bySeries.get(item.name)}
                 offlineCount={offlineCountsByScope.bySeries.get(item.name) ?? 0}
                 liked={Boolean(likedSeries[makeSeriesScopeKey(item.name, null)])}
                 onSelect={() =>
@@ -1125,7 +1111,7 @@ export function SeriesDirectory({
                 artworkSrc={sub.sampleArtwork}
                 fallbackArtworkSrc={selectedSeriesObj.sampleArtwork || '/artwork/art_full.jpg'}
                 metaItems={metaItems}
-                stats={lapStatsByScope.bySubSeries.get(
+                stats={listenStatsByScope.bySubSeries.get(
                   `${selectedSeriesObj.name}::${sub.name}`
                 )}
                 offlineCount={
@@ -1160,12 +1146,11 @@ export function SeriesDirectory({
         <CatalogSeasonList
           seasonGroups={seasonGroups}
           expandedSeasons={expandedSeasons}
-          hideDoneThisLap={hideDoneThisLap}
+          hideListened={hideListened}
           activeEpisodeId={activeEpisodeId}
           activeCutKind={activeCutKind}
           isPlaying={isPlaying}
           progressMap={progressMap}
-          targetLap={activeTargetLap}
           downloadedMap={downloadedMap}
           jobs={jobs}
           onToggleSeason={toggleSeasonZippy}
@@ -1173,12 +1158,11 @@ export function SeriesDirectory({
           onOpenEpisode={onOpenEpisode}
           onRequestSeasonDownload={
             onRequestBulkDownload
-              ? (seasonLabel, seasonEps, lap) =>
+              ? (seasonLabel, seasonEps) =>
                   onRequestBulkDownload(
                     'season',
                     `${headingInfo.title} · ${seasonLabel}`,
-                    seasonEps,
-                    lap
+                    seasonEps
                   )
               : undefined
           }
@@ -1199,7 +1183,6 @@ export function SeriesDirectory({
               activeCutKind={activeCutKind}
               isPlaying={isPlaying}
               progressMap={progressMap}
-              targetLap={activeTargetLap}
               downloadedMap={downloadedMap}
               jobs={jobs}
               onPlayCut={onPlayCut}

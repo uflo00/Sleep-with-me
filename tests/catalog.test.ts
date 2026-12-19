@@ -39,7 +39,12 @@ describe('RSS parser & HTML utilities', () => {
           <itunes:duration>1:02:00</itunes:duration>
           <guid>ep-1493</guid>
           <enclosure url="https://cdn.example.com/1493.mp3" type="audio/mpeg"/>
-          <description><![CDATA[<p>A gentle trek.</p>]]></description>
+          <description>
+            <![CDATA[
+              <p>A gentle trek.</p>
+              <p><strong><a href="https://sleepwme.supercast.com/subscriber_v2/referrals/new">Share</a></strong></p>
+            ]]>
+          </description>
         </item>
         <item>
           <title>Unsafe Item</title>

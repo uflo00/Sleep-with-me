@@ -30,7 +30,7 @@ import {
 } from './titleNormalization';
 
 const MS_PER_DAY = 86_400_000;
-const DESCRIPTION_SNIPPET_MAX_LEN = 260;
+const DESCRIPTION_SNIPPET_MAX_LEN = 400;
 
 function normalizeDisplayComparable(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

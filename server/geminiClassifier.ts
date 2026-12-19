@@ -46,7 +46,9 @@ export interface PossibleDuplicateCandidate {
 }
 
 function yearlessPrimarySegment(title: string): string {
-  const cleaned = stripStoryPrefix(title).replace(/^(\d{3,4}[a-z]?)\s*(?:[-–—:|]\s*|\s+)/i, '');
+  const cleaned = stripStoryPrefix(title)
+    .replace(/^(\d{3,4}[a-z]?)\s*(?:[-–—:|]\s*|\s+)/i, '')
+    .replace(/\b(19[5-9]\d|20[0-3]\d)\b/g, ' ');
   const firstPipe = cleaned.split('|')[0] || cleaned;
   return firstPipe
     .toLowerCase()

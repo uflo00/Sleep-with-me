@@ -206,15 +206,13 @@ export default function App() {
     (
       scopeKind: 'season' | 'series',
       scopeLabel: string,
-      scopeEpisodes: UnifiedEpisode[],
-      targetLap: number
+      scopeEpisodes: UnifiedEpisode[]
     ) => {
       setOfflineSheetTarget({
         kind: 'bulk',
         scopeKind,
         scopeLabel,
         episodes: scopeEpisodes,
-        targetLap,
       });
     },
     []

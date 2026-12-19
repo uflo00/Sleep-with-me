@@ -108,7 +108,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
     nextEpisode,
     nextPreferredCut,
     nextLabel,
-    lapStats,
+    listenStats,
   } = item;
 
   const seriesTitle = subSeries ? `${series} · ${subSeries}` : series;
@@ -200,12 +200,12 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
     .find((j) => j && (j.status === 'downloading' || j.status === 'queued'));
 
   const seriesProgressSummary =
-    lapStats.total > 0
-      ? lapStats.everListened >= lapStats.total
-        ? `All ${lapStats.total} listened`
-        : lapStats.everListened > 0
-          ? `${lapStats.everListened} of ${lapStats.total} listened`
-          : `${lapStats.total} episode${lapStats.total === 1 ? '' : 's'}`
+    listenStats.total > 0
+      ? listenStats.listenedCount >= listenStats.total
+        ? `All ${listenStats.total} listened`
+        : listenStats.listenedCount > 0
+          ? `${listenStats.listenedCount} of ${listenStats.total} listened`
+          : `${listenStats.total} episode${listenStats.total === 1 ? '' : 's'}`
       : null;
 
   const heroEyebrow = getHeroEyebrow(hasPlayHistory, nextLabel);

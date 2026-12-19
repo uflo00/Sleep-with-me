@@ -42,7 +42,6 @@ export type OfflineSheetTarget =
       scopeKind: 'season' | 'series';
       scopeLabel: string;
       episodes: UnifiedEpisode[];
-      targetLap: number;
     };
 
 interface OfflineDownloadSheetProps {
@@ -98,7 +97,6 @@ export function OfflineDownloadSheet({
         fallbackToOtherCut: preferences.fallbackToOtherCut,
         scope: 'unplayed',
         progressMap,
-        targetLap: target.targetLap,
         downloadedMap,
         activeJobs: jobs,
       });
@@ -122,7 +120,6 @@ export function OfflineDownloadSheet({
       fallbackToOtherCut: fallbackToOther,
       scope,
       progressMap,
-      targetLap: target.targetLap,
       downloadedMap,
       activeJobs: jobs,
     });
@@ -136,7 +133,6 @@ export function OfflineDownloadSheet({
       fallbackToOtherCut: true,
       scope,
       progressMap,
-      targetLap: target.targetLap,
       downloadedMap,
       activeJobs: jobs,
     });
@@ -150,7 +146,6 @@ export function OfflineDownloadSheet({
       fallbackToOtherCut: fallbackToOther,
       scope,
       progressMap,
-      targetLap: target.targetLap,
       downloadedMap,
       activeJobs: jobs,
     });
@@ -164,7 +159,6 @@ export function OfflineDownloadSheet({
       fallbackToOtherCut: true,
       scope,
       progressMap,
-      targetLap: target.targetLap,
       downloadedMap,
       activeJobs: jobs,
     });
@@ -493,9 +487,7 @@ export function OfflineDownloadSheet({
                         : 'text-[#9D94B4] hover:text-[#E4DFF0]'
                     }`}
                   >
-                    {target.targetLap >= 2
-                      ? `Left on Lap ${target.targetLap} (${bulkPlan.unplayedCount})`
-                      : `Unplayed (${bulkPlan.unplayedCount})`}
+                    Unplayed ({bulkPlan.unplayedCount})
                   </button>
                 )}
 
