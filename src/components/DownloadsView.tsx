@@ -587,7 +587,7 @@ export function DownloadsView({
                                       {epTag}
                                     </span>
                                   )}
-                                  <h3 className="min-w-0 flex-1 truncate text-sm font-medium text-[#E4DFF0]">
+                                  <h3 className="min-w-0 truncate text-sm font-medium text-[#E4DFF0]">
                                     <EpisodeLink
                                       episode={ep}
                                       onOpenEpisode={onOpenEpisode}
@@ -596,6 +596,24 @@ export function DownloadsView({
                                       {ep.displayTitle}
                                     </EpisodeLink>
                                   </h3>
+                                  {isDone && (
+                                    <span
+                                      title={
+                                        listenCount >= 2
+                                          ? `Listened ${listenCount} times`
+                                          : 'Listened'
+                                      }
+                                      aria-label={
+                                        listenCount >= 2
+                                          ? `Listened ${listenCount} times`
+                                          : 'Listened'
+                                      }
+                                      className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[#7EC8B0]"
+                                    >
+                                      <Check className="h-3 w-3 shrink-0 stroke-[2.75]" aria-hidden="true" />
+                                      {listenCount >= 2 && <span>{listenCount}×</span>}
+                                    </span>
+                                  )}
                                 </div>
 
                                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono-nums text-[11px] text-[#9D94B4]">
@@ -616,15 +634,6 @@ export function DownloadsView({
                                   )}
                                   <span aria-hidden="true">·</span>
                                   <span className="text-[#9CC8E4]">{formatBytes(meta.sizeBytes)}</span>
-                                  {isDone && (
-                                    <>
-                                      <span aria-hidden="true">·</span>
-                                      <span className="inline-flex items-center gap-0.5 font-sans text-[#8ED6BE]">
-                                        <Check className="h-3 w-3" aria-hidden="true" />
-                                        <span>Listened</span>
-                                      </span>
-                                    </>
-                                  )}
                                 </div>
                               </div>
                             </div>

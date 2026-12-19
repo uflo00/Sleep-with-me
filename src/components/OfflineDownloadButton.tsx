@@ -10,7 +10,7 @@ interface OfflineDownloadButtonProps {
   onRequestEpisodeDownload: (episode: UnifiedEpisode) => void;
   onManageEpisodeDownloads: (episode: UnifiedEpisode) => void;
   onCancelDownload: (key: string) => void;
-  size?: 'sm' | 'md';
+  size?: 'xs' | 'sm' | 'md';
   className?: string;
 }
 
@@ -36,7 +36,13 @@ export const OfflineDownloadButton = memo(function OfflineDownloadButton({
     .find((j) => j && (j.status === 'downloading' || j.status === 'queued'));
   const errorJob = keys.map((k) => jobs[k]).find((j) => j && j.status === 'error');
 
-  const btnDims = size === 'md' ? 'min-h-[40px] min-w-[40px]' : 'min-h-[38px] min-w-[38px]';
+  const btnDims =
+    size === 'md'
+      ? 'min-h-[40px] min-w-[40px]'
+      : size === 'xs'
+        ? 'min-h-[30px] min-w-[30px]'
+        : 'min-h-[36px] min-w-[36px]';
+  const iconDims = size === 'xs' ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
   if (activeJob) {
     const pct = Math.round(activeJob.progress * 100);
@@ -57,11 +63,11 @@ export const OfflineDownloadButton = memo(function OfflineDownloadButton({
         className={`group relative inline-flex ${btnDims} shrink-0 items-center justify-center rounded-lg border border-[#7FB3D5]/40 bg-[#7FB3D5]/12 text-[#9CC8E4] transition-colors hover:border-[#E3C578]/50 hover:bg-[#E3C578]/12 hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5] ${className}`}
       >
         {activeJob.status === 'queued' || activeJob.progress <= 0 ? (
-          <Loader2 className="h-4 w-4 animate-spin group-hover:hidden" aria-hidden="true" />
+          <Loader2 className={`${iconDims} animate-spin group-hover:hidden`} aria-hidden="true" />
         ) : (
           <svg
             viewBox="0 0 22 22"
-            className="h-4.5 w-4.5 -rotate-90 group-hover:hidden"
+            className={`${iconDims} -rotate-90 group-hover:hidden`}
             aria-hidden="true"
           >
             <circle
@@ -86,7 +92,7 @@ export const OfflineDownloadButton = memo(function OfflineDownloadButton({
             />
           </svg>
         )}
-        <X className="hidden h-4 w-4 group-hover:block" aria-hidden="true" />
+        <X className={`hidden ${iconDims} group-hover:block`} aria-hidden="true" />
       </button>
     );
   }
@@ -104,7 +110,7 @@ export const OfflineDownloadButton = memo(function OfflineDownloadButton({
         title={`Saved offline (${cutNames}) · tap to manage`}
         className={`inline-flex ${btnDims} shrink-0 items-center justify-center rounded-lg border border-[#7FB3D5]/35 bg-[#7FB3D5]/14 text-[#9CC8E4] transition-colors hover:border-[#7FB3D5]/65 hover:bg-[#7FB3D5]/22 hover:text-[#CBE3F4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5] ${className}`}
       >
-        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+        <CheckCircle2 className={iconDims} aria-hidden="true" />
       </button>
     );
   }
@@ -118,7 +124,7 @@ export const OfflineDownloadButton = memo(function OfflineDownloadButton({
         title={errorJob.error || 'Download failed · tap to retry'}
         className={`inline-flex ${btnDims} shrink-0 items-center justify-center rounded-lg border border-[#E3C578]/40 bg-[#E3C578]/12 text-[#E3C578] transition-colors hover:border-[#E3C578]/70 hover:bg-[#E3C578]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578] ${className}`}
       >
-        <AlertCircle className="h-4 w-4" aria-hidden="true" />
+        <AlertCircle className={iconDims} aria-hidden="true" />
       </button>
     );
   }
@@ -131,7 +137,7 @@ export const OfflineDownloadButton = memo(function OfflineDownloadButton({
       title="Save for offline listening"
       className={`inline-flex ${btnDims} shrink-0 items-center justify-center rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] text-[#9D94B4] transition-colors hover:border-[#7FB3D5]/45 hover:bg-[#141A2B] hover:text-[#9CC8E4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5] ${className}`}
     >
-      <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
+      <ArrowDownToLine className={iconDims} aria-hidden="true" />
     </button>
   );
 });

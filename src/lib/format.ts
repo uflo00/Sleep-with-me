@@ -76,6 +76,45 @@ export function feedTypeLabel(ep: UnifiedEpisode): string {
   return 'Main Feed';
 }
 
+export interface SpecialFeedBadge {
+  label: string;
+  tone: 'gold' | 'blue' | 'purple' | 'muted';
+}
+
+/**
+ * Returns a concise badge only for non-default feeds or remasters (omitting
+ * standard Main Feed episodes to reduce visual noise on cards).
+ */
+export function getSpecialFeedBadge(ep: UnifiedEpisode): SpecialFeedBadge | null {
+  if (ep.remasterInfo || (ep.originalCut && ep.fullCut?.isRemaster)) {
+    return { label: 'Remaster', tone: 'gold' };
+  }
+  if (ep.episodeType === 'announcement') {
+    return { label: 'Update', tone: 'muted' };
+  }
+  if (ep.feedOrigin === 'bonus') {
+    return { label: 'Bonus', tone: 'blue' };
+  }
+  if (ep.feedOrigin === 'all_night' || ep.episodeType === 'all_night') {
+    return {
+      label: ep.series === 'All Intros Compilations' ? 'All Intros' : 'All-Night',
+      tone: 'purple',
+    };
+  }
+  if (ep.feedOrigin === 'story_exclusive') {
+    return { label: 'Story', tone: 'gold' };
+  }
+  return null;
+}
+
+/**
+ * Returns the single most recent publication date string for an episode
+ * (remastered release date when available, otherwise original pubDate).
+ */
+export function getLatestEpisodeDate(ep: UnifiedEpisode): string {
+  return ep.remasterInfo?.remasteredPubDate || ep.pubDate || '';
+}
+
 export function getCutLabel(
   episode: UnifiedEpisode,
   cutKind: CutKind,

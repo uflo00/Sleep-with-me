@@ -26,12 +26,13 @@ import type {
 } from '../types/podcast';
 import { getEpisodeProgressSummary } from '../lib/episodeProgress';
 import {
-  feedTypeLabel,
   formatBytes,
   formatDate,
   formatEpisodeOrderLabel,
   formatTimecode,
   getCutLabel,
+  getLatestEpisodeDate,
+  getSpecialFeedBadge,
 } from '../lib/format';
 import {
   estimateCutSizeBytes,
@@ -192,7 +193,7 @@ export function EpisodeDetailView({
 
       <div className="rounded-2xl border border-[#B6A5E0]/12 bg-[#100E1B] p-5 sm:p-8">
         <div className="grid grid-cols-1 gap-6 md:grid-cols-[200px_1fr] lg:gap-8">
-          <div className="aspect-square w-36 overflow-hidden rounded-xl border border-[#B6A5E0]/15 bg-[#181428] sm:w-48 md:w-full">
+          <div className="relative aspect-square w-36 overflow-hidden rounded-xl border border-[#B6A5E0]/15 bg-[#181428] sm:w-48 md:w-full">
             <ArtworkImage
               src={episode.artworkUrl}
               fallbackSrc={episode.fallbackArtwork}
@@ -200,6 +201,25 @@ export function EpisodeDetailView({
               loading="eager"
               className="h-full w-full object-cover"
             />
+            {(() => {
+              const badge = getSpecialFeedBadge(episode);
+              if (!badge) return null;
+              const toneClass =
+                badge.tone === 'gold'
+                  ? 'border-[#E3C578]/40 bg-[#090711]/85 text-[#E3C578]'
+                  : badge.tone === 'blue'
+                    ? 'border-[#7FB3D5]/40 bg-[#090711]/85 text-[#9CC8E4]'
+                    : badge.tone === 'purple'
+                      ? 'border-[#A288D9]/40 bg-[#090711]/85 text-[#D0C1F0]'
+                      : 'border-[#B6A5E0]/30 bg-[#090711]/85 text-[#C9C1DC]';
+              return (
+                <span
+                  className={`pointer-events-none absolute bottom-2 left-2 rounded-md border px-2 py-0.5 text-[11px] font-semibold tracking-wide backdrop-blur-sm ${toneClass}`}
+                >
+                  {badge.label}
+                </span>
+              );
+            })()}
           </div>
 
           <div className="min-w-0 space-y-4">
@@ -244,35 +264,16 @@ export function EpisodeDetailView({
                   <span className="font-mono-nums">{episodeOrderLabel}</span>
                 </>
               )}
-              {episode.episodeNumber && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono-nums">#{episode.episodeNumber}</span>
-                </>
-              )}
-              <span aria-hidden="true">·</span>
-              <span>{feedTypeLabel(episode)}</span>
-              {episode.remasterInfo ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#E3C578]">
-                    Remastered {formatDate(episode.remasterInfo.remasteredPubDate)}
-                  </span>
-                  {episode.pubDate && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>Orig. {formatDate(episode.pubDate)}</span>
-                    </>
-                  )}
-                </>
-              ) : (
-                episode.pubDate && (
+              {(() => {
+                const latestDate = formatDate(getLatestEpisodeDate(episode));
+                if (!latestDate) return null;
+                return (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span>{formatDate(episode.pubDate)}</span>
+                    <span>{latestDate}</span>
                   </>
-                )
-              )}
+                );
+              })()}
             </div>
 
             <h1 className="text-balance font-display text-2xl font-semibold leading-snug text-[#E4DFF0] sm:text-3xl">

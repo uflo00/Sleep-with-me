@@ -9,11 +9,13 @@ import type {
 } from '../types/podcast';
 import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
 import {
-  feedTypeLabel,
   formatDate,
   formatEpisodeOrderLabel,
   formatTimecode,
   getCutLabel,
+  getLatestEpisodeDate,
+  getSpecialFeedBadge,
+  type SpecialFeedBadge,
 } from '../lib/format';
 import { makeOfflineKey } from '../lib/offlinePlanner';
 import { ArtworkImage } from './ArtworkImage';
@@ -37,6 +39,19 @@ interface EpisodeRowProps {
   onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
   onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
   onCancelDownload?: (key: string) => void;
+}
+
+function getBadgeOverlayClass(tone: SpecialFeedBadge['tone']): string {
+  switch (tone) {
+    case 'gold':
+      return 'border-[#E3C578]/40 bg-[#090711]/85 text-[#E3C578]';
+    case 'blue':
+      return 'border-[#7FB3D5]/40 bg-[#090711]/85 text-[#9CC8E4]';
+    case 'purple':
+      return 'border-[#A288D9]/40 bg-[#090711]/85 text-[#D0C1F0]';
+    default:
+      return 'border-[#B6A5E0]/30 bg-[#090711]/85 text-[#C9C1DC]';
+  }
 }
 
 export const EpisodeRow = memo(function EpisodeRow({
@@ -97,6 +112,11 @@ export const EpisodeRow = memo(function EpisodeRow({
             : 'All-Night'
           : 'Full';
   const storyLabel = getCutLabel(episode, 'story');
+  const storyMobileLabel = episode.storyCut?.isSynthetic ? 'Story ✨' : 'Story';
+
+  const specialFeedBadge = getSpecialFeedBadge(episode);
+  const latestDateLabel = formatDate(getLatestEpisodeDate(episode));
+  const seriesContextParts = [episode.subSeries, episode.season, episodeOrderLabel].filter(Boolean);
 
   const fullActive = Boolean(primaryCutKind && isCurrentEp && activeCutKind === primaryCutKind);
   const fullPlaying = fullActive && isPlaying;
@@ -120,147 +140,111 @@ export const EpisodeRow = memo(function EpisodeRow({
         isCurrentEp
           ? 'border-[#A288D9]/45 bg-[#161226]'
           : isListened
-            ? 'border-[#7EC8B0]/15 bg-[#0C0A15] hover:border-[#7EC8B0]/30'
-            : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
+            ? 'border-[#7EC8B0]/18 bg-[#0D0B16] hover:border-[#7EC8B0]/30'
+            : 'border-[#B6A5E0]/12 bg-[#100E1B] hover:border-[#B6A5E0]/22'
       }`}
     >
-      <div className="flex flex-col gap-3.5 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-        {/* Left: Artwork + Title + Unboxed Metadata (+ mobile top-right Offline button) */}
-        <div className="flex min-w-0 flex-1 items-start gap-3">
-          <div className="relative h-13 w-13 shrink-0 overflow-hidden rounded-lg border border-[#B6A5E0]/12 bg-[#181428] sm:h-14 sm:w-14">
-            <ArtworkImage
-              src={episode.artworkUrl}
-              fallbackSrc={episode.fallbackArtwork}
-              alt={`${episode.displayTitle} artwork`}
-              className={`h-full w-full object-cover transition-opacity ${
-                isListened && !isCurrentEp ? 'opacity-70' : ''
-              }`}
-            />
-            {isListened && (
-              <span
-                title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
-                aria-hidden="true"
-                className="absolute bottom-1 right-1 inline-flex h-5 min-w-[20px] items-center justify-center gap-0.5 rounded-full border border-[#7EC8B0]/50 bg-[#0A1816]/90 px-1 font-mono-nums text-[10px] font-semibold text-[#8ED6BE] shadow-sm"
-              >
-                <Check className="h-3 w-3 shrink-0" />
-                {listenCount >= 2 && <span>{listenCount}×</span>}
-              </span>
-            )}
-          </div>
+      <div className="flex items-stretch">
+        {/* Full-card-height flush left artwork with subtle non-Main feed badge */}
+        <div className="relative w-[92px] shrink-0 overflow-hidden border-r border-[#B6A5E0]/10 bg-[#181428] sm:w-[104px]">
+          <ArtworkImage
+            src={episode.artworkUrl}
+            fallbackSrc={episode.fallbackArtwork}
+            alt={`${episode.displayTitle} artwork`}
+            className={`h-full w-full object-cover transition-opacity ${
+              isListened && !isCurrentEp ? 'opacity-75' : ''
+            }`}
+          />
+          {specialFeedBadge && (
+            <span
+              className={`pointer-events-none absolute bottom-1.5 left-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tracking-wide backdrop-blur-sm ${getBadgeOverlayClass(
+                specialFeedBadge.tone
+              )}`}
+            >
+              {specialFeedBadge.label}
+            </span>
+          )}
+        </div>
 
-          <div className="min-w-0 flex-1">
-            {/* Unboxed Metadata Line */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#9D94B4]">
-              <button
-                type="button"
-                onClick={() => onSelectSeries(episode.series)}
-                className="rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
-              >
-                {episode.series}
-              </button>
-              {episode.subSeries && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#B8A3E3]/85">{episode.subSeries}</span>
-                </>
-              )}
-              {episode.season && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#9D94B4]">{episode.season}</span>
-                </>
-              )}
-              {episodeOrderLabel && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono-nums">{episodeOrderLabel}</span>
-                </>
-              )}
-              {episode.episodeNumber && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono-nums">#{episode.episodeNumber}</span>
-                </>
-              )}
-              <span aria-hidden="true">·</span>
-              <span>{feedTypeLabel(episode)}</span>
-              {episode.remasterInfo ? (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#E3C578]">
-                    Remastered {formatDate(episode.remasterInfo.remasteredPubDate)}
-                  </span>
-                  {episode.pubDate && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>Orig. {formatDate(episode.pubDate)}</span>
-                    </>
-                  )}
-                </>
-              ) : (
-                <>
-                  {episode.pubDate && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span>{formatDate(episode.pubDate)}</span>
-                    </>
-                  )}
-                  {episode.tags.length > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[#7D7496]">{episode.tags[0]}</span>
-                    </>
-                  )}
-                </>
-              )}
-            </div>
-
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h3
-                className={`text-base font-medium leading-snug ${
-                  isListened && !isCurrentEp ? 'text-[#ABA3C0]' : 'text-[#E4DFF0]'
-                }`}
-              >
-                {onOpenEpisode ? (
-                  <EpisodeLink
-                    episode={episode}
-                    onOpenEpisode={onOpenEpisode}
-                    className="rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
-                  >
-                    {episode.displayTitle}
-                  </EpisodeLink>
-                ) : (
-                  episode.displayTitle
-                )}
-              </h3>
-              {isListened && (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#7EC8B0]/25 bg-[#7EC8B0]/12 px-2 py-0.5 font-mono-nums text-[11px] font-medium text-[#8ED6BE]">
-                  <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span>{listenCount >= 2 ? `Listened ${listenCount}×` : 'Listened'}</span>
-                </span>
-              )}
-            </div>
-
-            {/* Secondary action links: Notes & Progress Controls */}
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-[#8C82A6]">
-              {episode.description && (
+        {/* Right column: Header + Play Switcher */}
+        <div className="flex min-w-0 flex-1 flex-col justify-between gap-2.5 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:p-3.5">
+          {/* Header: Series eyebrow, Title + compact checkmark, single Date + Notes */}
+          <div className="flex min-w-0 flex-1 items-start justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              {/* Series & optional context (no #number, no Main Feed clutter) */}
+              <div className="flex items-center gap-1 truncate text-[11px] text-[#7D7496] sm:text-xs">
                 <button
                   type="button"
-                  onClick={() => setExpanded((v) => !v)}
-                  aria-expanded={expanded}
-                  aria-controls={notesPanelId}
-                  className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                  onClick={() => onSelectSeries(episode.series)}
+                  className="shrink-0 truncate rounded font-medium text-[#B8A3E3] hover:text-[#E4DFF0] hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                 >
-                  <span>Notes</span>
-                  {expanded ? (
-                    <ChevronUp className="h-3.5 w-3.5" />
-                  ) : (
-                    <ChevronDown className="h-3.5 w-3.5" />
-                  )}
+                  {episode.series}
                 </button>
-              )}
+                {seriesContextParts.length > 0 && (
+                  <span className="truncate text-[#7D7496]">
+                    · {seriesContextParts.join(' · ')}
+                  </span>
+                )}
+              </div>
+
+              {/* Title + compact listened checkmark */}
+              <div className="mt-0.5 flex items-center gap-1.5">
+                <h3
+                  className={`line-clamp-2 text-[14px] font-semibold leading-snug sm:text-[15px] ${
+                    isListened && !isCurrentEp ? 'text-[#B5AEC9]' : 'text-[#ECE8F6]'
+                  }`}
+                >
+                  {onOpenEpisode ? (
+                    <EpisodeLink
+                      episode={episode}
+                      onOpenEpisode={onOpenEpisode}
+                      className="rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                    >
+                      {episode.displayTitle}
+                    </EpisodeLink>
+                  ) : (
+                    episode.displayTitle
+                  )}
+                </h3>
+                {isListened && (
+                  <span
+                    title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                    aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                    className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[#7EC8B0]"
+                  >
+                    <Check className="h-3 w-3 shrink-0 stroke-[2.75]" aria-hidden="true" />
+                    {listenCount >= 2 && <span>{listenCount}×</span>}
+                  </span>
+                )}
+              </div>
+
+              {/* Single most-recent date + Notes toggle */}
+              <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-[#8C82A6] sm:text-xs">
+                {latestDateLabel && <span>{latestDateLabel}</span>}
+                {episode.description && (
+                  <>
+                    {latestDateLabel && <span aria-hidden="true">·</span>}
+                    <button
+                      type="button"
+                      onClick={() => setExpanded((v) => !v)}
+                      aria-expanded={expanded}
+                      aria-controls={notesPanelId}
+                      className="inline-flex items-center gap-0.5 rounded py-0.5 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                    >
+                      <span>Notes</span>
+                      {expanded ? (
+                        <ChevronUp className="h-3 w-3" />
+                      ) : (
+                        <ChevronDown className="h-3 w-3" />
+                      )}
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* In-progress controls when listening */}
               {isInProgress && progressSummary && (
-                <>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#8C82A6]">
                   <span className="font-mono-nums text-[#B8A3E3]">
                     {isReListening ? 'Re-listening · ' : ''}
                     {Math.round(progressRatio * 100)}%
@@ -273,7 +257,7 @@ export const EpisodeRow = memo(function EpisodeRow({
                       type="button"
                       onClick={() => onRestartCut(episode, progressSummary.cutKind)}
                       aria-label={`Restart ${episode.displayTitle}`}
-                      className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                      className="inline-flex items-center gap-1 rounded py-0.5 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Restart</span>
@@ -284,10 +268,10 @@ export const EpisodeRow = memo(function EpisodeRow({
                       type="button"
                       onClick={() => onMarkFinished(episode, progressSummary.cutKind)}
                       aria-label={`Mark ${episode.displayTitle} finished`}
-                      className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                      className="inline-flex items-center gap-1 rounded py-0.5 hover:text-[#E3C578] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                     >
                       <Check className="h-3 w-3" />
-                      <span>Mark finished</span>
+                      <span>Finish</span>
                     </button>
                   )}
                   {onDismissProgress && (
@@ -295,135 +279,147 @@ export const EpisodeRow = memo(function EpisodeRow({
                       type="button"
                       onClick={() => onDismissProgress(episode.id, progressSummary.cutKind)}
                       aria-label={`Remove progress for ${episode.displayTitle}`}
-                      className="inline-flex min-h-[28px] items-center gap-1 rounded hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                      className="inline-flex items-center gap-1 rounded py-0.5 hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                     >
                       <X className="h-3 w-3" />
                       <span>Remove</span>
                     </button>
                   )}
-                </>
+                </div>
               )}
             </div>
+
+            {/* Mobile top-right Offline download button */}
+            {showOfflineBtn && (
+              <div className="shrink-0 sm:hidden">
+                <OfflineDownloadButton
+                  episode={episode}
+                  downloadedMap={downloadedMap}
+                  jobs={jobs}
+                  size="xs"
+                  onRequestEpisodeDownload={onRequestEpisodeDownload!}
+                  onManageEpisodeDownloads={onManageEpisodeDownloads!}
+                  onCancelDownload={onCancelDownload!}
+                />
+              </div>
+            )}
           </div>
 
-          {showOfflineBtn && (
-            <div className="shrink-0 sm:hidden">
-              <OfflineDownloadButton
-                episode={episode}
-                downloadedMap={downloadedMap}
-                jobs={jobs}
-                size="sm"
-                onRequestEpisodeDownload={onRequestEpisodeDownload!}
-                onManageEpisodeDownloads={onManageEpisodeDownloads!}
-                onCancelDownload={onCancelDownload!}
-              />
-            </div>
-          )}
-        </div>
+          {/* Compact single-line Cut Switcher (max 2 cuts) + desktop Offline button */}
+          <div className="flex shrink-0 items-center gap-2 self-stretch sm:self-center">
+            {(primaryCut || episode.storyCut) && (
+              <div className="inline-flex min-w-0 flex-1 flex-nowrap items-center gap-1 rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] p-0.5 sm:flex-initial sm:rounded-xl sm:p-1">
+                {primaryCut && primaryCutKind && (
+                  <button
+                    type="button"
+                    onClick={() => onPlayCut(episode, primaryCutKind)}
+                    aria-label={`${fullPlaying ? 'Pause' : 'Play'} ${fullLabel} — ${episode.displayTitle}${fullOffline ? ' (saved offline)' : ''}`}
+                    aria-pressed={fullPlaying}
+                    className={`inline-flex min-h-[34px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:min-h-[38px] sm:flex-initial sm:shrink-0 sm:gap-1.5 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs ${
+                      fullActive
+                        ? 'bg-[#A288D9] text-[#090711]'
+                        : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
+                    }`}
+                  >
+                    {fullPlaying ? (
+                      <Pause className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
+                    ) : (
+                      <Play className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
+                    )}
+                    <span>{fullLabel}</span>
+                    {primaryCut.durationLabel && (
+                      <span
+                        className={`font-mono-nums text-[10px] sm:text-[11px] ${
+                          fullActive ? 'text-[#090711]/75' : 'text-[#8C82A6]'
+                        }`}
+                      >
+                        {primaryCut.durationLabel}
+                      </span>
+                    )}
+                    {fullOffline && (
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          fullActive ? 'bg-[#090711]' : 'bg-[#7FB3D5]'
+                        }`}
+                      />
+                    )}
+                  </button>
+                )}
 
-        {/* Right: Per-Episode Cut Switcher (Remaster/Full vs Story Only) + desktop Offline button */}
-        <div className="flex shrink-0 items-center gap-2 self-stretch sm:self-center">
-          {(primaryCut || episode.storyCut) && (
-            <div className="inline-flex min-w-0 flex-1 flex-nowrap items-center gap-1 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 sm:flex-initial">
-              {primaryCut && primaryCutKind && (
-                <button
-                  type="button"
-                  onClick={() => onPlayCut(episode, primaryCutKind)}
-                  aria-label={`${fullPlaying ? 'Pause' : 'Play'} ${fullLabel} — ${episode.displayTitle}${fullOffline ? ' (saved offline)' : ''}`}
-                  aria-pressed={fullPlaying}
-                  className={`inline-flex min-h-[40px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial sm:shrink-0 sm:gap-2 sm:px-3 ${
-                    fullActive
-                      ? 'bg-[#A288D9] text-[#090711]'
-                      : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
-                  }`}
-                >
-                  {fullPlaying ? (
-                    <Pause className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
-                  ) : (
-                    <Play className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
-                  )}
-                  <span>{fullLabel}</span>
-                  {primaryCut.durationLabel && (
-                    <span
-                      className={`font-mono-nums text-[11px] sm:text-xs ${
-                        fullActive ? 'text-[#090711]/80' : 'text-[#8C82A6]'
-                      }`}
-                    >
-                      {primaryCut.durationLabel}
-                    </span>
-                  )}
-                  {fullOffline && (
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        fullActive ? 'bg-[#090711]' : 'bg-[#7FB3D5]'
-                      }`}
-                    />
-                  )}
-                </button>
-              )}
+                {episode.storyCut && (
+                  <button
+                    type="button"
+                    onClick={() => onPlayCut(episode, 'story')}
+                    aria-label={`${storyPlaying ? 'Pause' : 'Play'} ${storyLabel} — ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
+                    aria-pressed={storyPlaying}
+                    className={`inline-flex min-h-[34px] min-w-0 flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:min-h-[38px] sm:flex-initial sm:shrink-0 sm:gap-1.5 sm:rounded-lg sm:px-3 sm:py-1.5 sm:text-xs ${
+                      isCurrentEp && activeCutKind === 'story'
+                        ? 'bg-[#E3C578] text-[#0B0914]'
+                        : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
+                    }`}
+                  >
+                    {storyPlaying ? (
+                      <Pause className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
+                    ) : (
+                      <Play className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
+                    )}
+                    <span className="sm:hidden">{storyMobileLabel}</span>
+                    <span className="hidden sm:inline">{storyLabel}</span>
+                    {episode.storyCut.durationLabel && (
+                      <span
+                        className={`font-mono-nums text-[10px] sm:text-[11px] ${
+                          isCurrentEp && activeCutKind === 'story'
+                            ? 'text-[#0B0914]/75'
+                            : 'text-[#8C82A6]'
+                        }`}
+                      >
+                        {episode.storyCut.durationLabel}
+                      </span>
+                    )}
+                    {storyOffline && (
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                          isCurrentEp && activeCutKind === 'story' ? 'bg-[#0B0914]' : 'bg-[#7FB3D5]'
+                        }`}
+                      />
+                    )}
+                  </button>
+                )}
+              </div>
+            )}
 
-              {episode.storyCut && (
-                <button
-                  type="button"
-                  onClick={() => onPlayCut(episode, 'story')}
-                  aria-label={`${storyPlaying ? 'Pause' : 'Play'} ${storyLabel} — ${episode.displayTitle}${storyOffline ? ' (saved offline)' : ''}`}
-                  aria-pressed={storyPlaying}
-                  className={`inline-flex min-h-[40px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:flex-initial sm:shrink-0 sm:gap-2 sm:px-3 ${
-                    isCurrentEp && activeCutKind === 'story'
-                      ? 'bg-[#E3C578] text-[#0B0914]'
-                      : 'text-[#D3CCE3] hover:bg-[#19152B] hover:text-[#E4DFF0]'
-                  }`}
-                >
-                  {storyPlaying ? (
-                    <Pause className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
-                  ) : (
-                    <Play className="h-3 w-3 shrink-0 fill-current sm:h-3.5 sm:w-3.5" />
-                  )}
-                  <span>{storyLabel}</span>
-                  {episode.storyCut.durationLabel && (
-                    <span
-                      className={`font-mono-nums text-[11px] sm:text-xs ${
-                        isCurrentEp && activeCutKind === 'story'
-                          ? 'text-[#0B0914]/80'
-                          : 'text-[#8C82A6]'
-                      }`}
-                    >
-                      {episode.storyCut.durationLabel}
-                    </span>
-                  )}
-                  {storyOffline && (
-                    <span
-                      aria-hidden="true"
-                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                        isCurrentEp && activeCutKind === 'story' ? 'bg-[#0B0914]' : 'bg-[#7FB3D5]'
-                      }`}
-                    />
-                  )}
-                </button>
-              )}
-            </div>
-          )}
-
-          {showOfflineBtn && (
-            <div className="hidden shrink-0 sm:flex">
-              <OfflineDownloadButton
-                episode={episode}
-                downloadedMap={downloadedMap}
-                jobs={jobs}
-                size="md"
-                onRequestEpisodeDownload={onRequestEpisodeDownload!}
-                onManageEpisodeDownloads={onManageEpisodeDownloads!}
-                onCancelDownload={onCancelDownload!}
-              />
-            </div>
-          )}
+            {showOfflineBtn && (
+              <div className="hidden shrink-0 sm:flex">
+                <OfflineDownloadButton
+                  episode={episode}
+                  downloadedMap={downloadedMap}
+                  jobs={jobs}
+                  size="md"
+                  onRequestEpisodeDownload={onRequestEpisodeDownload!}
+                  onManageEpisodeDownloads={onManageEpisodeDownloads!}
+                  onCancelDownload={onCancelDownload!}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
+      {/* Expandable Episode Notes (below card body so artwork stays proportional) */}
+      {expanded && episode.description && (
+        <div
+          id={notesPanelId}
+          className="border-t border-[#B6A5E0]/10 px-3.5 py-3 text-xs leading-relaxed text-[#9D94B4] sm:text-sm"
+        >
+          <p className="whitespace-pre-line">{episode.description}</p>
+        </div>
+      )}
+
       {/* Thin subtle progress/listened underline */}
       {(isInProgress && progressRatio > 0.01) || isListened ? (
-        <div className="h-[2.5px] w-full overflow-hidden bg-[#1C1730]">
+        <div className="h-[2px] w-full overflow-hidden bg-[#1C1730]">
           {isInProgress && progressSummary ? (
             <div
               className={`h-full ${
@@ -432,20 +428,10 @@ export const EpisodeRow = memo(function EpisodeRow({
               style={{ width: `${Math.max(3, Math.round(progressRatio * 100))}%` }}
             />
           ) : (
-            <div className="h-full w-full bg-[#7EC8B0]/45" />
+            <div className="h-full w-full bg-[#7EC8B0]/40" />
           )}
         </div>
       ) : null}
-
-      {/* Expandable Episode Notes */}
-      {expanded && episode.description && (
-        <div
-          id={notesPanelId}
-          className="border-t border-[#B6A5E0]/10 px-4 py-3.5 text-sm leading-relaxed text-[#9D94B4]"
-        >
-          <p className="whitespace-pre-line">{episode.description}</p>
-        </div>
-      )}
     </article>
   );
 });

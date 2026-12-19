@@ -89,58 +89,44 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
       }`}
     >
       <div className="flex flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-        {/* Episode label + Listened state + Title (+ mobile Info button) */}
-        <div className="flex min-w-0 flex-1 items-start gap-2.5 sm:items-center">
-          {episodeTag ? (
-            <span
-              title={
-                isListened
-                  ? listenCount >= 2
-                    ? `Listened ${listenCount} times`
-                    : 'Listened'
-                  : undefined
-              }
-              className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 font-mono-nums text-[11px] font-medium sm:mt-0 ${
-                isListened
-                  ? 'border border-[#7EC8B0]/25 bg-[#7EC8B0]/14 text-[#8ED6BE]'
-                  : 'bg-[#19152B] text-[#9D94B4]'
-              }`}
-            >
-              {isListened && <Check className="h-3 w-3 shrink-0" aria-hidden="true" />}
-              <span>{episodeTag}</span>
-              {isListened && listenCount >= 2 && (
-                <span className="text-[10px] opacity-90">· {listenCount}×</span>
-              )}
+        {/* Episode label + Title + compact listened checkmark (+ mobile top-right Download & Info) */}
+        <div className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
+          {episodeTag && (
+            <span className="mt-0.5 inline-flex shrink-0 items-center rounded-md bg-[#19152B] px-1.5 py-0.5 font-mono-nums text-[11px] font-medium text-[#9D94B4] sm:mt-0">
+              {episodeTag}
             </span>
-          ) : isListened ? (
-            <span
-              title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
-              aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
-              className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-md border border-[#7EC8B0]/25 bg-[#7EC8B0]/14 px-1.5 py-0.5 font-mono-nums text-[11px] font-medium text-[#8ED6BE] sm:mt-0"
-            >
-              <Check className="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>{listenCount >= 2 ? `${listenCount}×` : 'Listened'}</span>
-            </span>
-          ) : null}
+          )}
 
           <div className="min-w-0 flex-1">
-            <h4
-              className={`text-sm font-medium leading-snug sm:text-[15px] ${
-                isListened && !isCurrentEp ? 'text-[#9E96B5]' : 'text-[#E4DFF0]'
-              }`}
-            >
-              {onOpenEpisode ? (
-                <EpisodeLink
-                  episode={episode}
-                  onOpenEpisode={onOpenEpisode}
-                  className="line-clamp-2 rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+            <div className="flex items-center gap-1.5">
+              <h4
+                className={`text-sm font-medium leading-snug sm:text-[15px] ${
+                  isListened && !isCurrentEp ? 'text-[#A8A0BD]' : 'text-[#ECE8F6]'
+                }`}
+              >
+                {onOpenEpisode ? (
+                  <EpisodeLink
+                    episode={episode}
+                    onOpenEpisode={onOpenEpisode}
+                    className="line-clamp-2 rounded hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
+                  >
+                    {episode.displayTitle}
+                  </EpisodeLink>
+                ) : (
+                  <span className="line-clamp-2">{episode.displayTitle}</span>
+                )}
+              </h4>
+              {isListened && (
+                <span
+                  title={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                  aria-label={listenCount >= 2 ? `Listened ${listenCount} times` : 'Listened'}
+                  className="inline-flex shrink-0 items-center gap-0.5 font-mono-nums text-[11px] font-semibold text-[#7EC8B0]"
                 >
-                  {episode.displayTitle}
-                </EpisodeLink>
-              ) : (
-                <span className="line-clamp-2">{episode.displayTitle}</span>
+                  <Check className="h-3 w-3 shrink-0 stroke-[2.75]" aria-hidden="true" />
+                  {listenCount >= 2 && <span>{listenCount}×</span>}
+                </span>
               )}
-            </h4>
+            </div>
 
             {isInProgress && (
               <p className="mt-0.5 font-mono-nums text-[11px] text-[#B8A3E3]">
@@ -158,7 +144,7 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
                   episode={episode}
                   downloadedMap={downloadedMap}
                   jobs={jobs}
-                  size="sm"
+                  size="xs"
                   onRequestEpisodeDownload={onRequestEpisodeDownload!}
                   onManageEpisodeDownloads={onManageEpisodeDownloads!}
                   onCancelDownload={onCancelDownload!}
@@ -170,9 +156,9 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
                   onClick={() => onOpenEpisode(episode)}
                   aria-label={`Episode info for ${episode.displayTitle}`}
                   title="Episode info"
-                  className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-lg text-[#8C82A6] transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                  className="flex min-h-[30px] min-w-[30px] shrink-0 items-center justify-center rounded-lg text-[#8C82A6] transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
                 >
-                  <Info className="h-4 w-4" />
+                  <Info className="h-3.5 w-3.5" />
                 </button>
               )}
             </div>
