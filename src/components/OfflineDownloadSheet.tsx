@@ -81,14 +81,14 @@ export function OfflineDownloadSheet({
     preferences.preferredCut
   );
   const [fallbackToOther, setFallbackToOther] = useState<boolean>(preferences.fallbackToOtherCut);
-  const [rememberChoice, setRememberChoice] = useState<boolean>(true);
+  const [rememberChoice, setRememberChoice] = useState<boolean>(false);
   const [scope, setScope] = useState<BulkDownloadScope>('all');
 
   useEffect(() => {
     if (!target) return;
     setSelectedCutPref(preferences.preferredCut);
     setFallbackToOther(preferences.fallbackToOtherCut);
-    setRememberChoice(true);
+    setRememberChoice(false);
 
     if (target.kind === 'bulk') {
       const probe = planBulkDownload({
@@ -236,8 +236,8 @@ export function OfflineDownloadSheet({
 
               {isFirstTimePrompt && (
                 <p className="text-xs leading-relaxed text-[#9D94B4]">
-                  Pick the version you want saved to this device. You can always grab the other cut
-                  from Episode Info or change your default in Downloads.
+                  Pick the version to save to this device, or check the option below to always
+                  download that version in 1 tap.
                 </p>
               )}
 
@@ -351,17 +351,19 @@ export function OfflineDownloadSheet({
                       onChange={(e) => setRememberChoice(e.target.checked)}
                       className="h-4 w-4 rounded border-[#B6A5E0]/30 bg-[#100E1B] accent-[#7FB3D5]"
                     />
-                    <span>Remember as my 1-tap default for future episodes</span>
+                    <span>Always download this version (1-tap on future episodes)</span>
                   </label>
-                  <label className="flex cursor-pointer items-center gap-2.5 text-[#9D94B4]">
-                    <input
-                      type="checkbox"
-                      checked={fallbackToOther}
-                      onChange={(e) => setFallbackToOther(e.target.checked)}
-                      className="h-4 w-4 rounded border-[#B6A5E0]/30 bg-[#100E1B] accent-[#7FB3D5]"
-                    />
-                    <span>Use the other cut automatically if my preferred cut isn&apos;t available</span>
-                  </label>
+                  {rememberChoice && (
+                    <label className="flex cursor-pointer items-center gap-2.5 text-[#9D94B4]">
+                      <input
+                        type="checkbox"
+                        checked={fallbackToOther}
+                        onChange={(e) => setFallbackToOther(e.target.checked)}
+                        className="h-4 w-4 rounded border-[#B6A5E0]/30 bg-[#100E1B] accent-[#7FB3D5]"
+                      />
+                      <span>Use the other cut automatically if my preferred cut isn&apos;t available</span>
+                    </label>
+                  )}
                 </div>
               )}
             </div>

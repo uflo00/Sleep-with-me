@@ -187,7 +187,7 @@ export default function App() {
       const resolved = resolveDownloadCut(
         ep,
         offline.preferences.preferredCut,
-        offline.preferences.fallbackToOtherCut
+        offline.preferences.hasChosenPreference ? offline.preferences.fallbackToOtherCut : true
       );
       if (resolved) {
         offline.downloadCut(ep, resolved.cut);

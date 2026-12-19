@@ -124,9 +124,9 @@ export const EpisodeRow = memo(function EpisodeRow({
             : 'border-[#B6A5E0]/10 bg-[#100E1B] hover:border-[#B6A5E0]/20'
       }`}
     >
-      <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
-        {/* Left: Artwork + Title + Unboxed Metadata */}
-        <div className="flex min-w-0 flex-1 items-start gap-3.5">
+      <div className="flex flex-col gap-3.5 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+        {/* Left: Artwork + Title + Unboxed Metadata (+ mobile top-right Offline button) */}
+        <div className="flex min-w-0 flex-1 items-start gap-3">
           <div className="relative h-13 w-13 shrink-0 overflow-hidden rounded-lg border border-[#B6A5E0]/12 bg-[#181428] sm:h-14 sm:w-14">
             <ArtworkImage
               src={episode.artworkUrl}
@@ -305,10 +305,24 @@ export const EpisodeRow = memo(function EpisodeRow({
               )}
             </div>
           </div>
+
+          {showOfflineBtn && (
+            <div className="shrink-0 sm:hidden">
+              <OfflineDownloadButton
+                episode={episode}
+                downloadedMap={downloadedMap}
+                jobs={jobs}
+                size="sm"
+                onRequestEpisodeDownload={onRequestEpisodeDownload!}
+                onManageEpisodeDownloads={onManageEpisodeDownloads!}
+                onCancelDownload={onCancelDownload!}
+              />
+            </div>
+          )}
         </div>
 
-        {/* Right: Per-Episode Cut Switcher (Remaster/Full vs Story Only) + Offline button */}
-        <div className="flex shrink-0 items-center gap-1.5 self-stretch sm:gap-2 sm:self-center">
+        {/* Right: Per-Episode Cut Switcher (Remaster/Full vs Story Only) + desktop Offline button */}
+        <div className="flex shrink-0 items-center gap-2 self-stretch sm:self-center">
           {(primaryCut || episode.storyCut) && (
             <div className="inline-flex min-w-0 flex-1 flex-nowrap items-center gap-1 rounded-xl border border-[#B6A5E0]/12 bg-[#0B0914] p-1 sm:flex-initial">
               {primaryCut && primaryCutKind && (
@@ -392,15 +406,17 @@ export const EpisodeRow = memo(function EpisodeRow({
           )}
 
           {showOfflineBtn && (
-            <OfflineDownloadButton
-              episode={episode}
-              downloadedMap={downloadedMap}
-              jobs={jobs}
-              size="md"
-              onRequestEpisodeDownload={onRequestEpisodeDownload!}
-              onManageEpisodeDownloads={onManageEpisodeDownloads!}
-              onCancelDownload={onCancelDownload!}
-            />
+            <div className="hidden shrink-0 sm:flex">
+              <OfflineDownloadButton
+                episode={episode}
+                downloadedMap={downloadedMap}
+                jobs={jobs}
+                size="md"
+                onRequestEpisodeDownload={onRequestEpisodeDownload!}
+                onManageEpisodeDownloads={onManageEpisodeDownloads!}
+                onCancelDownload={onCancelDownload!}
+              />
+            </div>
           )}
         </div>
       </div>

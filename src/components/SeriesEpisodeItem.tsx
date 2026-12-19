@@ -150,21 +150,36 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
             )}
           </div>
 
-          {/* Info button on mobile top-right */}
-          {onOpenEpisode && (
-            <button
-              type="button"
-              onClick={() => onOpenEpisode(episode)}
-              aria-label={`Episode info for ${episode.displayTitle}`}
-              title="Episode info"
-              className="flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-lg text-[#8C82A6] transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:hidden"
-            >
-              <Info className="h-4 w-4" />
-            </button>
+          {/* Offline Download + Info buttons on mobile top-right */}
+          {(showOfflineBtn || onOpenEpisode) && (
+            <div className="flex shrink-0 items-center gap-1 sm:hidden">
+              {showOfflineBtn && (
+                <OfflineDownloadButton
+                  episode={episode}
+                  downloadedMap={downloadedMap}
+                  jobs={jobs}
+                  size="sm"
+                  onRequestEpisodeDownload={onRequestEpisodeDownload!}
+                  onManageEpisodeDownloads={onManageEpisodeDownloads!}
+                  onCancelDownload={onCancelDownload!}
+                />
+              )}
+              {onOpenEpisode && (
+                <button
+                  type="button"
+                  onClick={() => onOpenEpisode(episode)}
+                  aria-label={`Episode info for ${episode.displayTitle}`}
+                  title="Episode info"
+                  className="flex min-h-[38px] min-w-[38px] shrink-0 items-center justify-center rounded-lg text-[#8C82A6] transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+                >
+                  <Info className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           )}
         </div>
 
-        {/* Story vs Full (or Original fallback) + Offline Download + desktop Info button */}
+        {/* Story vs Full (or Original fallback) + desktop Offline Download & Info buttons */}
         <div className="flex shrink-0 items-center gap-1.5">
           <div className="inline-flex flex-1 items-center gap-1 rounded-lg border border-[#B6A5E0]/12 bg-[#0B0914] p-0.5 sm:flex-initial">
             {primaryCutKind && (
@@ -229,14 +244,16 @@ export const SeriesEpisodeItem = memo(function SeriesEpisodeItem({
           </div>
 
           {showOfflineBtn && (
-            <OfflineDownloadButton
-              episode={episode}
-              downloadedMap={downloadedMap}
-              jobs={jobs}
-              onRequestEpisodeDownload={onRequestEpisodeDownload!}
-              onManageEpisodeDownloads={onManageEpisodeDownloads!}
-              onCancelDownload={onCancelDownload!}
-            />
+            <div className="hidden shrink-0 sm:flex">
+              <OfflineDownloadButton
+                episode={episode}
+                downloadedMap={downloadedMap}
+                jobs={jobs}
+                onRequestEpisodeDownload={onRequestEpisodeDownload!}
+                onManageEpisodeDownloads={onManageEpisodeDownloads!}
+                onCancelDownload={onCancelDownload!}
+              />
+            </div>
           )}
 
           {/* Info button inline on desktop */}

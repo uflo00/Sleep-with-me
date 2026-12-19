@@ -293,51 +293,65 @@ export function DownloadsView({
         {/* Default Download Cut */}
         <div className="space-y-2.5">
           <div>
-            <p className="text-xs font-medium text-[#E4DFF0]">Default 1-Tap Offline Version</p>
+            <p className="text-xs font-medium text-[#E4DFF0]">Episode Download Version</p>
             <p className="mt-0.5 text-[11px] text-[#9D94B4]">
-              Used when tapping download on an episode. Seasons &amp; series always let you pick.
+              Choose whether tapping download asks which version or always grabs one in 1 tap.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#B6A5E0]/12 bg-[#07060D] p-1">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#B6A5E0]/12 bg-[#07060D] p-1">
             <button
               type="button"
-              aria-pressed={preferences.preferredCut === 'full'}
+              aria-pressed={!preferences.hasChosenPreference}
+              onClick={() => onUpdatePreferences({ hasChosenPreference: false })}
+              className={`min-h-[38px] rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5] ${
+                !preferences.hasChosenPreference
+                  ? 'bg-[#7FB3D5] text-[#07101A]'
+                  : 'text-[#9D94B4] hover:text-[#E4DFF0]'
+              }`}
+            >
+              Always ask
+            </button>
+            <button
+              type="button"
+              aria-pressed={preferences.hasChosenPreference && preferences.preferredCut === 'full'}
               onClick={() =>
                 onUpdatePreferences({ preferredCut: 'full', hasChosenPreference: true })
               }
-              className={`min-h-[38px] rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
-                preferences.preferredCut === 'full'
+              className={`min-h-[38px] rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] ${
+                preferences.hasChosenPreference && preferences.preferredCut === 'full'
                   ? 'bg-[#A288D9] text-[#090711]'
                   : 'text-[#9D94B4] hover:text-[#E4DFF0]'
               }`}
             >
-              Full Episodes
+              Full
             </button>
             <button
               type="button"
-              aria-pressed={preferences.preferredCut === 'story'}
+              aria-pressed={preferences.hasChosenPreference && preferences.preferredCut === 'story'}
               onClick={() =>
                 onUpdatePreferences({ preferredCut: 'story', hasChosenPreference: true })
               }
-              className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578] ${
-                preferences.preferredCut === 'story'
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E3C578] ${
+                preferences.hasChosenPreference && preferences.preferredCut === 'story'
                   ? 'bg-[#E3C578] text-[#0B0914]'
                   : 'text-[#9D94B4] hover:text-[#E4DFF0]'
               }`}
             >
-              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
               <span>Story Only</span>
             </button>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#9D94B4]">
-            <input
-              type="checkbox"
-              checked={preferences.fallbackToOtherCut}
-              onChange={(e) => onUpdatePreferences({ fallbackToOtherCut: e.target.checked })}
-              className="h-3.5 w-3.5 rounded border-[#B6A5E0]/30 bg-[#07060D] accent-[#7FB3D5]"
-            />
-            <span>Fall back to the other cut if preferred version isn&apos;t available</span>
-          </label>
+          {preferences.hasChosenPreference && (
+            <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#9D94B4]">
+              <input
+                type="checkbox"
+                checked={preferences.fallbackToOtherCut}
+                onChange={(e) => onUpdatePreferences({ fallbackToOtherCut: e.target.checked })}
+                className="h-3.5 w-3.5 rounded border-[#B6A5E0]/30 bg-[#07060D] accent-[#7FB3D5]"
+              />
+              <span>Fall back to the other cut if preferred version isn&apos;t available</span>
+            </label>
+          )}
         </div>
 
         {/* Storage Usage & Cleanup */}
