@@ -166,7 +166,6 @@ function resolveNextEpisodeForScope(
   effectiveScope: UnifiedEpisode[],
   isSequential: boolean,
   recent: RecentScopeActivity,
-  activeLap: number,
   isCurrentInProgress: boolean,
   progressMap: Record<string, ProgressEntry>
 ): {
@@ -178,54 +177,37 @@ function resolveNextEpisodeForScope(
     return { nextEpisode: null, nextPreferredCut: null, nextLabel: null };
   }
 
-  const lapSuffix = activeLap >= 2 ? ` · Lap ${activeLap}` : '';
-
   if (isSequential) {
     const ordered = sortSeriesEpisodesChronologically(effectiveScope);
     const currentIdx = ordered.findIndex((e) => e.id === recent.ep.id);
 
-    // 1. Prefer the next chronological episode after the last-played one on this lap
+    // 1. Always advance to the immediate next episode in chronological order across seasons
     if (currentIdx >= 0 && currentIdx < ordered.length - 1) {
-      for (let i = currentIdx + 1; i < ordered.length; i++) {
-        const candidate = ordered[i];
-        if (getEpisodeListenCount(candidate, progressMap) >= activeLap) continue;
-        const label =
-          recent.ep.season && candidate.season === recent.ep.season
-            ? `Next in ${recent.ep.season}${lapSuffix}`
-            : candidate.season
-              ? `Next · ${candidate.season}${lapSuffix}`
-              : `Up next${lapSuffix}`;
-        return {
-          nextEpisode: candidate,
-          nextPreferredCut: getPreferredCutForEpisode(candidate, recent.cutKind),
-          nextLabel: label,
-        };
-      }
-    }
-
-    // 2. Wrap to any earlier unplayed episode on this lap (excluding the current one)
-    const earlierUnplayed = ordered.find(
-      (e) => e.id !== recent.ep.id && getEpisodeListenCount(e, progressMap) < activeLap
-    );
-    if (earlierUnplayed) {
+      const candidate = ordered[currentIdx + 1];
+      const label =
+        recent.ep.season && candidate.season === recent.ep.season
+          ? `Next in ${recent.ep.season}`
+          : candidate.season
+            ? `Next · ${candidate.season}`
+            : 'Up next';
       return {
-        nextEpisode: earlierUnplayed,
-        nextPreferredCut: getPreferredCutForEpisode(earlierUnplayed, recent.cutKind),
-        nextLabel: earlierUnplayed.season
-          ? `Next unplayed · ${earlierUnplayed.season}${lapSuffix}`
-          : `Next unplayed${lapSuffix}`,
+        nextEpisode: candidate,
+        nextPreferredCut: getPreferredCutForEpisode(candidate, recent.cutKind),
+        nextLabel: label,
       };
     }
 
-    // 3. All other episodes on this lap are done: offer starting the next lap from Ep 1
-    const replayTarget = ordered.find((e) => e.id !== recent.ep.id) ?? ordered[0];
-    if (replayTarget && replayTarget.id !== recent.ep.id) {
+    // 2. End of the entire series: wrap cleanly back to Episode 1 of Season 1
+    const firstEpisode = ordered[0];
+    if (firstEpisode && firstEpisode.id !== recent.ep.id) {
       return {
-        nextEpisode: replayTarget,
-        nextPreferredCut: getPreferredCutForEpisode(replayTarget, recent.cutKind),
-        nextLabel: isCurrentInProgress
-          ? `Start Lap ${activeLap + 1}`
-          : `All caught up · Start Lap ${activeLap + 1}`,
+        nextEpisode: firstEpisode,
+        nextPreferredCut: getPreferredCutForEpisode(firstEpisode, recent.cutKind),
+        nextLabel: firstEpisode.season
+          ? `Start over · ${firstEpisode.season}`
+          : isCurrentInProgress
+            ? 'Start over'
+            : 'Start from beginning',
       };
     }
 
@@ -235,13 +217,13 @@ function resolveNextEpisodeForScope(
   // Non-sequential series (e.g. Trending Tuesday, Catalogs, On Location)
   const newestFirst = sortEpisodesNewestFirst(effectiveScope);
   const nextUnplayed = newestFirst.find(
-    (e) => e.id !== recent.ep.id && getEpisodeListenCount(e, progressMap) < activeLap
+    (e) => e.id !== recent.ep.id && getEpisodeListenCount(e, progressMap) === 0
   );
   if (nextUnplayed) {
     return {
       nextEpisode: nextUnplayed,
       nextPreferredCut: getPreferredCutForEpisode(nextUnplayed, recent.cutKind),
-      nextLabel: activeLap >= 2 ? `Latest unplayed · Lap ${activeLap}` : 'Latest unplayed',
+      nextLabel: 'Latest unplayed',
     };
   }
 
@@ -266,7 +248,6 @@ function resolveNextCutEpisodeForScope(
   isSequential: boolean,
   recent: RecentScopeActivity | null,
   nextEpisode: UnifiedEpisode | null,
-  activeLap: number,
   progressMap: Record<string, ProgressEntry>,
   targetCut: 'story' | 'full'
 ): UnifiedEpisode | null {
@@ -279,26 +260,15 @@ function resolveNextCutEpisodeForScope(
     const ordered = sortSeriesEpisodesChronologically(effectiveScope);
     const currentIdx = currentId ? ordered.findIndex((e) => e.id === currentId) : -1;
 
-    // 1. Prefer the next chronological unplayed episode with this cut after the last played one
+    // 1. Prefer the next chronological episode with this cut after the last played one
     if (currentIdx >= 0 && currentIdx < ordered.length - 1) {
       for (let i = currentIdx + 1; i < ordered.length; i++) {
         const candidate = ordered[i];
-        if (!hasTargetCut(candidate, targetCut)) continue;
-        if (getEpisodeListenCount(candidate, progressMap) >= activeLap) continue;
-        return candidate;
+        if (hasTargetCut(candidate, targetCut)) return candidate;
       }
     }
 
-    // 2. Wrap to any unplayed episode on this lap with this cut (excluding current)
-    const unplayedMatch = ordered.find(
-      (e) =>
-        e.id !== currentId &&
-        hasTargetCut(e, targetCut) &&
-        getEpisodeListenCount(e, progressMap) < activeLap
-    );
-    if (unplayedMatch) return unplayedMatch;
-
-    // 3. Fallback: first other episode with this cut for a new lap
+    // 2. Wrap to the earliest episode in the series with this cut (excluding current)
     return ordered.find((e) => e.id !== currentId && hasTargetCut(e, targetCut)) ?? null;
   }
 
@@ -308,7 +278,7 @@ function resolveNextCutEpisodeForScope(
     (e) =>
       e.id !== currentId &&
       hasTargetCut(e, targetCut) &&
-      getEpisodeListenCount(e, progressMap) < activeLap
+      getEpisodeListenCount(e, progressMap) === 0
   );
   if (nextUnplayedMatch) return nextUnplayedMatch;
 
@@ -403,7 +373,6 @@ export function computeContinueSeriesItems(
         isSequential,
         null,
         starter,
-        1,
         progressMap,
         'story'
       );
@@ -412,7 +381,6 @@ export function computeContinueSeriesItems(
         isSequential,
         null,
         starter,
-        1,
         progressMap,
         'full'
       );
@@ -453,15 +421,11 @@ export function computeContinueSeriesItems(
       (mostRecent.entry.positionSec >= IN_PROGRESS_MIN_SEC && !mostRecent.entry.completed);
 
     const mostRecentListenCount = getEpisodeListenCount(mostRecent.ep, progressMap);
-    const activeLap = isCurrentInProgress
-      ? Math.max(1, mostRecentListenCount + 1)
-      : Math.max(1, mostRecentListenCount);
 
     const { nextEpisode, nextPreferredCut, nextLabel } = resolveNextEpisodeForScope(
       effectiveScope,
       isSequential,
       mostRecent,
-      activeLap,
       isCurrentInProgress,
       progressMap
     );
@@ -471,7 +435,6 @@ export function computeContinueSeriesItems(
       isSequential,
       mostRecent,
       nextEpisode,
-      activeLap,
       progressMap,
       'story'
     );
@@ -480,7 +443,6 @@ export function computeContinueSeriesItems(
       isSequential,
       mostRecent,
       nextEpisode,
-      activeLap,
       progressMap,
       'full'
     );

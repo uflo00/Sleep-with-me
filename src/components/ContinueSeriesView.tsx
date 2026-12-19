@@ -301,7 +301,7 @@ export function ContinueSeriesView({
                 <button
                   type="button"
                   onClick={() => {
-                    onPlayCut(sheetDetails.item.nextEpisode!, sheetDetails.alternateNextCut!);
+                    onRestartCut(sheetDetails.item.nextEpisode!, sheetDetails.alternateNextCut!);
                     handleCloseActions();
                   }}
                   className="flex w-full min-h-[44px] items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium text-[#EAE6F3] transition-colors hover:bg-[#1C1730] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
@@ -328,7 +328,7 @@ export function ContinueSeriesView({
                 <button
                   type="button"
                   onClick={() => {
-                    onPlayCut(
+                    onRestartCut(
                       sheetDetails.companionNext!.episode,
                       sheetDetails.companionNext!.cutKind
                     );

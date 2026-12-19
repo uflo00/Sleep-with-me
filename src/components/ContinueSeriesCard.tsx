@@ -74,7 +74,10 @@ function getHeroEyebrow(hasPlayHistory: boolean, nextLabel: string | null): stri
     if (nextLabel === 'Latest episode') return 'Latest episode';
     return 'Start series';
   }
-  if (nextLabel?.includes('Lap ')) return nextLabel;
+  if (nextLabel?.startsWith('Start over') || nextLabel === 'Start from beginning') {
+    return nextLabel;
+  }
+  if (nextLabel?.startsWith('Next · ')) return nextLabel;
   if (nextLabel?.startsWith('All caught up')) return 'All caught up';
   return 'Up next';
 }
@@ -198,15 +201,11 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
 
   const seriesProgressSummary =
     lapStats.total > 0
-      ? lapStats.isAllCaughtUpOnLap
-        ? lapStats.completedLaps >= 2
-          ? `${lapStats.completedLaps} laps finished`
-          : `All ${lapStats.total} listened`
-        : lapStats.currentLap >= 2
-          ? `Lap ${lapStats.currentLap} · ${lapStats.doneThisLap}/${lapStats.total}`
-          : lapStats.hasActivity
-            ? `${lapStats.doneThisLap} of ${lapStats.total} listened`
-            : `${lapStats.total} episode${lapStats.total === 1 ? '' : 's'}`
+      ? lapStats.everListened >= lapStats.total
+        ? `All ${lapStats.total} listened`
+        : lapStats.everListened > 0
+          ? `${lapStats.everListened} of ${lapStats.total} listened`
+          : `${lapStats.total} episode${lapStats.total === 1 ? '' : 's'}`
       : null;
 
   const heroEyebrow = getHeroEyebrow(hasPlayHistory, nextLabel);
@@ -326,7 +325,11 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
             <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
               <button
                 type="button"
-                onClick={() => onPlayCut(nextEpisode, primaryNextCut)}
+                onClick={() =>
+                  isNextPrimaryPlaying
+                    ? onPlayCut(nextEpisode, primaryNextCut)
+                    : onRestartCut(nextEpisode, primaryNextCut)
+                }
                 aria-label={`${
                   isNextPrimaryPlaying ? 'Pause' : 'Play'
                 } ${nextEpisode.displayTitle} (${getCutLabel(nextEpisode, primaryNextCut)})${primaryNextOffline ? ' (saved offline)' : ''}`}
@@ -361,7 +364,11 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
               {alternateNextCut && (
                 <button
                   type="button"
-                  onClick={() => onPlayCut(nextEpisode, alternateNextCut)}
+                  onClick={() =>
+                    isNextAlternatePlaying
+                      ? onPlayCut(nextEpisode, alternateNextCut)
+                      : onRestartCut(nextEpisode, alternateNextCut)
+                  }
                   aria-label={`${
                     isNextAlternatePlaying ? 'Pause' : 'Play'
                   } ${nextEpisode.displayTitle} (${getCutLabel(nextEpisode, alternateNextCut)})${alternateNextOffline ? ' (saved offline)' : ''}`}

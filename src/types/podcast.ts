@@ -214,6 +214,8 @@ export interface EpisodeMappingEntry {
   episodeType: EpisodeType;
   linkedToFullId?: string | null;
   remasterOfId?: string | null;
+  /** Explicit canonical episode ID when this entry is a cross-feed or archive duplicate; `null` explicitly locks it as distinct. */
+  duplicateOfId?: string | null;
   /** Precomputed story start offset (seconds) in the ad-free SWM+ Full/Bonus MP3 for synthetic Story ✨ cuts. */
   storyStartSec?: number;
   /** Optional precomputed story end offset (seconds) before credits/thank-yous in the ad-free SWM+ MP3. */

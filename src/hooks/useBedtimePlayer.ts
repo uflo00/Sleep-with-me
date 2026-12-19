@@ -328,8 +328,7 @@ export function useBedtimePlayer(
         if (resolvedNextCut) {
           const saved =
             progressMapRef.current[getProgressKey(next.episode.id, resolvedNextCut.kind)];
-          const startPos = saved && !saved.completed ? saved.positionSec : 0;
-          if (saved?.completed) {
+          if (saved && (saved.completed || saved.positionSec > 0)) {
             persistProgress(
               next.episode.id,
               resolvedNextCut.kind,
@@ -353,7 +352,7 @@ export function useBedtimePlayer(
           void startTrackAtPositionRef.current(
             next.episode,
             resolvedNextCut,
-            startPos,
+            0,
             next.source,
             preloaded
           );
@@ -934,8 +933,7 @@ export function useBedtimePlayer(
       }
 
       const saved = progressMapRef.current[getProgressKey(next.episode.id, resolvedCut.kind)];
-      const startPos = saved && !saved.completed ? saved.positionSec : 0;
-      if (saved?.completed) {
+      if (saved && (saved.completed || saved.positionSec > 0)) {
         persistProgress(
           next.episode.id,
           resolvedCut.kind,
@@ -955,7 +953,7 @@ export function useBedtimePlayer(
         preloadedNextRef.current = null;
       }
 
-      await startTrackAtPosition(next.episode, resolvedCut, startPos, next.source, preloaded);
+      await startTrackAtPosition(next.episode, resolvedCut, 0, next.source, preloaded);
     },
     [persistProgress, progressMapRef, startTrackAtPosition]
   );

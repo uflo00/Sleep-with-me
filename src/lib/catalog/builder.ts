@@ -20,6 +20,7 @@ import {
   classifyEpisode,
   extractLeadingEpisodeNumber,
   extractVaultNumber,
+  hasConflictingTitleTokens,
   isStoryOnlyTitle,
   jaccardSimilarity,
   normalizeExact,
@@ -30,6 +31,10 @@ import {
 
 const MS_PER_DAY = 86_400_000;
 const DESCRIPTION_SNIPPET_MAX_LEN = 260;
+
+function normalizeDisplayComparable(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
 
 function toAudioCut(
   item: RawFeedItem,
@@ -83,8 +88,17 @@ function buildMappingIndex(mappedEpisodes: Record<string, EpisodeMappingEntry>):
         byUniquePrim.set(prim, entry);
       } else {
         const existing = byUniquePrim.get(prim);
-        if (existing && existing.series !== entry.series) {
-          byUniquePrim.set(prim, null); // ambiguous across series
+        if (
+          existing &&
+          (existing.series !== entry.series ||
+            existing.subSeries !== entry.subSeries ||
+            existing.season !== entry.season ||
+            existing.episodeOrder !== entry.episodeOrder ||
+            normalizeDisplayComparable(existing.displayTitle) !==
+              normalizeDisplayComparable(entry.displayTitle) ||
+            hasConflictingTitleTokens(existing.rawTitle, entry.rawTitle))
+        ) {
+          byUniquePrim.set(prim, null); // ambiguous across distinct episodes
         }
       }
     }
@@ -99,11 +113,15 @@ function buildMappingIndex(mappedEpisodes: Record<string, EpisodeMappingEntry>):
     const prim = primaryTitleSegment(title);
     if (epNum && prim.length >= 4) {
       const byEpPrim = byEpNumPrim.get(`${epNum}::${prim}`);
-      if (byEpPrim) return byEpPrim;
+      if (byEpPrim && !hasConflictingTitleTokens(title, byEpPrim.rawTitle)) return byEpPrim;
     }
     if (prim.length >= 8) {
       const byUnique = byUniquePrim.get(prim);
-      if (byUnique && (!epNum || !byUnique.episodeNumber || epNum === byUnique.episodeNumber)) {
+      if (
+        byUnique &&
+        (!epNum || !byUnique.episodeNumber || epNum === byUnique.episodeNumber) &&
+        !hasConflictingTitleTokens(title, byUnique.rawTitle)
+      ) {
         return byUnique;
       }
     }
@@ -114,6 +132,14 @@ function buildMappingIndex(mappedEpisodes: Record<string, EpisodeMappingEntry>):
     findForRaw(raw: RawFeedItem) {
       const byId = mappedEpisodes[raw.id];
       if (byId) return { entry: byId, matchedById: true };
+      // For Supercast items (which carry a stable Supercast episode ID), never fall back
+      // to loose primary-segment matching — otherwise a brand-new episode sharing a prefix
+      // with an older episode gets silently hijacked and hidden from Gemini sync.
+      if (raw.supercastId) {
+        const exact = normalizeExact(raw.title);
+        const exactEntry = exact ? byExactNorm.get(exact) : undefined;
+        return { entry: exactEntry, matchedById: false };
+      }
       return { entry: findByTitle(raw.title), matchedById: false };
     },
     findForEpisode(ep: UnifiedEpisode) {
@@ -179,7 +205,8 @@ function linkStoryCuts(
         matchedTarget = episodeById.get(mapped.linkedToFullId) ?? null;
         method = 'exact_title';
       }
-    } else {
+    }
+    if (!mapped || (storyRaw.supercastId && !matchedById)) {
       unmappedItems.push({
         id: storyRaw.id,
         feed: 'story',
@@ -462,7 +489,9 @@ function foldVaultRemasters(
 
 function deduplicateEpisodes(
   unifiedList: UnifiedEpisode[],
-  mergedVaultIds: Set<string>
+  mergedVaultIds: Set<string>,
+  episodeById: Map<string, UnifiedEpisode>,
+  exactMappedByEpisodeId: Map<string, EpisodeMappingEntry>
 ): { dedupedIds: Set<string>; storyExclusiveRemoved: number; storyLinkedAdded: number } {
   const dedupedIds = new Set<string>();
   let storyExclusiveRemoved = 0;
@@ -483,6 +512,61 @@ function deduplicateEpisodes(
     return score;
   };
 
+  const foldDuplicateIntoSurvivor = (survivor: UnifiedEpisode, dup: UnifiedEpisode) => {
+    if (survivor.id === dup.id || dedupedIds.has(dup.id)) return;
+    dedupedIds.add(dup.id);
+    if (dup.feedOrigin === 'story_exclusive') {
+      storyExclusiveRemoved++;
+    }
+
+    if (dup.fullCut && isMisfiledStoryInFull(dup)) {
+      const asStoryCut: AudioCut = { ...dup.fullCut, kind: 'story' };
+      if (!survivor.storyCut) {
+        survivor.storyCut = asStoryCut;
+        storyLinkedAdded++;
+      } else {
+        survivor.secondaryStoryCuts = survivor.secondaryStoryCuts ?? [];
+        survivor.secondaryStoryCuts.push(asStoryCut);
+      }
+    } else if (dup.fullCut && !survivor.fullCut) {
+      survivor.fullCut = dup.fullCut;
+      survivor.feedOrigin = dup.feedOrigin;
+    }
+
+    if (dup.originalCut && !survivor.originalCut) {
+      survivor.originalCut = dup.originalCut;
+    }
+    if (dup.remasterInfo && !survivor.remasterInfo) {
+      survivor.remasterInfo = dup.remasterInfo;
+    }
+
+    if (dup.storyCut) {
+      if (!survivor.storyCut) {
+        survivor.storyCut = dup.storyCut;
+        if (dup.feedOrigin === 'story_exclusive') storyLinkedAdded++;
+      } else {
+        survivor.secondaryStoryCuts = survivor.secondaryStoryCuts ?? [];
+        survivor.secondaryStoryCuts.push(dup.storyCut);
+      }
+    }
+    if (dup.secondaryStoryCuts?.length) {
+      survivor.secondaryStoryCuts = survivor.secondaryStoryCuts ?? [];
+      survivor.secondaryStoryCuts.push(...dup.secondaryStoryCuts);
+    }
+
+    if (survivor.episodeOrder === null && dup.episodeOrder !== null) {
+      survivor.episodeOrder = dup.episodeOrder;
+      survivor.episodeOrderEnd = dup.episodeOrderEnd;
+    }
+    if (survivor.season === null && dup.season !== null) {
+      survivor.season = dup.season;
+      survivor.seasonOrder = dup.seasonOrder;
+    }
+    if (survivor.subSeries === null && dup.subSeries !== null) {
+      survivor.subSeries = dup.subSeries;
+    }
+  };
+
   const foldClusterIntoSurvivor = (cluster: UnifiedEpisode[]) => {
     if (cluster.length < 2) return;
     cluster.sort(
@@ -494,66 +578,69 @@ function deduplicateEpisodes(
 
     const survivor = cluster[0];
     for (let i = 1; i < cluster.length; i++) {
-      const dup = cluster[i];
-      if (dedupedIds.has(dup.id)) continue;
-      dedupedIds.add(dup.id);
-      if (dup.feedOrigin === 'story_exclusive') {
-        storyExclusiveRemoved++;
-      }
+      foldDuplicateIntoSurvivor(survivor, cluster[i]);
+    }
+  };
 
-      if (dup.fullCut && isMisfiledStoryInFull(dup)) {
-        const asStoryCut: AudioCut = { ...dup.fullCut, kind: 'story' };
-        if (!survivor.storyCut) {
-          survivor.storyCut = asStoryCut;
-          storyLinkedAdded++;
-        } else {
-          survivor.secondaryStoryCuts = survivor.secondaryStoryCuts ?? [];
-          survivor.secondaryStoryCuts.push(asStoryCut);
-        }
-      } else if (dup.fullCut && !survivor.fullCut) {
-        survivor.fullCut = dup.fullCut;
-        survivor.feedOrigin = dup.feedOrigin;
-      }
+  // Pass 0: Explicit mapping directives (misfiled Story-Only linkedToFullId & duplicateOfId)
+  const explicitDistinctIds = new Set<string>();
+  for (const [id, mapped] of exactMappedByEpisodeId.entries()) {
+    if (mapped.duplicateOfId === null) {
+      explicitDistinctIds.add(id);
+    }
+  }
 
-      if (dup.originalCut && !survivor.originalCut) {
-        survivor.originalCut = dup.originalCut;
-      }
-      if (dup.remasterInfo && !survivor.remasterInfo) {
-        survivor.remasterInfo = dup.remasterInfo;
-      }
+  // 0a. Misfiled Story-Only items in Full/Bonus feeds explicitly linked via linkedToFullId
+  for (const ep of unifiedList) {
+    if (mergedVaultIds.has(ep.id) || dedupedIds.has(ep.id)) continue;
+    if (!isMisfiledStoryInFull(ep)) continue;
+    const mapped = exactMappedByEpisodeId.get(ep.id);
+    if (!mapped?.linkedToFullId || mapped.linkedToFullId === ep.id) continue;
+    const target = episodeById.get(mapped.linkedToFullId);
+    if (!target || mergedVaultIds.has(target.id) || dedupedIds.has(target.id)) continue;
+    foldDuplicateIntoSurvivor(target, ep);
+  }
 
-      if (dup.storyCut) {
-        if (!survivor.storyCut) {
-          survivor.storyCut = dup.storyCut;
-          if (dup.feedOrigin === 'story_exclusive') storyLinkedAdded++;
-        } else {
-          survivor.secondaryStoryCuts = survivor.secondaryStoryCuts ?? [];
-          survivor.secondaryStoryCuts.push(dup.storyCut);
-        }
-      }
-      if (dup.secondaryStoryCuts?.length) {
-        survivor.secondaryStoryCuts = survivor.secondaryStoryCuts ?? [];
-        survivor.secondaryStoryCuts.push(...dup.secondaryStoryCuts);
-      }
-
-      if (survivor.episodeOrder === null && dup.episodeOrder !== null) {
-        survivor.episodeOrder = dup.episodeOrder;
-        survivor.episodeOrderEnd = dup.episodeOrderEnd;
-      }
-      if (survivor.season === null && dup.season !== null) {
-        survivor.season = dup.season;
-        survivor.seasonOrder = dup.seasonOrder;
-      }
-      if (survivor.subSeries === null && dup.subSeries !== null) {
-        survivor.subSeries = dup.subSeries;
+  // 0b. Explicit duplicateOfId pointers from Gemini/manual mapping
+  const resolveCanonicalTarget = (startId: string): UnifiedEpisode | null => {
+    let curId = startId;
+    const visited = new Set<string>();
+    while (!visited.has(curId)) {
+      visited.add(curId);
+      const nextId = exactMappedByEpisodeId.get(curId)?.duplicateOfId;
+      if (typeof nextId === 'string' && nextId && episodeById.has(nextId) && !visited.has(nextId)) {
+        curId = nextId;
+      } else {
+        break;
       }
     }
+    const target = episodeById.get(curId);
+    if (!target || mergedVaultIds.has(target.id) || dedupedIds.has(target.id)) return null;
+    return target;
+  };
+
+  for (const ep of unifiedList) {
+    if (mergedVaultIds.has(ep.id) || dedupedIds.has(ep.id)) continue;
+    const mapped = exactMappedByEpisodeId.get(ep.id);
+    if (!mapped?.duplicateOfId || mapped.duplicateOfId === ep.id) continue;
+    const target = resolveCanonicalTarget(mapped.duplicateOfId);
+    if (!target || target.id === ep.id) continue;
+    foldDuplicateIntoSurvivor(target, ep);
+  }
+
+  const canHeuristicallyMerge = (ep: UnifiedEpisode, rep: UnifiedEpisode): boolean => {
+    if (hasConflictingTitleTokens(ep.title, rep.title)) return false;
+    const eitherIsMisfiledStory = isMisfiledStoryInFull(ep) || isMisfiledStoryInFull(rep);
+    if (!eitherIsMisfiledStory && (explicitDistinctIds.has(ep.id) || explicitDistinctIds.has(rep.id))) {
+      return false;
+    }
+    return true;
   };
 
   // Pass 1: same series + same episodeNumber
   const dedupeBuckets = new Map<string, UnifiedEpisode[]>();
   for (const ep of unifiedList) {
-    if (mergedVaultIds.has(ep.id)) continue;
+    if (mergedVaultIds.has(ep.id) || dedupedIds.has(ep.id)) continue;
     if (!ep.episodeNumber || ep.vaultNumber !== null) continue;
     const key = `${ep.series}::${ep.episodeNumber}`;
     const list = dedupeBuckets.get(key) ?? [];
@@ -574,6 +661,7 @@ function deduplicateEpisodes(
         const rep = cluster[0];
         if (ep.subSeries && rep.subSeries && ep.subSeries !== rep.subSeries) continue;
         if (ep.season && rep.season && ep.season !== rep.season) continue;
+        if (!canHeuristicallyMerge(ep, rep)) continue;
 
         const repPrim = primaryTitleSegment(stripStoryPrefix(rep.title));
         const sameTitle =
@@ -596,7 +684,6 @@ function deduplicateEpisodes(
   }
 
   // Pass 2: cross-feed full/bonus, SWM+ Sneak Peek, and duplicate Vault uploads within same scope
-  const normDisp = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const scopeBuckets = new Map<string, UnifiedEpisode[]>();
   for (const ep of unifiedList) {
     if (mergedVaultIds.has(ep.id) || dedupedIds.has(ep.id)) continue;
@@ -611,8 +698,9 @@ function deduplicateEpisodes(
 
     const clusters: UnifiedEpisode[][] = [];
     for (const ep of group) {
-      const epNorm = normDisp(ep.displayTitle);
+      const epNorm = normalizeDisplayComparable(ep.displayTitle);
       const epTokens = tokenize(epNorm);
+      const epRawPrim = primaryTitleSegment(stripStoryPrefix(ep.title));
       let placed = false;
 
       for (const cluster of clusters) {
@@ -627,8 +715,9 @@ function deduplicateEpisodes(
         ) {
           continue;
         }
+        if (!canHeuristicallyMerge(ep, rep)) continue;
 
-        const repNorm = normDisp(rep.displayTitle);
+        const repNorm = normalizeDisplayComparable(rep.displayTitle);
         const exactDisplayMatch = epNorm.length >= 5 && epNorm === repNorm;
         const sameVaultDup =
           Boolean(ep.vaultNumber) &&
@@ -636,6 +725,14 @@ function deduplicateEpisodes(
           jaccardSimilarity(epTokens, tokenize(repNorm)) >= 0.65;
 
         if (exactDisplayMatch || sameVaultDup) {
+          const eitherIsMisfiledStory = isMisfiledStoryInFull(ep) || isMisfiledStoryInFull(rep);
+          if (ep.feedOrigin === rep.feedOrigin && !eitherIsMisfiledStory && !sameVaultDup) {
+            const repRawPrim = primaryTitleSegment(stripStoryPrefix(rep.title));
+            const rawMatches =
+              (epRawPrim.length >= 4 && epRawPrim === repRawPrim) ||
+              jaccardSimilarity(tokenize(epRawPrim), tokenize(repRawPrim)) >= 0.8;
+            if (!rawMatches) continue;
+          }
           cluster.push(ep);
           placed = true;
           break;
@@ -846,18 +943,23 @@ export function buildCatalogFromParsedFeeds(
   const unifiedList: UnifiedEpisode[] = [];
   const episodeById = new Map<string, UnifiedEpisode>();
   const mappedByEpisodeId = new Map<string, EpisodeMappingEntry>();
+  const exactMappedByEpisodeId = new Map<string, EpisodeMappingEntry>();
   const targetItems: TargetItemRecord[] = [];
 
   for (const raw of [...fullParsed.items, ...bonusParsed.items, ...allNightParsed.items]) {
     const origin =
       raw.feed === 'bonus' ? 'bonus' : raw.feed === 'all_night' ? 'all_night' : 'full';
-    const { entry: mapped } = mappingLookup.findForRaw(raw);
+    const { entry: mapped, matchedById } = mappingLookup.findForRaw(raw);
     const heuristicMeta = classifyEpisode(raw, origin);
 
     if (mapped) {
       mappedEpisodeCount++;
       mappedByEpisodeId.set(raw.id, mapped);
-    } else {
+      if (matchedById) {
+        exactMappedByEpisodeId.set(raw.id, mapped);
+      }
+    }
+    if (!mapped || (raw.supercastId && !matchedById)) {
       unmappedItems.push({
         id: raw.id,
         feed: raw.feed,
@@ -922,7 +1024,9 @@ export function buildCatalogFromParsedFeeds(
 
   const { dedupedIds, storyExclusiveRemoved, storyLinkedAdded } = deduplicateEpisodes(
     unifiedList,
-    mergedVaultIds
+    mergedVaultIds,
+    episodeById,
+    exactMappedByEpisodeId
   );
 
   const linkedStoryCount = storyResult.linkedStoryCount + storyLinkedAdded;

@@ -76,16 +76,106 @@ export function extractVaultNumber(title: string): string | null {
 }
 
 export function primaryTitleSegment(title: string): string {
-  const cleaned = stripStoryPrefix(title).replace(
-    /^(\d{3,4}[a-z]?)\s*(?:[-–—:|]\s*|\s+)/i,
-    ''
-  );
+  const stripped = stripStoryPrefix(title);
+  const epNum = extractLeadingEpisodeNumber(stripped);
+  const cleaned = epNum
+    ? stripped.replace(/^(\d{3,4}[a-z]?)\s*(?:[-–—:|]\s*|\s+)/i, '')
+    : stripped;
   const firstPipe = cleaned.split('|')[0] || cleaned;
   return firstPipe
     .toLowerCase()
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const WORD_PART_MAP: Readonly<Record<string, string>> = {
+  one: '1',
+  two: '2',
+  three: '3',
+  four: '4',
+  five: '5',
+  six: '6',
+  seven: '7',
+  eight: '8',
+  nine: '9',
+  ten: '10',
+};
+
+export interface DistinguishingTitleTokens {
+  years: Set<string>;
+  dates: Set<string>;
+  parts: Set<string>;
+}
+
+/**
+ * Extracts distinguishing calendar years, explicit calendar dates, and part/issue/episode
+ * markers from a raw episode title so deduplication never collapses distinct installments
+ * (e.g. "1988 Disney Parade" vs "1992 Disney Parade", or "#46" vs "#47", or "Part 1" vs "Part 2").
+ */
+export function extractDistinguishingTokens(title: string): DistinguishingTitleTokens {
+  const cleaned = stripStoryPrefix(title);
+  const years = new Set<string>();
+  const dates = new Set<string>();
+  const parts = new Set<string>();
+
+  for (const m of cleaned.matchAll(/\b(19[5-9]\d|20[0-3]\d)\b/g)) {
+    years.add(m[1]);
+  }
+
+  for (const m of cleaned.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{2,4})\b/g)) {
+    const month = String(Number(m[1]));
+    const day = String(Number(m[2]));
+    const yr = m[3].length === 4 ? m[3].slice(-2) : m[3].padStart(2, '0');
+    dates.add(`${month}/${day}/${yr}`);
+  }
+
+  for (const m of cleaned.matchAll(
+    /\b(?:part|pt\.?)\s*(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b/gi
+  )) {
+    const raw = m[1].toLowerCase();
+    parts.add(`part:${WORD_PART_MAP[raw] ?? String(Number(raw))}`);
+  }
+
+  for (const m of cleaned.matchAll(/\bvol(?:ume)?\.?\s*(\d+)\b/gi)) {
+    parts.add(`vol:${Number(m[1])}`);
+  }
+
+  for (const m of cleaned.matchAll(/\bday\s*(\d+)\b/gi)) {
+    parts.add(`day:${Number(m[1])}`);
+  }
+
+  // Match explicit installment hashes like "#46" / "#227" while ignoring Vault/SWM archive tags
+  const withoutVaultHashes = cleaned
+    .replace(/(?:from\s+the\s+vault|vault|sleep\s+with\s+me|listener\s+fav(?:orite)?s?)\s*#?\d+\b/gi, ' ');
+  for (const m of withoutVaultHashes.matchAll(/#(\d{1,4})\b/g)) {
+    parts.add(`hash:${Number(m[1])}`);
+  }
+
+  return { years, dates, parts };
+}
+
+function setsEqual(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false;
+  for (const item of a) {
+    if (!b.has(item)) return false;
+  }
+  return true;
+}
+
+/**
+ * Returns true when two raw titles carry contradictory calendar years, dates, or
+ * part/volume/issue numbers, indicating they are distinct installments rather than duplicates.
+ */
+export function hasConflictingTitleTokens(titleA: string, titleB: string): boolean {
+  const a = extractDistinguishingTokens(titleA);
+  const b = extractDistinguishingTokens(titleB);
+
+  if (a.years.size > 0 && b.years.size > 0 && !setsEqual(a.years, b.years)) return true;
+  if (a.dates.size > 0 && b.dates.size > 0 && !setsEqual(a.dates, b.dates)) return true;
+  if (a.parts.size > 0 && b.parts.size > 0 && !setsEqual(a.parts, b.parts)) return true;
+
+  return false;
 }
 
 export function tokenize(text: string): Set<string> {

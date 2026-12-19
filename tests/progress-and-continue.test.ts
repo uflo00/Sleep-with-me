@@ -79,9 +79,9 @@ describe('Episode progress, laps & chronological sorting', () => {
     assert.equal(flushed.playCount, 1);
   });
 
-  it('tracks multi-lap progress consistently with parentTargetLap', () => {
-    const ep1 = makeEpisode({ id: 'ep-1', episodeOrder: 1 });
-    const ep2 = makeEpisode({ id: 'ep-2', episodeOrder: 2 });
+  it('keeps season laps aligned with series-wide parentTargetLap instead of lapping independently per season', () => {
+    const ep1 = makeEpisode({ id: 'ep-1', season: 'Season 1', seasonOrder: 1, episodeOrder: 1 });
+    const ep2 = makeEpisode({ id: 'ep-2', season: 'Season 1', seasonOrder: 1, episodeOrder: 2 });
     const progressMap: Record<string, ProgressEntry> = {
       [getProgressKey('ep-1', 'full')]: {
         positionSec: 600,
@@ -101,11 +101,59 @@ describe('Episode progress, laps & chronological sorting', () => {
       },
     };
 
-    const stats = computeScopeLapStats([ep1, ep2], progressMap, null, 'full', 1);
-    assert.equal(stats.completedLaps, 1);
-    assert.equal(stats.currentLap, 2);
-    assert.equal(stats.doneThisLap, 0);
-    assert.equal(stats.inProgressCount, 1);
+    // Standalone/series-wide scope advances to Lap 2 once all episodes are finished and replay starts
+    const seriesStats = computeScopeLapStats([ep1, ep2], progressMap, null, 'full');
+    assert.equal(seriesStats.completedLaps, 1);
+    assert.equal(seriesStats.currentLap, 2);
+    assert.equal(seriesStats.doneThisLap, 0);
+    assert.equal(seriesStats.inProgressCount, 1);
+
+    // A single season inside a multi-season series still on Lap 1 stays aligned at Lap 1
+    const seasonOnSeriesLap1 = computeScopeLapStats([ep1, ep2], progressMap, null, 'full', 1);
+    assert.equal(seasonOnSeriesLap1.completedLaps, 1);
+    assert.equal(seasonOnSeriesLap1.currentLap, 1);
+    assert.equal(seasonOnSeriesLap1.doneThisLap, 2);
+    assert.equal(seasonOnSeriesLap1.inProgressCount, 1);
+
+    // Once the whole series moves to Lap 2, the season tracks Lap 2 progress
+    const seasonOnSeriesLap2 = computeScopeLapStats([ep1, ep2], progressMap, null, 'full', 2);
+    assert.equal(seasonOnSeriesLap2.currentLap, 2);
+    assert.equal(seasonOnSeriesLap2.doneThisLap, 0);
+  });
+
+  it('advances Continue chronologically across seasons without lap skipping and wraps only after the final season', () => {
+    const s1e1 = makeEpisode({ id: 'nis-s1e1', series: 'Nuns in Space / The Stan Chronicles', season: 'Season 1: Nuns in Space', seasonOrder: 1, episodeOrder: 1, timestamp: 1000 });
+    const s1e2 = makeEpisode({ id: 'nis-s1e2', series: 'Nuns in Space / The Stan Chronicles', season: 'Season 1: Nuns in Space', seasonOrder: 1, episodeOrder: 2, timestamp: 2000 });
+    const s2e1 = makeEpisode({ id: 'nis-s2e1', series: 'Nuns in Space / The Stan Chronicles', season: 'Season 2: The Stan Chronicles', seasonOrder: 2, episodeOrder: 1, timestamp: 3000 });
+    const s2e2 = makeEpisode({ id: 'nis-s2e2', series: 'Nuns in Space / The Stan Chronicles', season: 'Season 2: The Stan Chronicles', seasonOrder: 2, episodeOrder: 2, timestamp: 4000 });
+    const s3e1 = makeEpisode({ id: 'nis-s3e1', series: 'Nuns in Space / The Stan Chronicles', season: 'Season 3: Nuns in Space', seasonOrder: 3, episodeOrder: 1, timestamp: 5000 });
+    const all = [s1e1, s1e2, s2e1, s2e2, s3e1];
+
+    // Even when S2 E1 already has a prior listen (e.g. remaster), finishing S1 E2 advances straight to S2 E1
+    const afterS1End = computeContinueSeriesItems(
+      all,
+      {
+        [getProgressKey('nis-s1e1', 'full')]: { positionSec: 3600, durationSec: 3600, updatedAt: 1000, completed: true, playCount: 1 },
+        [getProgressKey('nis-s2e1', 'full')]: { positionSec: 3600, durationSec: 3600, updatedAt: 1500, completed: true, playCount: 1 },
+        [getProgressKey('nis-s1e2', 'full')]: { positionSec: 3600, durationSec: 3600, updatedAt: 2000, completed: true, playCount: 1 },
+      },
+      {}
+    );
+    assert.equal(afterS1End.length, 1);
+    assert.equal(afterS1End[0].nextEpisode?.id, 'nis-s2e1');
+    assert.equal(afterS1End[0].nextLabel, 'Next · Season 2: The Stan Chronicles');
+
+    // Finishing the final episode of Season 3 wraps back to Season 1 Ep 1
+    const afterS3End = computeContinueSeriesItems(
+      all,
+      {
+        [getProgressKey('nis-s3e1', 'full')]: { positionSec: 3600, durationSec: 3600, updatedAt: 9000, completed: true, playCount: 1 },
+      },
+      {}
+    );
+    assert.equal(afterS3End.length, 1);
+    assert.equal(afterS3End[0].nextEpisode?.id, 'nis-s1e1');
+    assert.equal(afterS3End[0].nextLabel, 'Start over · Season 1: Nuns in Space');
   });
 
   it('produces deterministic antisymmetric chronological sorting across seasons with null seasonOrder', () => {

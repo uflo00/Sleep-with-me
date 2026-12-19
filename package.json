@@ -17,7 +17,8 @@
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "sync-mapping": "tsx server/syncCatalogMapping.ts",
-    "compact-mapping": "tsx server/compactMapping.ts"
+    "compact-mapping": "tsx server/compactMapping.ts",
+    "eval-classifier": "tsx server/evalCatalogClassifier.ts"
   },
   "dependencies": {
     "dotenv": "^17.2.3",

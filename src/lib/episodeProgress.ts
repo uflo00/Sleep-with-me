@@ -403,9 +403,9 @@ export function computeScopeLapStats(
 
   let currentLap: number;
   if (parentTargetLap && parentTargetLap >= 1) {
-    const advancingNextLap =
-      completedLaps > 0 && (maxCount > completedLaps || inProgressCount > 0);
-    currentLap = Math.max(parentTargetLap, advancingNextLap ? completedLaps + 1 : parentTargetLap);
+    // Keep child scopes (individual seasons) aligned with the series-wide lap so
+    // finishing or replaying one season never jumps it to Lap 2 independently.
+    currentLap = parentTargetLap;
   } else if (completedLaps === 0) {
     currentLap = 1;
   } else if (maxCount > completedLaps || inProgressCount > 0) {

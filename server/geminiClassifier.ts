@@ -7,15 +7,190 @@ import {
   type SeriesCategoryId,
   type UnmappedFeedItem,
 } from '../src/types/podcast.ts';
+import {
+  extractLeadingEpisodeNumber,
+  extractVaultNumber,
+  hasConflictingTitleTokens,
+  isStoryOnlyTitle,
+  jaccardSimilarity,
+  normalizeExact,
+  primaryTitleSegment,
+  stripStoryPrefix,
+  tokenize,
+} from '../src/lib/catalog/titleNormalization.ts';
 
 const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const MS_PER_DAY = 86_400_000;
+const MAX_DUPE_CANDIDATES_PER_ITEM = 8;
 
 interface CandidateContext {
   id: string;
   feed: string;
   rawTitle: string;
+  displayTitle: string;
   series: string;
   episodeNumber: string | null;
+}
+
+export interface PossibleDuplicateCandidate {
+  id: string;
+  feed: string;
+  rawTitle: string;
+  displayTitle: string;
+  series: string;
+  episodeNumber: string | null;
+  pubDate?: string;
+  durationSec?: number;
+  reasons: string[];
+  score: number;
+}
+
+function yearlessPrimarySegment(title: string): string {
+  const cleaned = stripStoryPrefix(title).replace(/^(\d{3,4}[a-z]?)\s*(?:[-–—:|]\s*|\s+)/i, '');
+  const firstPipe = cleaned.split('|')[0] || cleaned;
+  return firstPipe
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Wide-net deterministic regex/heuristic detector that flags possible duplicate candidates
+ * (across the entire historical mapping + current incoming batch) for Gemini to adjudicate.
+ * Intentionally optimizes for high recall — it never auto-deletes anything.
+ */
+export function findPossibleDuplicateCandidates(
+  item: UnmappedFeedItem,
+  mapping: CatalogMappingFile,
+  batchPeers: readonly UnmappedFeedItem[] = []
+): PossibleDuplicateCandidate[] {
+  if (item.feed === 'story') return [];
+
+  const itemExact = normalizeExact(item.title);
+  const itemEpNum = extractLeadingEpisodeNumber(item.title);
+  const itemVault = extractVaultNumber(item.title);
+  const itemPrim = primaryTitleSegment(item.title);
+  const itemYearlessPrim = yearlessPrimarySegment(item.title);
+  const itemTokens = tokenize(stripStoryPrefix(item.title));
+  const itemTs = Date.parse(item.pubDate) || 0;
+
+  const candidates: PossibleDuplicateCandidate[] = [];
+
+  const evaluateCandidate = (cand: {
+    id: string;
+    feed: string;
+    rawTitle: string;
+    displayTitle: string;
+    series: string;
+    episodeNumber: string | null;
+    vaultNumber: string | null;
+    pubDate?: string;
+    durationSec?: number;
+    isSameBatch?: boolean;
+  }) => {
+    if (cand.id === item.id || cand.feed === 'story') return;
+
+    const reasons: string[] = [];
+    let score = 0;
+
+    const candExact = normalizeExact(cand.rawTitle);
+    const candEpNum = cand.episodeNumber ?? extractLeadingEpisodeNumber(cand.rawTitle);
+    const candVault = cand.vaultNumber ?? extractVaultNumber(cand.rawTitle);
+    const candPrim = primaryTitleSegment(cand.rawTitle);
+    const candYearlessPrim = yearlessPrimarySegment(cand.rawTitle);
+    const candTokens = tokenize(stripStoryPrefix(cand.rawTitle));
+    const candTs = cand.pubDate ? Date.parse(cand.pubDate) || 0 : 0;
+
+    if (itemExact && itemExact === candExact) {
+      reasons.push('exact_title');
+      score += 15;
+    }
+    if (itemEpNum && candEpNum && itemEpNum === candEpNum) {
+      reasons.push('same_episode_number');
+      score += 12;
+    }
+    if (itemVault && (candVault === itemVault || candEpNum === itemVault)) {
+      reasons.push('same_vault_number');
+      score += 10;
+    }
+    if (itemPrim.length >= 6 && itemPrim === candPrim) {
+      reasons.push('same_primary_segment');
+      score += 10;
+    } else if (itemYearlessPrim.length >= 6 && itemYearlessPrim === candYearlessPrim) {
+      reasons.push('same_base_title_different_year');
+      score += 7;
+    }
+
+    const tokenSim = jaccardSimilarity(itemTokens, candTokens);
+    if (tokenSim >= 0.45) {
+      reasons.push(`title_overlap_${Math.round(tokenSim * 100)}pct`);
+      score += Math.round(tokenSim * 10);
+    }
+
+    if (
+      itemTs > 0 &&
+      candTs > 0 &&
+      item.feed !== cand.feed &&
+      Math.abs(itemTs - candTs) <= 3 * MS_PER_DAY
+    ) {
+      reasons.push('published_within_3_days_other_feed');
+      score += 4;
+    }
+
+    if (score === 0) return;
+
+    if (cand.isSameBatch) {
+      reasons.push('same_incoming_batch');
+    }
+    if (hasConflictingTitleTokens(item.title, cand.rawTitle)) {
+      reasons.push('warning_conflicting_year_or_part');
+    }
+
+    candidates.push({
+      id: cand.id,
+      feed: cand.feed,
+      rawTitle: cand.rawTitle,
+      displayTitle: cand.displayTitle,
+      series: cand.series,
+      episodeNumber: candEpNum,
+      ...(cand.pubDate ? { pubDate: cand.pubDate } : {}),
+      ...(cand.durationSec ? { durationSec: cand.durationSec } : {}),
+      reasons,
+      score,
+    });
+  };
+
+  for (const entry of Object.values(mapping.episodes)) {
+    evaluateCandidate({
+      id: entry.id,
+      feed: entry.feed,
+      rawTitle: entry.rawTitle,
+      displayTitle: entry.displayTitle,
+      series: entry.series,
+      episodeNumber: entry.episodeNumber,
+      vaultNumber: entry.vaultNumber,
+    });
+  }
+
+  for (const peer of batchPeers) {
+    if (peer.id === item.id || peer.feed === 'story') continue;
+    evaluateCandidate({
+      id: peer.id,
+      feed: peer.feed,
+      rawTitle: peer.title,
+      displayTitle: peer.title,
+      series: '(incoming batch)',
+      episodeNumber: extractLeadingEpisodeNumber(peer.title),
+      vaultNumber: extractVaultNumber(peer.title),
+      pubDate: peer.pubDate,
+      durationSec: peer.durationSec,
+      isSameBatch: true,
+    });
+  }
+
+  candidates.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  return candidates.slice(0, MAX_DUPE_CANDIDATES_PER_ITEM);
 }
 
 function buildRecentCandidatesContext(
@@ -62,6 +237,7 @@ function buildRecentCandidatesContext(
     id: e.id,
     feed: e.feed,
     rawTitle: e.rawTitle,
+    displayTitle: e.displayTitle,
     series: e.series,
     episodeNumber: e.episodeNumber,
   }));
@@ -95,30 +271,43 @@ export async function classifyNewEpisodesWithGemini(
   const subSeriesBySeries = getSubSeriesOptions(mapping);
   const seriesNames = mapping.taxonomy.series.map((s) => `${s.name} [${s.category}]`);
 
+  const enrichedItems = items.map((item) => {
+    const possibleDuplicateCandidates = findPossibleDuplicateCandidates(item, mapping, items);
+    return possibleDuplicateCandidates.length > 0
+      ? {
+          ...item,
+          possibleDuplicateCandidates: possibleDuplicateCandidates.map(
+            ({ score: _score, ...rest }) => rest
+          ),
+        }
+      : item;
+  });
+
   const prompt = [
     'You are updating the Sleep With Me podcast catalog mapping for newly published RSS feed items.',
     'Classify each new episode into the existing canonical taxonomy whenever possible (do NOT invent slightly renamed duplicates of existing series). Only propose a brand-new series name if it is clearly a new recurring series not represented below.',
     '',
     'Rules:',
-    '1. displayTitle: Provide a clean, short human title WITHOUT redundant leading episode numbers ("1493 - "), WITHOUT "(Story Only)" prefixes/suffixes, WITHOUT series names or episode numbers repeated in the title ("— Metastasnooze #61", "— Snore Trek TNG", "— Bored Game Unboxing", "— All Intros 996-999", "Super Deluxe #55", "Ep 6", "S5 E5"), and WITHOUT "From the Vault #..." / "Listener Favorite #..." / "Patreon Exclusive" boilerplate. Keep meaningful subtitles when needed so the title is never blank.',
+    '1. displayTitle: Provide a clean, short human title WITHOUT redundant leading episode numbers ("1493 - "), WITHOUT "(Story Only)" prefixes/suffixes, WITHOUT series names or episode numbers repeated in the title ("— Metastasnooze #61", "— Snore Trek TNG", "— Bored Game Unboxing", "— All Intros 996-999", "Super Deluxe #55", "Ep 6", "S5 E5"), and WITHOUT "From the Vault #..." / "Listener Favorite #..." / "Patreon Exclusive" boilerplate. Keep meaningful subtitles and distinguishing years (e.g. "1988 Disney Parade", "1991 Disney Parade") so the title is never blank or ambiguous.',
     '2. category: Must be one of: tv-film, original-fiction, read-along, non-fiction, bonus-editions, feed-meta.',
     '3. series: Pick the matching canonical series name from the taxonomy list below.',
     '4. subSeries: Required for series that use sub-series (Star Trek -> "The Next Generation", "Discovery", "The Wrath of Khan", "Deep Space Nine", "Voyager", "The Original Series", etc.; Tale of the Tape / Theme Parks & Parades With Ray / On Location / Real Time / Posty Special Editions). Null otherwise.',
     '5. season & seasonOrder: E.g. "Season 3" with seasonOrder 3, or "Collection 9 / Series 12" with seasonOrder 9. Null if not a seasoned series.',
     '6. episodeOrder & episodeOrderEnd: Starting integer episode number within the season/book/sequential series if known (else null). If an entry covers combined episodes (e.g. "S1 E1/2", "Ep 3&4", "S2 E6-12"), set episodeOrder to the first number (e.g. 1) and episodeOrderEnd to the last number (e.g. 2); otherwise episodeOrderEnd is null. Leave both null for non-sequential anthology/format series (Trending Tuesday, All Intros, On Location, Real Time, Catalogs, Seasonal, Retrospectives, Subscriber Summer, Bonus Specials).',
-    '7. episodeNumber: Leading Sleep With Me podcast number if present (e.g. "1501"), else null.',
+    '7. episodeNumber: Leading Sleep With Me podcast number if present (e.g. "1501"), else null. Do NOT treat calendar years like "1988" or "1992" as episodeNumber.',
     '8. vaultNumber: Vault number if "From the Vault #NNN" appears, else null.',
     '9. episodeType: One of main, bonus, story_exclusive, all_night (for All-Night Marathons & All-Intro compilations from the All Intro / All Nights feed), announcement (short <9min housekeeping/news/welcome tracks).',
-    '10. linkedToFullId: For feed="story" items ONLY, set to the matching candidate Full/Bonus id if it is the Story-Only cut of that episode (matching topic, series, and/or episode number); otherwise null.',
+    '10. linkedToFullId: For feed="story" items, OR for misfiled "(Story Only)" items appearing inside feed="full"/"bonus", set to the matching candidate Full/Bonus id if it is the Story-Only cut of that episode (matching topic, series, and/or episode number); otherwise null.',
     '11. remasterOfId: For "From the Vault #NNN" items in feed="full"/"bonus" ONLY, set to the matching original Full/Bonus id if that original episode exists in candidates; otherwise null.',
+    '12. duplicateOfId: For feed="full"/"bonus"/"all_night" items ONLY (NOT feed="story", NOT misfiled "(Story Only)" items, and NOT Vault remasters which use remasterOfId). Review each item\'s possibleDuplicateCandidates carefully along with its title, pubDate, duration, and descriptionSnippet. Set duplicateOfId to the canonical existing or same-batch Full/Bonus id ONLY when it is genuinely the SAME episode republished across feeds (e.g. cross-feed Audio News, SWM+ Sneak Peek re-release of a prior Bonus episode, or an exact duplicate upload). Prefer the Main Feed ("full-...") id as canonical over Bonus ("bonus-..."). Set duplicateOfId to null whenever it is a DISTINCT episode (e.g. different year such as 1988 vs 1991 vs 1992 Disney Parade, different part/installment, or a different story even if it shares an intro or series).',
     '',
     `Canonical Categories & Series:\n${seriesNames.join('\n')}`,
     '',
     `Known Sub-Series:\n${JSON.stringify(subSeriesBySeries)}`,
     '',
-    `Candidate Existing Full/Bonus Episodes (for linking Story-Only cuts & Vault remasters):\n${JSON.stringify(candidates)}`,
+    `Candidate Existing Full/Bonus Episodes (for linking Story-Only cuts, Vault remasters & duplicates):\n${JSON.stringify(candidates)}`,
     '',
-    `New Episodes to Map:\n${JSON.stringify(items)}`,
+    `New Episodes to Map (with regex/heuristic possibleDuplicateCandidates flagged for review):\n${JSON.stringify(enrichedItems)}`,
   ].join('\n');
 
   const response = await ai.models.generateContent({
@@ -146,6 +335,7 @@ export async function classifyNewEpisodesWithGemini(
             episodeType: { type: Type.STRING },
             linkedToFullId: { type: Type.STRING, nullable: true },
             remasterOfId: { type: Type.STRING, nullable: true },
+            duplicateOfId: { type: Type.STRING, nullable: true },
           },
           required: ['id', 'displayTitle', 'category', 'series', 'episodeType'],
         },
@@ -195,19 +385,30 @@ export async function classifyNewEpisodesWithGemini(
               ? 'all_night'
               : 'main';
 
+    const isStoryItem = src.feed === 'story' || isStoryOnlyTitle(src.title);
     const linkedId =
-      src.feed === 'story' &&
+      isStoryItem &&
       typeof raw.linkedToFullId === 'string' &&
+      raw.linkedToFullId !== id &&
       validCandidateIds.has(raw.linkedToFullId)
         ? raw.linkedToFullId
         : null;
 
     const remasterId =
-      src.feed !== 'story' &&
+      !isStoryItem &&
       typeof raw.remasterOfId === 'string' &&
       raw.remasterOfId !== id &&
       validCandidateIds.has(raw.remasterOfId)
         ? raw.remasterOfId
+        : null;
+
+    const duplicateId =
+      !isStoryItem &&
+      !remasterId &&
+      typeof raw.duplicateOfId === 'string' &&
+      raw.duplicateOfId !== id &&
+      validCandidateIds.has(raw.duplicateOfId)
+        ? raw.duplicateOfId
         : null;
 
     const series =
@@ -259,11 +460,29 @@ export async function classifyNewEpisodesWithGemini(
           ? raw.vaultNumber.trim().slice(0, 16)
           : null,
       episodeType,
-      ...(src.feed === 'story' ? { linkedToFullId: linkedId } : {}),
+      ...(isStoryItem ? { linkedToFullId: linkedId } : {}),
       ...(remasterId ? { remasterOfId: remasterId } : {}),
+      ...(!isStoryItem && !remasterId ? { duplicateOfId: duplicateId } : {}),
       source: 'gemini',
       updatedAt: now,
     };
+  }
+
+  // Break any mutual duplicateOfId 2-cycle inside the same batch (preferring full over bonus, then smaller id)
+  for (const entry of Object.values(result)) {
+    const targetId = entry.duplicateOfId;
+    if (!targetId) continue;
+    const target = result[targetId];
+    if (target && target.duplicateOfId === entry.id) {
+      const entryIsCanonical =
+        (entry.feed === 'full' && target.feed !== 'full') ||
+        (entry.feed === target.feed && entry.id.localeCompare(target.id) < 0);
+      if (entryIsCanonical) {
+        entry.duplicateOfId = null;
+      } else {
+        target.duplicateOfId = null;
+      }
+    }
   }
 
   return result;

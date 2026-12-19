@@ -20,14 +20,17 @@ export {
 export {
   classifyEpisode,
   cleanDisplayTitle,
+  extractDistinguishingTokens,
   extractLeadingEpisodeNumber,
   extractVaultNumber,
+  hasConflictingTitleTokens,
   isStoryOnlyTitle,
   jaccardSimilarity,
   normalizeExact,
   primaryTitleSegment,
   stripStoryPrefix,
   tokenize,
+  type DistinguishingTitleTokens,
   type EpisodeClassification,
 } from './titleNormalization';
 
