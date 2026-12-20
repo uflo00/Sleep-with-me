@@ -54,16 +54,21 @@ jobs:
             echo "auth_mode=sa_key" >> "$GITHUB_OUTPUT"
           else
             echo "auth_mode=none" >> "$GITHUB_OUTPUT"
-            echo "::error::Cloud Run credentials (GCP_PROJECT_ID and GCP_SA_KEY or WIF) are not configured."
-            exit 1
+            {
+              echo "### Cloud Run production not configured"
+              echo ""
+              echo "Skipping deploy. Add \`GCP_PROJECT_ID\` and \`GCP_SA_KEY\` (or Workload Identity Federation secrets) to enable production deploys."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Checkout production code
+        if: steps.check.outputs.auth_mode != 'none'
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.code_ref || (github.event_name == 'push' && github.sha) || 'production' }}
 
       - name: Overlay latest catalog data from main
+        if: steps.check.outputs.auth_mode != 'none'
         env:
           DATA_REF: ${{ inputs.data_ref || 'main' }}
         run: |
@@ -88,9 +93,11 @@ jobs:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
       - name: Setup Google Cloud SDK
+        if: steps.check.outputs.auth_mode != 'none'
         uses: google-github-actions/setup-gcloud@v2
 
       - name: Deploy source to Cloud Run Production
+        if: steps.check.outputs.auth_mode != 'none'
         id: deploy
         run: |
           set -euo pipefail
@@ -112,6 +119,9 @@ jobs:
           echo "url=$URL" >> "$GITHUB_OUTPUT"
 
       - name: Verify live production endpoints
+        if: steps.check.outputs.auth_mode != 'none'
+        env:
+          PROD_PUBLIC_URL: ${{ vars.PROD_PUBLIC_URL }}
         run: |
           URL="${{ steps.deploy.outputs.url }}"
           echo "PRODUCTION_CLOUD_RUN_URL=$URL"
@@ -120,11 +130,15 @@ jobs:
           curl -fsS -w "\nGET /api/mapping/meta -> HTTP %{http_code}\n" "$URL/api/mapping/meta"
           curl -fsS "$URL/api/public-feed/full" | grep -q "<item" && echo "GET /api/public-feed/full -> RSS OK"
           curl -fsS "$URL/api/public-feed/story" | grep -q "<item" && echo "GET /api/public-feed/story -> RSS OK"
-          echo "--- Custom domain check ---"
-          curl -fsS -w "\nGET https://sleepwithme.ai.studio/api/mapping/meta -> HTTP %{http_code}\n" "https://sleepwithme.ai.studio/api/mapping/meta"
+          if [ -n "$PROD_PUBLIC_URL" ]; then
+            echo "--- Custom domain check ---"
+            curl -fsS -w "\nGET ${PROD_PUBLIC_URL%/}/api/mapping/meta -> HTTP %{http_code}\n" "${PROD_PUBLIC_URL%/}/api/mapping/meta"
+          fi
           {
             echo "### Production Deployment Ready"
             echo ""
-            echo "Live Production Domain: https://sleepwithme.ai.studio"
+            if [ -n "$PROD_PUBLIC_URL" ]; then
+              echo "Live Production Domain: $PROD_PUBLIC_URL"
+            fi
             echo "Cloud Run Service URL: $URL"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,15 @@
+# Third-Party Content & Artwork Notice
+
+This repository's source code (`src/`, `server/`, `tests/`, configuration, and build tooling) is licensed under the MIT License (see `LICENSE`).
+
+## Exclusions From the MIT License
+
+The following third-party content and assets are **not** covered by the MIT License:
+
+1. **Podcast Audio, Episode Titles, & Descriptions**
+   This is an unofficial, fan-built podcast player. All Sleep With Me podcast audio, episode metadata, and show branding belong to **Sleep With Me Podcast** / Drew Ackerman. Please support the show via [Sleep With Me Plus](https://www.sleepwithmepodcast.com/plus/).
+
+2. **Series & Feed Artwork (`public/artwork/`)**
+   Files under `public/artwork/` include curated show illustrations, official Sleep With Me feed covers (including artwork by Ken Ackerman and Emily Tat), archive covers, and reference media imagery used for display in the personal staging/production deployment. Those assets remain the property of their respective copyright holders and are **not** granted under the MIT License.
+
+   If you fork or redistribute this project publicly, remove or replace third-party assets in `public/artwork/` — the player automatically falls back to live RSS feed artwork when local curated files are absent.

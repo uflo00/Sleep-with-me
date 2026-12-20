@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Sleep With Me Player",
   "short_name": "Sleep With Me",
-  "description": "A calm dark-mode bedtime player for the Sleep With Me podcast — browse by series, track re-listen laps, and switch between full and story-only cuts.",
+  "description": "A calm dark-mode bedtime player for the Sleep With Me podcast — browse by series, download for offline bedtime listening, and switch between full and story-only cuts.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

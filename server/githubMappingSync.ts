@@ -1,4 +1,3 @@
-const DEFAULT_GITHUB_REPO = 'uflo00/Sleep-with-me';
 const DEFAULT_GITHUB_BRANCH = 'main';
 const UPDATES_REPO_PATH = 'data/catalog-updates.jsonl';
 const REMOTE_FETCH_TIMEOUT_MS = 6_000;
@@ -10,11 +9,12 @@ export interface GitHubMappingSyncConfig {
 }
 
 export function getGitHubMappingSyncConfig(): GitHubMappingSyncConfig {
-  const repo = process.env.GITHUB_MAPPING_REPO?.trim() || DEFAULT_GITHUB_REPO;
+  const repo =
+    process.env.GITHUB_MAPPING_REPO?.trim() || process.env.GITHUB_REPOSITORY?.trim() || '';
   const branch = process.env.GITHUB_MAPPING_BRANCH?.trim() || DEFAULT_GITHUB_BRANCH;
   const explicitFlag = process.env.GITHUB_MAPPING_SYNC_ENABLED?.trim().toLowerCase();
 
-  const readEnabled = explicitFlag === 'true' || explicitFlag === '1';
+  const readEnabled = (explicitFlag === 'true' || explicitFlag === '1') && repo.length > 0;
 
   return {
     repo,
@@ -38,9 +38,9 @@ export async function fetchRemoteUpdatesJsonl(
     const res = await fetch(url, {
       headers: {
         Accept: 'text/plain',
+        'Cache-Control': 'no-cache',
         'User-Agent': 'SleepWithMePlayer-MappingSync/1.0',
       },
-      cache: 'no-store',
       signal: AbortSignal.timeout(REMOTE_FETCH_TIMEOUT_MS),
     });
     if (res.status === 404) return '';

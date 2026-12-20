@@ -1,0 +1,41 @@
+name: Bug Report
+description: Report a playback, offline download, routing, or UI bug
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Device, OS & browser
+      placeholder: "e.g. iOS 18 Safari PWA, Android Chrome, macOS Firefox"
+    validations:
+      required: true
+  - type: dropdown
+    id: feed_mode
+    attributes:
+      label: Feed mode
+      options:
+        - Free public feeds
+        - Sleep With Me Plus (Supercast)
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: "**Privacy reminder:** Never paste your private Supercast RSS feed URL into a public issue."

@@ -2,14 +2,15 @@
 
 A calm, dark-mode Progressive Web App (PWA) player for the [Sleep With Me](https://www.sleepwithmepodcast.com/) podcast.
 
-Browse episodes by show, book, or format; track multi-lap listening progress across seasons; switch effortlessly between **Full**, **Remastered (From the Vault)**, **Original**, and **Story-Only** cuts; and fall asleep with a gentle 15-second fade-out sleep timer and **Bedside Dim** mode.
+Browse episodes by show, book, or format; download episodes and whole seasons for offline bedtime listening; switch effortlessly between **Full**, **Remastered (From the Vault)**, **Original**, and **Story-Only** cuts; and fall asleep with a gentle 15-second fade-out sleep timer and **Bedside Dim** mode.
 
 ## Features
 
 - **Works out of the box with free public feeds** — automatically loads the public Sleep With Me Full and Story-Only RSS feeds, with optional one-time setup for private **Sleep With Me Plus (Supercast)** feeds (Full, Bonus, Story-Only, All Intro / All Nights, Snore Trek TNG, and GBBO).
 - **Private feeds stay in your browser** — Supercast URLs are stored only in `localStorage` and fetched directly from Supercast; they are never sent to or stored by the server.
 - **Unified multi-cut episodes** — pairs Story-Only cuts and Vault remasters directly under their matching original episodes so every cut lives in one place.
-- **Hierarchical Series Catalog & Re-Listen Laps** — browse by format, series, sub-series, and season accordions with per-lap progress tracking (`Lap 2+`) and unplayed filtering.
+- **Hierarchical Series Catalog** — browse by format, series, sub-series, and season accordions with listened progress tracking and unplayed filtering.
+- **Offline Bedtime Downloads** — save individual cuts, seasons, or entire series in OPFS/IndexedDB with background downloads and zero-interruption offline playback.
 - **Continue Listening** — pin liked series and jump straight into the next chronological episode or resume where you drifted off.
 - **Bedtime Audio Experience** — lockscreen/headphone Media Session controls, Auto Play (series or latest), playback speed, 15s fade sleep timer, Bedside Dim overlay, and offline-capable PWA install.
 
@@ -18,13 +19,15 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 ```text
 ├── server.ts                  # Thin Express entrypoint (pre-gzipped API/static serving, Vite dev middleware)
 ├── server/
+│   ├── classifier.ts          # Pluggable EpisodeClassifier interface (default: Gemini Helium)
+│   ├── geminiClassifier.ts    # Gemini classifier & response sanitizer for newly published RSS episodes
 │   ├── httpCompression.ts     # Built-in zlib pre-compression & ETag/304 negotiation helpers
 │   ├── mappingStore.ts        # Pre-compressed in-memory JSONL mapping cache & serialized local writer
 │   ├── mappingFormat.ts       # Pure JSONL parser, serializer, merger & CatalogMappingFile assembler
 │   ├── githubMappingSync.ts   # Optional opt-in remote raw GitHub reader for catalog-updates.jsonl
+│   ├── validateCatalog.ts     # Schema & integrity validator for data/ catalog files (CI + PR gate)
 │   ├── syncCatalogMapping.ts  # CLI runner used by the hourly GitHub Action to classify new episodes
 │   ├── compactMapping.ts      # One-command compaction of catalog-updates.jsonl into catalog-episodes.jsonl
-│   ├── geminiClassifier.ts    # Gemini classifier for newly published RSS episodes
 │   └── publicFeedProxy.ts     # Cached, gzipped, ETag-revalidated proxy for public Sleep With Me RSS feeds
 ├── data/
 │   ├── catalog-taxonomy.json  # Canonical categories, series & sub-series seed
@@ -32,25 +35,32 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 │   └── catalog-updates.jsonl  # Append-only log of newly classified episodes (identical JSONL format)
 ├── src/
 │   ├── types/podcast.ts       # Shared domain, routing, filter, and player types
+│   ├── context/               # Domain contexts (Catalog, OfflineLibrary, split PlayerState/PlayerClock)
 │   ├── lib/
-│   │   ├── catalog/           # RSS parser, taxonomy rules, title cleaning, builder pipeline & client
+│   │   ├── catalog/           # RSS parser, taxonomy rules, title cleaning, modular builder stages & client
+│   │   │   └── stages/        # mappingIndex, linkStoryCuts, foldVaultRemasters, deduplicateEpisodes, aggregateSummaries
 │   │   ├── catalogCache.ts    # IndexedDB catalog cache
-│   │   ├── episodeProgress.ts # Progress keys, lap stats, chronological sorting
+│   │   ├── episodeProgress.ts # Progress keys, listen stats, chronological sorting
 │   │   ├── continueSeries.ts  # Continue-tab series & up-next recommendations
 │   │   ├── autoPlay.ts        # Series & Latest auto-play track resolution
-│   │   ├── feedConfig.ts      # Feed URL config and local browser storage
+│   │   ├── feedRegistry.ts    # Pure declarative feed definitions shared by client & Node sync
+│   │   ├── feedConfig.ts      # Browser localStorage feed configuration & sanitization
 │   │   ├── format.ts          # Shared date, duration, timecode, and cut-label formatters
+│   │   ├── offlinePlanner.ts  # Offline cut selection & bulk season/series download planning
+│   │   ├── offlineStorage.ts  # OPFS / IndexedDB audio storage engine
 │   │   ├── routing.ts         # URL parsing, serialization, and deep-link resolution
-│   │   └── seriesArtwork.ts   # Curated local WebP series/sub-series artwork registry
+│   │   └── seriesArtwork.ts   # Series/sub-series artwork resolution with live RSS fallback
 │   ├── hooks/
+│   │   ├── player/            # Managed audio helpers, seek queue & OPFS/Blob next-track preloader
 │   │   ├── useBedtimePlayer.ts# HTMLAudioElement orchestrator
 │   │   ├── usePlayerLibrary.ts# Validated localStorage persistence for progress & preferences
+│   │   ├── useOfflineLibrary.ts# Download queue, OPFS persistence & storage quota state
 │   │   ├── useSleepTimer.ts   # Wall-clock bedtime sleep timer & 15-second fade-out
 │   │   ├── useMediaSession.ts # Lockscreen & headphone Media Session sync
 │   │   ├── useCatalog.ts      # Abortable feed loading & IndexedDB caching
 │   │   ├── useAppRouting.ts   # Bidirectional History API sync
 │   │   └── usePwaInstall.ts   # PWA install prompt & iOS Home Screen detection
-│   └── components/            # Modular React UI components & accessible ModalDialog/ErrorBoundary
+│   └── components/            # Modular React UI components (`series/`, modals, player, views)
 └── tests/                     # Unit tests (Node built-in test runner via tsx)
 ```
 
@@ -60,27 +70,28 @@ Browse episodes by show, book, or format; track multi-lap listening progress acr
 
 - **Node.js >= 22**
 
-### Local Development
+### Local Development (No Secrets Required)
 
 ```bash
-npm install
+npm ci
 cp .env.example .env.local   # optional: configure dev feed URLs or GEMINI_API_KEY for sync-mapping
 npm run dev
 ```
 
-The server starts on `http://localhost:3000` with Vite middleware in development mode.
+The server starts on `http://localhost:3000` with Vite middleware in development mode and loads the free public Sleep With Me RSS feeds automatically.
 
 ### Scripts
 
 | Command | Description |
 | --- | --- |
 | `npm run dev` | Run Express + Vite dev server (`tsx server.ts`) |
-| `npm run lint` | Strict TypeScript typecheck (`tsc --noEmit`) |
+| `npm run lint` | Strict TypeScript typecheck for both client (`tsconfig.json`) and Node server (`tsconfig.server.json`) |
+| `npm run validate-catalog` | Validate `data/catalog-taxonomy.json` and JSONL episode files (schema, IDs, cycles) |
 | `npm test` | Run unit tests (`tsx --test tests/*.test.ts`) |
 | `npm run build` | Build production client bundle to `dist/` |
 | `npm run build:server` | Bundle Express server to `dist-server/server.mjs` for slim runtime containers |
 | `npm start` | Serve production `dist/` + API routes (`NODE_ENV=production tsx server.ts`) |
-| `npm run sync-mapping` | Fetch configured RSS feeds, classify unmapped episodes via Gemini, and append to `data/catalog-updates.jsonl` |
+| `npm run sync-mapping` | Fetch configured RSS feeds, classify unmapped episodes (default: `gemini-helium`), and append to `data/catalog-updates.jsonl` |
 | `npm run compact-mapping` | Merge `data/catalog-updates.jsonl` into `data/catalog-episodes.jsonl` and refresh taxonomy |
 
 ## Environment Variables
@@ -88,48 +99,40 @@ The server starts on `http://localhost:3000` with Vite middleware in development
 See [`.env.example`](./.env.example):
 
 - `PORT` — Server listen port (default `3000`, `8080` in Docker / Cloud Run).
-- `GEMINI_API_KEY` *(GitHub Actions Secret / local CLI)* — Used by `.github/workflows/update-catalog-mapping.yml` (`npm run sync-mapping`) to classify newly published RSS episodes into `data/catalog-updates.jsonl`. Not required on Cloud Run.
-- `GEMINI_MODEL` *(optional)* — Override the Gemini model name used for episode classification.
+- `GEMINI_API_KEY` *(GitHub Actions Secret / local CLI)* — Used by `.github/workflows/update-catalog-mapping.yml` (`npm run sync-mapping`) to classify newly published RSS episodes into `data/catalog-updates.jsonl`. Not required to run the web app or Cloud Run.
+- `GEMINI_MODEL` *(optional)* — Override the Gemini model used for episode classification (defaults to `gemini-helium`).
 - `SWM_FULL_FEED_URL`, `SWM_BONUS_FEED_URL`, `SWM_STORY_FEED_URL`, `SWM_ALLNIGHT_FEED_URL`, `SWM_SNORETREK_FEED_URL`, `SWM_GBBO_FEED_URL` *(GitHub Actions Secrets / optional local dev)* — Feed URLs read by the hourly `update-catalog-mapping.yml` workflow (never bundled into production builds or exposed to browsers).
 
-## Deployment & Branching Workflow
-
-### Branches & Cloud Run Environments
-
-| Branch | Environment | Cloud Run Service / Region | Workflow |
-| --- | --- | --- | --- |
-| `main` | **Staging** | `sleep-with-me-staging` (`us-west1`) | [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) |
-| `production` | **Production** (`sleepwithme.ai.studio`) | `sleepwithme` (`europe-west1`) | [`.github/workflows/deploy-production.yml`](./.github/workflows/deploy-production.yml) |
-
-- **Pushing code to `main`** automatically deploys **Staging** only. Production code stays untouched until explicitly promoted.
-- **Promoting tested code to Production** is always a clean, conflict-free fast-forward because the episode-sync bot never commits to `production`:
-  ```bash
-  git push origin main:production
-  ```
-  *(Or open/merge a GitHub PR from `main` → `production`.)* Pushing to `production` automatically triggers `deploy-production.yml`.
-- **Independent Production Hotfixes** (if `main` has unfinished feature work): commit or cherry-pick the fix onto `production` (deploys immediately), then merge/cherry-pick it back into `main`.
-
-### Automated Hourly Episode Sync & Build-Time `data/` Overlay
-
-[`.github/workflows/update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml) runs hourly at `:17` (and on `workflow_dispatch`):
-
-1. Fetches the configured RSS feeds and checks for episode IDs not yet in `data/catalog-episodes.jsonl` or `data/catalog-updates.jsonl`.
-2. **No new episodes:** exits in ~15–20s and skips both deploy jobs.
-3. **New episode(s) found:** classifies them via Gemini, appends 1 JSON line per episode to `data/catalog-updates.jsonl`, commits **only to `main`**, and invokes both deploy workflows in parallel:
-   - **Staging** builds directly from the new `main` SHA.
-   - **Production** checks out the **`production`** branch for application code, overlays only `data/` (`catalog-taxonomy.json`, `catalog-episodes.jsonl`, `catalog-updates.jsonl`) from `main` inside the temporary Actions runner workspace (without committing to `production`), and deploys to `sleepwithme`.
-
-This keeps episode mappings up to date on both Staging and Production with zero merge conflicts, zero unreleased `main` code leaking to Production, and zero runtime secrets in Cloud Run. Whenever you periodically run `npm run compact-mapping` on `main`, all three `data/` files stay in sync across both environments automatically.
+## Self-Hosting & Deployment
 
 ### Local Container Build
 
-A 2-stage [`Dockerfile`](./Dockerfile) builds the client (`dist/`) and server bundle (`dist-server/server.mjs`), then ships a slim Node 22 runtime image containing only production server dependencies (`express`, `dotenv`), `dist/`, `dist-server/`, and `data/`:
+A hardened 2-stage [`Dockerfile`](./Dockerfile) builds the client (`dist/`) and server bundle (`dist-server/server.mjs`), then runs as non-root `node` with only production dependencies (`express`, `dotenv`), `dist/`, `dist-server/`, and `data/`:
 
 ```bash
 docker build -t sleep-with-me-player .
 docker run -p 8080:8080 sleep-with-me-player
 ```
 
-## Note on Content & Artwork
+### Cloud Run CI/CD Workflows (Optional on Forks)
 
-This is an unofficial, fan-built podcast player. All podcast audio and show content belong to **Sleep With Me Podcast** / Drew Ackerman. Please support the show via [Sleep With Me Plus](https://www.sleepwithmepodcast.com/plus/).
+All Cloud Run deployment workflows skip gracefully when GCP secrets are not configured, so forks will not hit failing deploy jobs:
+
+| Branch | Environment | Workflow |
+| --- | --- | --- |
+| PRs / `main` | **CI** (`lint`, `validate-catalog`, `test`, `build`) | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) |
+| `main` | **Staging** (`sleep-with-me-staging`) | [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) |
+| `production` | **Production** (`sleepwithme`, optional `vars.PROD_PUBLIC_URL`) | [`.github/workflows/deploy-production.yml`](./.github/workflows/deploy-production.yml) |
+
+- **Pushing code to `main`** deploys Staging only; Production stays untouched until promoted (`git push origin main:production`).
+- **Automated Hourly Episode Sync** ([`update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml)) classifies newly published episodes into `data/catalog-updates.jsonl` on `main` and overlays `data/` onto Production without merging unreleased `main` code.
+
+## Contributing
+
+Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for local setup, fixing miscategorized episodes in `data/`, and PR guidelines. Please follow our [Code of Conduct](./CODE_OF_CONDUCT.md) and report security issues via [SECURITY.md](./SECURITY.md).
+
+## License & Content Notice
+
+Source code is licensed under the [MIT License](./LICENSE).
+
+This is an unofficial, fan-built podcast player. All podcast audio, episode metadata, and third-party artwork under `public/artwork/` remain the property of their respective copyright holders (including **Sleep With Me Podcast** / Drew Ackerman) and are **excluded** from the MIT License — see [NOTICE](./NOTICE) for details. Please support the show via [Sleep With Me Plus](https://www.sleepwithmepodcast.com/plus/).

@@ -1,0 +1,32 @@
+name: Report Miscategorized Episode
+description: Report an episode with the wrong series, season, order, title, or cut pairing
+title: "[Catalog] "
+labels: ["catalog"]
+body:
+  - type: input
+    id: episode_title
+    attributes:
+      label: Episode title (or number)
+      placeholder: "e.g. 1500 - Holiday Catalogs Spiegel and Sears"
+    validations:
+      required: true
+  - type: input
+    id: current_location
+    attributes:
+      label: Where does it currently appear?
+      placeholder: "e.g. Standalone Stories & Specials"
+    validations:
+      required: true
+  - type: input
+    id: expected_location
+    attributes:
+      label: Where should it appear?
+      placeholder: "e.g. Catalogs & Flyers (or Star Trek -> TNG -> Season 3 -> Ep 15)"
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Additional details
+      description: Mention if a Story-Only cut or From the Vault remaster failed to link, or if a duplicate appeared.
+      placeholder: "Optional context or feed source (Free public / SWM+ Supercast — never paste private feed URLs!)"

@@ -2,7 +2,12 @@
   "name": "sleep-with-me-player",
   "private": true,
   "version": "1.0.0",
-  "description": "A calm dark-mode bedtime PWA player for the Sleep With Me podcast — browse by series, track re-listen laps, and switch between Full, Bonus, and Story-Only cuts.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/uflo00/Sleep-with-me.git"
+  },
+  "description": "A calm dark-mode bedtime PWA player for the Sleep With Me podcast — browse by series, download for offline bedtime listening, and switch between Full, Bonus, Remastered, and Story-Only cuts.",
   "type": "module",
   "engines": {
     "node": ">=22.0.0"
@@ -14,8 +19,9 @@
     "start": "NODE_ENV=production tsx server.ts",
     "preview": "vite preview --port=3000 --host=0.0.0.0",
     "clean": "rm -rf dist dist-server server.js",
-    "lint": "tsc --noEmit",
+    "lint": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
     "test": "tsx --test tests/*.test.ts",
+    "validate-catalog": "tsx server/validateCatalog.ts",
     "sync-mapping": "tsx server/syncCatalogMapping.ts",
     "compact-mapping": "tsx server/compactMapping.ts",
     "eval-classifier": "tsx server/evalCatalogClassifier.ts"
