@@ -19,7 +19,7 @@ import {
   tokenize,
 } from '../src/lib/catalog/titleNormalization.ts';
 
-const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const MS_PER_DAY = 86_400_000;
 const MAX_DUPE_CANDIDATES_PER_ITEM = 8;
 
@@ -347,8 +347,21 @@ export async function classifyNewEpisodesWithGemini(
 
   const text = (response.text ?? '[]').trim();
   const parsed: unknown = JSON.parse(text);
+  return parseClassifierResponse(parsed, items, mapping);
+}
+
+/**
+ * Validates and sanitizes raw structured classifier output into canonical
+ * EpisodeMappingEntry records and breaks any mutual duplicateOfId 2-cycles.
+ */
+export function parseClassifierResponse(
+  parsed: unknown,
+  items: UnmappedFeedItem[],
+  mapping: CatalogMappingFile,
+  source: EpisodeMappingEntry['source'] = 'gemini'
+): Record<string, EpisodeMappingEntry> {
   if (!Array.isArray(parsed)) {
-    throw new Error('Unexpected response format from Gemini mapping classifier.');
+    throw new Error('Unexpected response format from episode mapping classifier.');
   }
 
   const inputById = new Map(items.map((it) => [it.id, it]));
@@ -465,7 +478,7 @@ export async function classifyNewEpisodesWithGemini(
       ...(isStoryItem ? { linkedToFullId: linkedId } : {}),
       ...(remasterId ? { remasterOfId: remasterId } : {}),
       ...(!isStoryItem && !remasterId ? { duplicateOfId: duplicateId } : {}),
-      source: 'gemini',
+      source,
       updatedAt: now,
     };
   }

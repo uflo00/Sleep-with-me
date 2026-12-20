@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { FREE_PUBLIC_FULL_URL, FREE_PUBLIC_STORY_URL } from '../src/lib/feedConfig.ts';
+import { FREE_PUBLIC_FULL_URL, FREE_PUBLIC_STORY_URL } from '../src/lib/feedRegistry.ts';
 import {
   buildCompressedPayload,
   sendCompressedPayload,

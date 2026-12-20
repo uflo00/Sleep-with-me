@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  FEED_DEFINITIONS,
   hasAnyFeedConfigured,
   isValidHttpUrl,
   normalizeFeedConfig,
@@ -116,24 +117,21 @@ const BOREBUDS_FIELDS: ReadonlyArray<{
   key: FeedConfigKey;
   id: string;
   label: string;
-}> = [
-  { key: 'fullUrl', id: 'swm-full-feed', label: '1. Full Episodes Feed URL' },
-  { key: 'bonusUrl', id: 'swm-bonus-feed', label: '2. Bonus Episodes Feed URL (optional)' },
-  { key: 'storyUrl', id: 'swm-story-feed', label: '3. Story Only Feed URL (optional)' },
-];
+}> = FEED_DEFINITIONS.filter((d) => d.tier === 'borebuds').map((d, idx) => ({
+  key: d.key,
+  id: `swm-${d.key}`,
+  label: `${idx + 1}. ${d.label} Feed URL${idx === 0 ? '' : ' (optional)'}`,
+}));
 
 const CURATED_FIELDS: ReadonlyArray<{
   key: FeedConfigKey;
   id: string;
   label: string;
-}> = [
-  { key: 'snoreTrekUrl', id: 'swm-tng-feed', label: '5. Snore Trek: Sleepy Star Trek TNG Feed URL' },
-  {
-    key: 'gbboUrl',
-    id: 'swm-gbbo-feed',
-    label: '6. Great British Bake You Off to Sleep Feed URL',
-  },
-];
+}> = FEED_DEFINITIONS.filter((d) => Boolean(d.curatedSeriesHint)).map((d, idx) => ({
+  key: d.key,
+  id: `swm-${d.key}`,
+  label: `${idx + 5}. ${d.label} Feed URL`,
+}));
 
 function countConfigured(config: FeedConfig, keys: readonly FeedConfigKey[]): number {
   return keys.filter((key) => isValidHttpUrl(config[key])).length;

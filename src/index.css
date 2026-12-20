@@ -1,10 +1,34 @@
 @import "tailwindcss";
 
+@theme {
+  /* Bedtime surfaces */
+  --color-canvas: #07060d;
+  --color-surface: #100e1b;
+  --color-surface-elevated: #161226;
+  --color-surface-active: #1d1830;
+
+  /* Ink & borders */
+  --color-ink: #e4dff0;
+  --color-ink-soft: #c9c1dc;
+  --color-ink-muted: #9d94b4;
+  --color-ink-subtle: #7d7496;
+  --color-border-tint: #b6a5e0;
+
+  /* Semantic accents */
+  --color-accent: #a288d9;
+  --color-accent-hover: #b49ee0;
+  --color-offline: #7fb3d5;
+  --color-offline-soft: #9cc8e4;
+  --color-gold: #e3c578;
+  --color-sage: #82c9a8;
+  --color-rose: #d99b88;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
     scrollbar-width: thin;
-    scrollbar-color: rgba(162, 136, 217, 0.22) #07060d;
+    scrollbar-color: rgba(162, 136, 217, 0.22) var(--color-canvas);
     interpolate-size: allow-keywords;
     --ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
     --vt-duration: 240ms;
@@ -12,8 +36,8 @@
 
   body {
     font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
-    background-color: #07060d;
-    color: #e4dff0;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
     letter-spacing: 0.01em;
     overflow-x: hidden;
   }

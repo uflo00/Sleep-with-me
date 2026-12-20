@@ -2,66 +2,32 @@ import 'dotenv/config';
 import type { FeedKind, UnmappedFeedItem } from '../src/types/podcast.ts';
 import { buildCatalogFromParsedFeeds, mergeCuratedSeriesFeed } from '../src/lib/catalog/builder.ts';
 import { LOCAL_ARTWORK, parseRssFeed, type ParsedFeed } from '../src/lib/catalog/rssParser.ts';
-import { classifyNewEpisodesWithGemini } from './geminiClassifier.ts';
+import { FEED_DEFINITIONS, type FeedDefinition } from '../src/lib/feedRegistry.ts';
+import { createDefaultClassifier, type EpisodeClassifier } from './classifier.ts';
 import { mergeMappingEntriesAtomic, readMappingFile } from './mappingStore.ts';
 
-const GEMINI_BATCH_SIZE = 25;
+const CLASSIFIER_BATCH_SIZE = 25;
 const FEED_FETCH_TIMEOUT_MS = 30_000;
 
 interface ConfiguredFeedSource {
-  envVar: string;
-  label: string;
+  definition: FeedDefinition;
   url: string;
 }
 
-function readConfiguredFeeds(): {
-  full: ConfiguredFeedSource;
-  bonus: ConfiguredFeedSource;
-  story: ConfiguredFeedSource;
-  allNight: ConfiguredFeedSource;
-  snoreTrek: ConfiguredFeedSource;
-  gbbo: ConfiguredFeedSource;
-} {
-  return {
-    full: {
-      envVar: 'SWM_FULL_FEED_URL',
-      label: 'Full Episodes',
-      url: process.env.SWM_FULL_FEED_URL?.trim() || '',
-    },
-    bonus: {
-      envVar: 'SWM_BONUS_FEED_URL',
-      label: 'Bonus Episodes',
-      url: process.env.SWM_BONUS_FEED_URL?.trim() || '',
-    },
-    story: {
-      envVar: 'SWM_STORY_FEED_URL',
-      label: 'Story Only',
-      url: process.env.SWM_STORY_FEED_URL?.trim() || '',
-    },
-    allNight: {
-      envVar: 'SWM_ALLNIGHT_FEED_URL',
-      label: 'All Intro / All Nights',
-      url: process.env.SWM_ALLNIGHT_FEED_URL?.trim() || '',
-    },
-    snoreTrek: {
-      envVar: 'SWM_SNORETREK_FEED_URL',
-      label: 'Snore Trek TNG',
-      url: process.env.SWM_SNORETREK_FEED_URL?.trim() || '',
-    },
-    gbbo: {
-      envVar: 'SWM_GBBO_FEED_URL',
-      label: 'Great British Bake You Off to Sleep',
-      url: process.env.SWM_GBBO_FEED_URL?.trim() || '',
-    },
-  };
+function readConfiguredFeeds(): ConfiguredFeedSource[] {
+  return FEED_DEFINITIONS.map((definition) => ({
+    definition,
+    url: process.env[definition.envVar]?.trim() || '',
+  }));
 }
 
 function emptyFeed(feed: FeedKind): ParsedFeed {
   return { channelArtwork: LOCAL_ARTWORK[feed], items: [] };
 }
 
-async function fetchFeedSafely(source: ConfiguredFeedSource, feed: FeedKind): Promise<ParsedFeed> {
-  if (!source.url) return emptyFeed(feed);
+async function fetchFeedSafely(source: ConfiguredFeedSource): Promise<ParsedFeed> {
+  const { feedKind, label, envVar } = source.definition;
+  if (!source.url) return emptyFeed(feedKind);
 
   let parsedUrl: URL;
   try {
@@ -70,8 +36,8 @@ async function fetchFeedSafely(source: ConfiguredFeedSource, feed: FeedKind): Pr
       throw new Error('non-HTTP protocol');
     }
   } catch {
-    console.warn(`[sync-mapping] Skipping ${source.label} (${source.envVar}): invalid URL.`);
-    return emptyFeed(feed);
+    console.warn(`[sync-mapping] Skipping ${label} (${envVar}): invalid URL.`);
+    return emptyFeed(feedKind);
   }
 
   const res = await fetch(parsedUrl.toString(), {
@@ -83,43 +49,50 @@ async function fetchFeedSafely(source: ConfiguredFeedSource, feed: FeedKind): Pr
   });
 
   if (!res.ok) {
-    throw new Error(`Failed to fetch ${source.label} (${source.envVar}): HTTP ${res.status}`);
+    throw new Error(`Failed to fetch ${label} (${envVar}): HTTP ${res.status}`);
   }
 
   const xml = await res.text();
   if (!xml.includes('<item')) {
-    console.warn(`[sync-mapping] ${source.label} (${source.envVar}) returned no <item> entries.`);
-    return emptyFeed(feed);
+    console.warn(`[sync-mapping] ${label} (${envVar}) returned no <item> entries.`);
+    return emptyFeed(feedKind);
   }
 
-  const parsed = parseRssFeed(xml, feed);
-  console.log(`[sync-mapping] Fetched ${source.label}: ${parsed.items.length} items`);
+  const parsed = parseRssFeed(xml, feedKind);
+  console.log(`[sync-mapping] Fetched ${label}: ${parsed.items.length} items`);
   return parsed;
 }
 
-async function runSync(): Promise<void> {
+export async function runSync(
+  classifier: EpisodeClassifier = createDefaultClassifier()
+): Promise<void> {
   // Always read directly from the local checkout during sync runs
   process.env.GITHUB_MAPPING_SYNC_ENABLED = 'false';
 
-  const feeds = readConfiguredFeeds();
-  const configuredList = Object.values(feeds).filter((f) => f.url.length > 0);
+  const sources = readConfiguredFeeds();
+  const configuredList = sources.filter((s) => s.url.length > 0);
   if (configuredList.length === 0) {
+    const envNames = FEED_DEFINITIONS.map((d) => d.envVar).join(', ');
     console.log(
-      '[sync-mapping] No SWM_*_FEED_URL secrets configured yet. Set SWM_FULL_FEED_URL (and optional SWM_BONUS_FEED_URL, SWM_STORY_FEED_URL, SWM_ALLNIGHT_FEED_URL, SWM_SNORETREK_FEED_URL, SWM_GBBO_FEED_URL) to enable automated catalog sync.'
+      `[sync-mapping] No feed secrets configured yet. Set ${envNames} to enable automated catalog sync.`
     );
     return;
   }
 
-  const [fullParsed, bonusParsed, storyParsed, allNightParsed, snoreTrekParsed, gbboParsed, mapping] =
-    await Promise.all([
-      fetchFeedSafely(feeds.full, 'full'),
-      fetchFeedSafely(feeds.bonus, 'bonus'),
-      fetchFeedSafely(feeds.story, 'story'),
-      fetchFeedSafely(feeds.allNight, 'all_night'),
-      fetchFeedSafely(feeds.snoreTrek, 'full'),
-      fetchFeedSafely(feeds.gbbo, 'full'),
-      readMappingFile(),
-    ]);
+  const [fetchedFeeds, mapping] = await Promise.all([
+    Promise.all(sources.map((src) => fetchFeedSafely(src))),
+    readMappingFile(),
+  ]);
+
+  const parsedByKey = new Map<string, ParsedFeed>();
+  sources.forEach((src, idx) => {
+    parsedByKey.set(src.definition.key, fetchedFeeds[idx]);
+  });
+
+  const fullParsed = parsedByKey.get('fullUrl') ?? emptyFeed('full');
+  const bonusParsed = parsedByKey.get('bonusUrl') ?? emptyFeed('bonus');
+  const storyParsed = parsedByKey.get('storyUrl') ?? emptyFeed('story');
+  const allNightParsed = parsedByKey.get('allIntroAllNightUrl') ?? emptyFeed('all_night');
 
   const mergeTargets = {
     full: fullParsed.items,
@@ -127,8 +100,14 @@ async function runSync(): Promise<void> {
     story: storyParsed.items,
     allNight: allNightParsed.items,
   };
-  mergeCuratedSeriesFeed(snoreTrekParsed.items, 'Star Trek', mergeTargets);
-  mergeCuratedSeriesFeed(gbboParsed.items, 'Great British Bake Off to Sleep', mergeTargets);
+
+  for (const src of sources) {
+    if (!src.definition.curatedSeriesHint) continue;
+    const curated = parsedByKey.get(src.definition.key);
+    if (curated) {
+      mergeCuratedSeriesFeed(curated.items, src.definition.curatedSeriesHint, mergeTargets);
+    }
+  }
 
   const catalog = buildCatalogFromParsedFeeds(
     fullParsed,
@@ -156,26 +135,28 @@ async function runSync(): Promise<void> {
     return;
   }
 
-  if (!process.env.GEMINI_API_KEY?.trim()) {
+  if (!classifier.isConfigured()) {
     throw new Error(
-      `Found ${unmapped.length} unmapped episode(s), but GEMINI_API_KEY is not configured.`
+      `Found ${unmapped.length} unmapped episode(s), but classifier "${classifier.name}" is not configured (missing API key).`
     );
   }
 
-  console.log(`[sync-mapping] Classifying ${unmapped.length} new episode(s) with Gemini...`);
+  console.log(
+    `[sync-mapping] Classifying ${unmapped.length} new episode(s) with ${classifier.name}...`
+  );
 
   let totalAppended = 0;
-  for (let i = 0; i < unmapped.length; i += GEMINI_BATCH_SIZE) {
-    const batch = unmapped.slice(i, i + GEMINI_BATCH_SIZE);
+  for (let i = 0; i < unmapped.length; i += CLASSIFIER_BATCH_SIZE) {
+    const batch = unmapped.slice(i, i + CLASSIFIER_BATCH_SIZE);
     const currentMapping = await readMappingFile();
     const stillMissing = batch.filter((item) => !currentMapping.episodes[item.id]);
     if (stillMissing.length === 0) continue;
 
-    const newEntries = await classifyNewEpisodesWithGemini(stillMissing, currentMapping);
+    const newEntries = await classifier.classifyBatch(stillMissing, currentMapping);
     const { updatedCount } = await mergeMappingEntriesAtomic(newEntries);
     totalAppended += updatedCount;
     console.log(
-      `[sync-mapping] Batch ${Math.floor(i / GEMINI_BATCH_SIZE) + 1}: appended ${updatedCount} episode(s) to data/catalog-updates.jsonl`
+      `[sync-mapping] Batch ${Math.floor(i / CLASSIFIER_BATCH_SIZE) + 1}: appended ${updatedCount} episode(s) to data/catalog-updates.jsonl`
     );
   }
 

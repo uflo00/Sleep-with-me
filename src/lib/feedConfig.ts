@@ -1,41 +1,27 @@
-export type FeedMode = 'free' | 'paid';
+import {
+  EMPTY_FEED_CONFIG,
+  FEED_CONFIG_KEYS,
+  FEED_DEFINITIONS,
+  FREE_PUBLIC_FEEDS,
+  FREE_PUBLIC_FULL_URL,
+  FREE_PUBLIC_STORY_URL,
+  type FeedConfig,
+  type FeedConfigKey,
+  type FeedDefinition,
+  type FeedMode,
+} from './feedRegistry';
 
-export interface FeedConfig {
-  fullUrl: string;
-  bonusUrl: string;
-  storyUrl: string;
-  allIntroAllNightUrl: string;
-  snoreTrekUrl: string;
-  gbboUrl: string;
-}
-
-export type FeedConfigKey = keyof FeedConfig;
-
-export const FEED_CONFIG_KEYS: readonly FeedConfigKey[] = [
-  'fullUrl',
-  'bonusUrl',
-  'storyUrl',
-  'allIntroAllNightUrl',
-  'snoreTrekUrl',
-  'gbboUrl',
-] as const;
-
-export const EMPTY_FEED_CONFIG: FeedConfig = {
-  fullUrl: '',
-  bonusUrl: '',
-  storyUrl: '',
-  allIntroAllNightUrl: '',
-  snoreTrekUrl: '',
-  gbboUrl: '',
-};
-
-export const FREE_PUBLIC_FULL_URL = 'https://feed.sleepwithmepodcast.com/';
-export const FREE_PUBLIC_STORY_URL = 'https://bedtimestories.feed.sleepwithmepodcast.com/';
-
-export const FREE_PUBLIC_FEEDS: FeedConfig = {
-  ...EMPTY_FEED_CONFIG,
-  fullUrl: FREE_PUBLIC_FULL_URL,
-  storyUrl: FREE_PUBLIC_STORY_URL,
+export {
+  EMPTY_FEED_CONFIG,
+  FEED_CONFIG_KEYS,
+  FEED_DEFINITIONS,
+  FREE_PUBLIC_FEEDS,
+  FREE_PUBLIC_FULL_URL,
+  FREE_PUBLIC_STORY_URL,
+  type FeedConfig,
+  type FeedConfigKey,
+  type FeedDefinition,
+  type FeedMode,
 };
 
 const STORAGE_FEEDS_KEY = 'swm_feed_urls_v1';
