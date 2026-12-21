@@ -145,8 +145,8 @@ describe('Feed config helpers', () => {
       isUsingFreeFeeds({ ...EMPTY_FEED_CONFIG, fullUrl: 'https://feeds.supercast.com/feeds/xyz' }),
       false
     );
-    assert.equal(getPublicFeedProxyPath(FREE_PUBLIC_FULL_URL), '/api/public-feed/full');
-    assert.equal(getPublicFeedProxyPath(FREE_PUBLIC_STORY_URL), '/api/public-feed/story');
+    assert.equal(getPublicFeedProxyPath(FREE_PUBLIC_FULL_URL), '/api/public-feed/full.xml');
+    assert.equal(getPublicFeedProxyPath(FREE_PUBLIC_STORY_URL), '/api/public-feed/story.xml');
     assert.equal(getPublicFeedProxyPath('https://feeds.supercast.com/feeds/xyz'), null);
     assert.equal(hasAnyFeedConfigured(EMPTY_FEED_CONFIG), false);
     assert.equal(hasAnyFeedConfigured(FREE_PUBLIC_FEEDS), true);

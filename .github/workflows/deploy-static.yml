@@ -1,0 +1,124 @@
+name: Deploy Static CDN (Cloudflare Pages)
+
+on:
+  push:
+    branches:
+      - production
+  workflow_dispatch:
+    inputs:
+      code_ref:
+        description: 'Git ref or SHA for application code (defaults to production)'
+        required: false
+        default: 'production'
+        type: string
+      data_ref:
+        description: 'Git ref or SHA to overlay data/ from (defaults to main)'
+        required: false
+        default: 'main'
+        type: string
+  workflow_call:
+    inputs:
+      code_ref:
+        description: 'Git branch or commit SHA for application code (defaults to production)'
+        required: false
+        default: 'production'
+        type: string
+      data_ref:
+        description: 'Git branch or commit SHA for data/ catalog overlay (defaults to main)'
+        required: false
+        default: 'main'
+        type: string
+
+concurrency:
+  group: cloudflare-pages-static
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  deployments: write
+
+jobs:
+  deploy-static:
+    name: Build & Deploy Static Site to Cloudflare Pages
+    runs-on: ubuntu-latest
+    env:
+      CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      STATIC_SITE_URL: ${{ vars.STATIC_SITE_URL }}
+    steps:
+      - name: Check Cloudflare Pages configuration
+        id: check
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ] && [ -n "$CF_PROJECT" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Cloudflare Pages static deploy not configured"
+              echo ""
+              echo "Skipping static CDN deploy. To enable free static CDN hosting, configure:"
+              echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare Pages: Edit)"
+              echo "- Secret \`CLOUDFLARE_ACCOUNT_ID\`"
+              echo "- Variable \`CLOUDFLARE_PAGES_PROJECT\` (e.g. \`sleep-with-me\`)"
+              echo "- Variable \`STATIC_SITE_URL\` *(optional, e.g. \`https://sleepwithme.pages.dev\`)* — enables ETag change detection and post-deploy smoke checks"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Checkout application code
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.code_ref || (github.event_name == 'push' && github.sha) || 'production' }}
+
+      - name: Overlay latest catalog data from main
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          DATA_REF: ${{ inputs.data_ref || 'main' }}
+        run: |
+          set -euo pipefail
+          CODE_SHA=$(git rev-parse --short HEAD)
+          git fetch --depth=1 origin "$DATA_REF"
+          DATA_SHA=$(git rev-parse --short FETCH_HEAD)
+          git checkout FETCH_HEAD -- data/
+          echo "Building static CDN bundle from code (${CODE_SHA}) with data/ from ${DATA_REF} (${DATA_SHA})."
+
+      - name: Setup Node.js
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.check.outputs.enabled == 'true'
+        run: npm ci
+
+      - name: Build static SPA and API snapshots
+        if: steps.check.outputs.enabled == 'true'
+        run: npm run build:static
+
+      - name: Deploy dist/ to Cloudflare Pages
+        if: steps.check.outputs.enabled == 'true'
+        id: deploy
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ env.CF_PROJECT }} --branch=production
+
+      - name: Verify live static CDN endpoints
+        if: steps.check.outputs.enabled == 'true' && env.STATIC_SITE_URL != ''
+        run: |
+          URL="${STATIC_SITE_URL%/}"
+          curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
+          curl -fsS -w "\nGET /api/mapping-meta.json -> HTTP %{http_code}\n" "$URL/api/mapping-meta.json"
+          curl -fsS "$URL/api/public-feed/full.xml" | grep -q "<item" && echo "GET /api/public-feed/full.xml -> RSS OK"
+          curl -fsS "$URL/api/public-feed/story.xml" | grep -q "<item" && echo "GET /api/public-feed/story.xml -> RSS OK"
+          curl -fsS -w "\nGET /api/public-feed/meta.json -> HTTP %{http_code}\n" "$URL/api/public-feed/meta.json"
+          {
+            echo "### Static CDN Deployment Ready"
+            echo ""
+            echo "Live Static Site: $URL"
+          } >> "$GITHUB_STEP_SUMMARY"

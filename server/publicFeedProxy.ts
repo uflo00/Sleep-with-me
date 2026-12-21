@@ -87,7 +87,9 @@ async function refreshPublicFeed(kind: string, targetUrl: string): Promise<Cache
 }
 
 export async function handlePublicFeedProxy(req: Request, res: Response): Promise<void> {
-  const kind = String(req.params.kind || '').toLowerCase();
+  const kind = String(req.params.kind || '')
+    .toLowerCase()
+    .replace(/\.xml$/, '');
   const targetUrl = Object.hasOwn(PUBLIC_FEED_URLS, kind) ? PUBLIC_FEED_URLS[kind] : undefined;
 
   if (!targetUrl) {

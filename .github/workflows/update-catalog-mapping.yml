@@ -2,8 +2,9 @@ name: Update Catalog Mapping
 
 on:
   schedule:
-    # Run hourly at :17 past to pick up newly released episodes cleanly
-    - cron: '17 * * * *'
+    # Run every 30 minutes at off-peak minutes while the repository is private.
+    # Once public (unlimited GitHub Actions minutes), switch to 15-min: '7,22,37,52 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
 
 concurrency:
@@ -12,13 +13,14 @@ concurrency:
 
 jobs:
   sync-mapping:
-    name: Classify New Episodes
+    name: Classify New Episodes & Check Public Feeds
     runs-on: ubuntu-latest
     permissions:
       contents: write
     outputs:
       changed: ${{ steps.commit.outputs.changed }}
       sha: ${{ steps.commit.outputs.sha }}
+      public_feeds_changed: ${{ steps.public_feeds.outputs.changed }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -33,6 +35,12 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Check whether public PRX RSS feed ETags changed (for static CDN)
+        id: public_feeds
+        env:
+          STATIC_SITE_URL: ${{ vars.STATIC_SITE_URL }}
+        run: npm run check-public-feeds
 
       - name: Sync new episodes into data/catalog-updates.jsonl
         env:
@@ -52,6 +60,7 @@ jobs:
           if git diff --quiet data/catalog-updates.jsonl; then
             echo "No new catalog mapping lines to commit."
             echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -85,6 +94,19 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/deploy-production.yml
+    with:
+      code_ref: production
+      data_ref: ${{ needs.sync-mapping.outputs.sha }}
+    secrets: inherit
+
+  deploy-static:
+    name: Deploy Updated Static CDN (Cloudflare Pages)
+    needs: sync-mapping
+    if: needs.sync-mapping.outputs.changed == 'true' || needs.sync-mapping.outputs.public_feeds_changed == 'true'
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/deploy-static.yml
     with:
       code_ref: production
       data_ref: ${{ needs.sync-mapping.outputs.sha }}

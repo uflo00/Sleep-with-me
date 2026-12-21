@@ -43,10 +43,10 @@ function normalizeComparableUrl(value: string): string {
 export function getPublicFeedProxyPath(url: string): string | null {
   const norm = normalizeComparableUrl(url);
   if (norm === normalizeComparableUrl(FREE_PUBLIC_FULL_URL)) {
-    return '/api/public-feed/full';
+    return '/api/public-feed/full.xml';
   }
   if (norm === normalizeComparableUrl(FREE_PUBLIC_STORY_URL)) {
-    return '/api/public-feed/story';
+    return '/api/public-feed/story.xml';
   }
   return null;
 }

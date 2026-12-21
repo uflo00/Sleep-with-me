@@ -78,7 +78,7 @@ async function startServer(): Promise<void> {
 
   app.get('/api/public-feed/:kind', handlePublicFeedProxy);
 
-  app.get('/api/mapping', async (req, res) => {
+  app.get(['/api/mapping', '/api/mapping.json'], async (req, res) => {
     try {
       const { mappingPayload } = await getCachedMappingHttpPayloads();
       sendCompressedPayload(req, res, mappingPayload, {
@@ -92,7 +92,7 @@ async function startServer(): Promise<void> {
     }
   });
 
-  app.get('/api/mapping/meta', async (req, res) => {
+  app.get(['/api/mapping/meta', '/api/mapping-meta.json'], async (req, res) => {
     try {
       const { metaPayload } = await getCachedMappingHttpPayloads();
       sendCompressedPayload(req, res, metaPayload, {

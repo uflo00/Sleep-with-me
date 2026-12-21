@@ -43,5 +43,5 @@ jobs:
       - name: Run unit tests
         run: npm test
 
-      - name: Build client & server
-        run: npm run build && npm run build:server
+      - name: Build client, static API snapshots & server
+        run: npm run build && npm run build:static-api -- --skip-feeds && npm run build:server

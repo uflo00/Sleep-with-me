@@ -122,7 +122,7 @@ describe('Offline cut resolution & bulk planning', () => {
     assert.equal(storyDownload?.isFallback, false);
   });
 
-  it('plans bulk downloads with lap-aware unplayed scope, next_5, and deduplication', () => {
+  it('plans bulk downloads with unplayed scope, next_5, and deduplication', () => {
     const eps = [1, 2, 3, 4, 5, 6].map((n) =>
       makeEpisode({
         id: `ep-${n}`,
@@ -283,7 +283,7 @@ describe('Offline cut resolution & bulk planning', () => {
     };
     const downloadedMap = Object.fromEntries(metaList.map((m) => [m.key, m]));
     const finishedKeys = getFinishedDownloadKeys(downloadedMap, progressMap);
-    // s1e1 is finished; s1e2 is in progress on Lap 2 so it should NOT be cleared
+    // s1e1 is finished; s1e2 is in progress on a re-listen so it should NOT be cleared
     assert.deepEqual(finishedKeys, ['s1e1::full']);
   });
 });
