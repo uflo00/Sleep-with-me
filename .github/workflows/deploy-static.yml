@@ -119,7 +119,7 @@ jobs:
             echo "No STATIC_SITE_URL or Wrangler deployment URL available; skipping smoke check."
             exit 0
           fi
-          curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
           curl -fsS -o /dev/null -w "GET /series (SPA fallback) -> HTTP %{http_code}\n" "$URL/series"
           curl -fsS -w "\nGET /api/mapping-meta.json -> HTTP %{http_code}\n" "$URL/api/mapping-meta.json"
           curl -fsS "$URL/api/public-feed/full.xml" | grep -q "<item" && echo "GET /api/public-feed/full.xml -> RSS OK"
