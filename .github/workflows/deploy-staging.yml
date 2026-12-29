@@ -1,4 +1,4 @@
-name: Deploy Staging to Cloud Run
+name: Deploy Staging (Cloudflare Pages)
 
 on:
   push:
@@ -15,92 +15,87 @@ on:
         type: string
 
 concurrency:
-  group: cloud-run-staging
+  group: cloudflare-pages-staging
   cancel-in-progress: true
 
 permissions:
   contents: read
-  id-token: write
+  deployments: write
 
 jobs:
   deploy-staging:
-    name: Deploy to Cloud Run (Staging)
+    name: Build & Deploy Staging Preview (Cloudflare Pages)
     runs-on: ubuntu-latest
     env:
-      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
-      GCP_REGION: ${{ vars.GCP_REGION || 'us-west1' }}
-      CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_STAGING_SERVICE || 'sleep-with-me-staging' }}
+      CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
     steps:
-      - name: Check Cloud Run configuration
+      - name: Check Cloudflare Pages configuration
         id: check
         env:
-          WIF_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
-          SA_KEY: ${{ secrets.GCP_SA_KEY }}
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "$GCP_PROJECT_ID" ] && [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SA" ]; then
-            echo "auth_mode=wif" >> "$GITHUB_OUTPUT"
-          elif [ -n "$GCP_PROJECT_ID" ] && [ -n "$SA_KEY" ]; then
-            echo "auth_mode=sa_key" >> "$GITHUB_OUTPUT"
+          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ] && [ -n "$CF_PROJECT" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
-            echo "auth_mode=none" >> "$GITHUB_OUTPUT"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### Cloud Run staging not yet linked"
+              echo "### Cloudflare Pages staging preview not configured"
               echo ""
-              echo "Add the following GitHub repository secrets to enable automatic staging deploys on push to \`main\`:"
-              echo "- \`GCP_PROJECT_ID\` — your Google Cloud project ID"
-              echo "- \`GCP_SA_KEY\` — Service Account JSON key (or \`GCP_WORKLOAD_IDENTITY_PROVIDER\` + \`GCP_SERVICE_ACCOUNT\` for Workload Identity Federation)"
-              echo "- \`GEMINI_API_KEY\` *(optional)* — enables live auto-mapping for new RSS episodes"
-              echo ""
-              echo "Optional repository variables:"
-              echo "- \`GCP_REGION\` (default: \`us-west1\`)"
-              echo "- \`CLOUD_RUN_STAGING_SERVICE\` (default: \`sleep-with-me-staging\`)"
+              echo "Skipping staging deploy. To enable automatic staging previews on push to \`main\`, configure:"
+              echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare Pages: Edit)"
+              echo "- Secret \`CLOUDFLARE_ACCOUNT_ID\`"
+              echo "- Variable \`CLOUDFLARE_PAGES_PROJECT\` (e.g. \`sleep-with-me-player\`)"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Checkout repository
-        if: steps.check.outputs.auth_mode != 'none'
+        if: steps.check.outputs.enabled == 'true'
         uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
 
-      - name: Authenticate to Google Cloud (Workload Identity Federation)
-        if: steps.check.outputs.auth_mode == 'wif'
-        uses: google-github-actions/auth@v2
+      - name: Setup Node.js
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
         with:
-          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          node-version: 22
+          cache: npm
 
-      - name: Authenticate to Google Cloud (Service Account Key)
-        if: steps.check.outputs.auth_mode == 'sa_key'
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
+      - name: Install dependencies
+        if: steps.check.outputs.enabled == 'true'
+        run: npm ci
 
-      - name: Deploy source to Cloud Run Staging
-        if: steps.check.outputs.auth_mode != 'none'
+      - name: Build static SPA and API snapshots
+        if: steps.check.outputs.enabled == 'true'
+        run: npm run build:static
+
+      - name: Deploy dist/ to Cloudflare Pages (main preview)
+        if: steps.check.outputs.enabled == 'true'
         id: deploy
-        uses: google-github-actions/deploy-cloudrun@v2
+        uses: cloudflare/wrangler-action@v4
         with:
-          project_id: ${{ env.GCP_PROJECT_ID }}
-          region: ${{ env.GCP_REGION }}
-          service: ${{ env.CLOUD_RUN_SERVICE }}
-          source: .
-          env_vars: 'NODE_ENV=production'
-          flags: '--allow-unauthenticated'
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ env.CF_PROJECT }} --branch=main
 
       - name: Verify live staging endpoints
-        if: steps.check.outputs.auth_mode != 'none'
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          ALIAS_URL: ${{ steps.deploy.outputs.pages-deployment-alias-url }}
+          DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
         run: |
-          URL="${{ steps.deploy.outputs.url }}"
+          URL="${ALIAS_URL:-${DEPLOY_URL:-https://main.${CF_PROJECT}.pages.dev}}"
+          URL="${URL%/}"
           echo "STAGING_URL=$URL"
-          curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
-          curl -fsS -o /dev/null -w "GET /series -> HTTP %{http_code}\n" "$URL/series"
-          curl -fsS -w "\nGET /api/mapping/meta -> HTTP %{http_code}\n" "$URL/api/mapping/meta"
-          curl -fsS "$URL/api/public-feed/full" | grep -q "<item" && echo "GET /api/public-feed/full -> RSS OK"
-          curl -fsS "$URL/api/public-feed/story" | grep -q "<item" && echo "GET /api/public-feed/story -> RSS OK"
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o /dev/null -w "GET /series (SPA fallback) -> HTTP %{http_code}\n" "$URL/series"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -w "\nGET /api/mapping-meta.json -> HTTP %{http_code}\n" "$URL/api/mapping-meta.json"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/api/public-feed/full.xml" | grep -q "<item" && echo "GET /api/public-feed/full.xml -> RSS OK"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/api/public-feed/story.xml" | grep -q "<item" && echo "GET /api/public-feed/story.xml -> RSS OK"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -w "\nGET /api/public-feed/meta.json -> HTTP %{http_code}\n" "$URL/api/public-feed/meta.json"
           {
             echo "### Staging Deployment Ready"
             echo ""
-            echo "Live Cloud Run Staging URL: $URL"
+            echo "Live Cloudflare Pages Staging URL: $URL"
           } >> "$GITHUB_STEP_SUMMARY"

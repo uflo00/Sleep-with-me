@@ -75,12 +75,12 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   deploy-staging:
-    name: Deploy Updated Catalog to Staging
+    name: Deploy Updated Catalog to Staging (Cloudflare Pages)
     needs: sync-mapping
     if: needs.sync-mapping.outputs.changed == 'true'
     permissions:
       contents: read
-      id-token: write
+      deployments: write
     uses: ./.github/workflows/deploy-staging.yml
     with:
       ref: ${{ needs.sync-mapping.outputs.sha }}

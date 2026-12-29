@@ -135,7 +135,7 @@ All Cloud Run and Cloudflare Pages deployment workflows skip gracefully when the
 | Branch | Environment | Workflow |
 | --- | --- | --- |
 | PRs / `main` | **CI** (`lint`, `validate-catalog`, `test`, `build`, `build:static-api`) | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) |
-| `main` | **Staging** (`sleep-with-me-staging`) | [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) |
+| `main` | **Staging** (Cloudflare Pages preview `main.<project>.pages.dev`) | [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) |
 | `production` | **Production Cloud Run** (`sleepwithme`, optional `vars.PROD_PUBLIC_URL`) | [`.github/workflows/deploy-production.yml`](./.github/workflows/deploy-production.yml) |
 | `production` | **Production Static CDN** (Cloudflare Pages, opt-in) | [`.github/workflows/deploy-static.yml`](./.github/workflows/deploy-static.yml) |
 
