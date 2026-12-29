@@ -100,21 +100,35 @@ describe('Static CDN API builder & ETag change detector', () => {
     };
 
     const unchanged = await checkPublicFeedsChanged(
-      'https://sleepwithme.pages.dev',
+      'https://sleep-with-me.example.workers.dev',
       makeFetcher('"full-v1"', '"story-v1"')
     );
     assert.equal(unchanged.changed, false);
 
     const changedFull = await checkPublicFeedsChanged(
-      'https://sleepwithme.pages.dev',
+      'https://sleep-with-me.example.workers.dev',
       makeFetcher('"full-v2"', '"story-v1"')
     );
     assert.equal(changedFull.changed, true);
 
     const changedStory = await checkPublicFeedsChanged(
-      'https://sleepwithme.pages.dev',
+      'https://sleep-with-me.example.workers.dev',
       makeFetcher('"full-v1"', '"story-v2"')
     );
     assert.equal(changedStory.changed, true);
+  });
+
+  it('configures wrangler.jsonc for Workers Static Assets with SPA fallback and zero Worker script', async () => {
+    const raw = await fs.readFile(path.resolve(process.cwd(), 'wrangler.jsonc'), 'utf8');
+    const stripped = raw.replace(/^\s*\/\/.*$/gm, '');
+    const config = JSON.parse(stripped) as {
+      name: string;
+      main?: string;
+      assets?: { directory?: string; not_found_handling?: string };
+    };
+    assert.equal(config.name, 'sleep-with-me');
+    assert.equal(config.main, undefined);
+    assert.equal(config.assets?.directory, './dist');
+    assert.equal(config.assets?.not_found_handling, 'single-page-application');
   });
 });

@@ -1,4 +1,4 @@
-# Static CDN cache headers (Cloudflare Pages / Netlify)
+# Static CDN cache headers (Cloudflare Workers Static Assets / Pages / Netlify)
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 

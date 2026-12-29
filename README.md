@@ -107,15 +107,14 @@ See [`.env.example`](./.env.example):
 
 ## Self-Hosting & Deployment
 
-### Option 1: Free 100% Static CDN (Cloudflare Pages — $0/month)
+### Option 1: Free 100% Static CDN (Cloudflare Workers Static Assets — $0/month)
 
-The app requires **no backend server** when built with `npm run build:static`, which emits `dist/api/mapping.json`, `dist/api/mapping-meta.json`, and `dist/api/public-feed/{full,story}.xml` alongside `public/_headers` cache rules.
+The app requires **no backend server** when built with `npm run build:static`, which emits `dist/api/mapping.json`, `dist/api/mapping-meta.json`, and `dist/api/public-feed/{full,story}.xml` alongside `public/_headers` cache rules and [`wrangler.jsonc`](./wrangler.jsonc) (`not_found_handling: "single-page-application"`, no Worker script — **0 billable Worker requests**, unlimited static asset requests & bandwidth).
 
 To enable automatic static deploys via [`.github/workflows/deploy-static.yml`](./.github/workflows/deploy-static.yml):
 
-1. Create a Cloudflare Pages project (direct upload).
-2. Add GitHub Secrets: `CLOUDFLARE_API_TOKEN` (Cloudflare Pages: Edit) and `CLOUDFLARE_ACCOUNT_ID`.
-3. Add GitHub Variables: `CLOUDFLARE_PAGES_PROJECT` (your Pages project name) and `STATIC_SITE_URL` (e.g. `https://<project>.pages.dev` or your custom domain) to enable fast ETag short-circuiting so deploys only run when episodes or feeds actually change.
+1. Add GitHub Secrets: `CLOUDFLARE_API_TOKEN` (created with Cloudflare's **Edit Cloudflare Workers** template) and `CLOUDFLARE_ACCOUNT_ID`.
+2. *(Optional)* Add GitHub Variables: `CLOUDFLARE_WORKER_NAME` (overrides `name` in `wrangler.jsonc`, default `sleep-with-me`) and `STATIC_SITE_URL` (e.g. `https://sleep-with-me.<subdomain>.workers.dev` or your custom domain) to enable fast ETag short-circuiting so deploys only run when episodes or feeds actually change.
 
 [`.github/workflows/update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml) runs every **30 minutes** (`17,47 * * * *`) while private — switch to **15 minutes** (`7,22,37,52 * * * *`) once the repository is public (unlimited GitHub Actions minutes).
 
@@ -130,14 +129,14 @@ docker run -p 8080:8080 sleep-with-me-player
 
 ### CI/CD Workflows (Fork-Safe)
 
-All Cloud Run and Cloudflare Pages deployment workflows skip gracefully when their secrets are not configured, so forks will not hit failing deploy jobs:
+All Cloud Run and Cloudflare Workers deployment workflows skip gracefully when their secrets are not configured, so forks will not hit failing deploy jobs:
 
 | Branch | Environment | Workflow |
 | --- | --- | --- |
 | PRs / `main` | **CI** (`lint`, `validate-catalog`, `test`, `build`, `build:static-api`) | [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) |
 | `main` | **Staging** (`sleep-with-me-staging`) | [`.github/workflows/deploy-staging.yml`](./.github/workflows/deploy-staging.yml) |
 | `production` | **Production Cloud Run** (`sleepwithme`, optional `vars.PROD_PUBLIC_URL`) | [`.github/workflows/deploy-production.yml`](./.github/workflows/deploy-production.yml) |
-| `production` | **Production Static CDN** (Cloudflare Pages, opt-in) | [`.github/workflows/deploy-static.yml`](./.github/workflows/deploy-static.yml) |
+| `production` | **Production Static CDN** (Cloudflare Workers Static Assets, opt-in) | [`.github/workflows/deploy-static.yml`](./.github/workflows/deploy-static.yml) |
 
 - **Pushing code to `main`** deploys Staging only; Production stays untouched until promoted (`git push origin main:production`).
 - **Automated Episode & Public Feed Sync** ([`update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml)) classifies newly published episodes into `data/catalog-updates.jsonl` on `main`, checks public PRX feed ETags, and overlays `data/` onto Production without merging unreleased `main` code.

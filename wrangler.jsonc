@@ -1,0 +1,11 @@
+// Cloudflare Workers Static Assets configuration (no Worker script = 0 billable Worker requests).
+// Deploy locally with `npm run build:static && npx wrangler deploy`, or automatically via
+// `.github/workflows/deploy-static.yml`.
+{
+  "name": "sleep-with-me",
+  "compatibility_date": "2026-12-29",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}

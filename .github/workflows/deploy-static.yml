@@ -1,4 +1,4 @@
-name: Deploy Static CDN (Cloudflare Pages)
+name: Deploy Static CDN (Cloudflare Workers)
 
 on:
   push:
@@ -30,7 +30,7 @@ on:
         type: string
 
 concurrency:
-  group: cloudflare-pages-static
+  group: cloudflare-workers-static
   cancel-in-progress: false
 
 permissions:
@@ -39,30 +39,30 @@ permissions:
 
 jobs:
   deploy-static:
-    name: Build & Deploy Static Site to Cloudflare Pages
+    name: Build & Deploy Static Assets to Cloudflare Workers
     runs-on: ubuntu-latest
     env:
-      CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
+      CF_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
       STATIC_SITE_URL: ${{ vars.STATIC_SITE_URL }}
     steps:
-      - name: Check Cloudflare Pages configuration
+      - name: Check Cloudflare Workers configuration
         id: check
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ] && [ -n "$CF_PROJECT" ]; then
+          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### Cloudflare Pages static deploy not configured"
+              echo "### Cloudflare Workers Static Assets deploy not configured"
               echo ""
               echo "Skipping static CDN deploy. To enable free static CDN hosting, configure:"
-              echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare Pages: Edit)"
+              echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare **Edit Cloudflare Workers** template)"
               echo "- Secret \`CLOUDFLARE_ACCOUNT_ID\`"
-              echo "- Variable \`CLOUDFLARE_PAGES_PROJECT\` (e.g. \`sleep-with-me\`)"
-              echo "- Variable \`STATIC_SITE_URL\` *(optional, e.g. \`https://sleepwithme.pages.dev\`)* — enables ETag change detection and post-deploy smoke checks"
+              echo "- Variable \`CLOUDFLARE_WORKER_NAME\` *(optional — overrides \`name\` in \`wrangler.jsonc\`, default \`sleep-with-me\`)*"
+              echo "- Variable \`STATIC_SITE_URL\` *(optional, e.g. \`https://sleep-with-me.<subdomain>.workers.dev\` or custom domain)* — enables fast ETag change detection and post-deploy smoke checks"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -99,20 +99,28 @@ jobs:
         if: steps.check.outputs.enabled == 'true'
         run: npm run build:static
 
-      - name: Deploy dist/ to Cloudflare Pages
+      - name: Deploy dist/ to Cloudflare Workers Static Assets
         if: steps.check.outputs.enabled == 'true'
         id: deploy
-        uses: cloudflare/wrangler-action@v3
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=${{ env.CF_PROJECT }} --branch=production
+          command: ${{ env.CF_WORKER_NAME != '' && format('deploy --name {0}', env.CF_WORKER_NAME) || 'deploy' }}
 
       - name: Verify live static CDN endpoints
-        if: steps.check.outputs.enabled == 'true' && env.STATIC_SITE_URL != ''
+        if: steps.check.outputs.enabled == 'true'
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
         run: |
-          URL="${STATIC_SITE_URL%/}"
+          URL="${STATIC_SITE_URL:-$DEPLOY_URL}"
+          URL="${URL%/}"
+          if [ -z "$URL" ]; then
+            echo "No STATIC_SITE_URL or Wrangler deployment URL available; skipping smoke check."
+            exit 0
+          fi
           curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
+          curl -fsS -o /dev/null -w "GET /series (SPA fallback) -> HTTP %{http_code}\n" "$URL/series"
           curl -fsS -w "\nGET /api/mapping-meta.json -> HTTP %{http_code}\n" "$URL/api/mapping-meta.json"
           curl -fsS "$URL/api/public-feed/full.xml" | grep -q "<item" && echo "GET /api/public-feed/full.xml -> RSS OK"
           curl -fsS "$URL/api/public-feed/story.xml" | grep -q "<item" && echo "GET /api/public-feed/story.xml -> RSS OK"
