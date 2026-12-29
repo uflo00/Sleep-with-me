@@ -100,7 +100,7 @@ jobs:
     secrets: inherit
 
   deploy-static:
-    name: Deploy Updated Static CDN (Cloudflare Workers)
+    name: Deploy Updated Static CDN (Cloudflare Pages)
     needs: sync-mapping
     if: needs.sync-mapping.outputs.changed == 'true' || needs.sync-mapping.outputs.public_feeds_changed == 'true'
     permissions:

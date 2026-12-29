@@ -1,4 +1,4 @@
-name: Deploy Static CDN (Cloudflare Workers)
+name: Deploy Static CDN (Cloudflare Pages)
 
 on:
   push:
@@ -30,7 +30,7 @@ on:
         type: string
 
 concurrency:
-  group: cloudflare-workers-static
+  group: cloudflare-pages-static
   cancel-in-progress: false
 
 permissions:
@@ -39,30 +39,30 @@ permissions:
 
 jobs:
   deploy-static:
-    name: Build & Deploy Static Assets to Cloudflare Workers
+    name: Build & Deploy Static Site to Cloudflare Pages
     runs-on: ubuntu-latest
     env:
-      CF_WORKER_NAME: ${{ vars.CLOUDFLARE_WORKER_NAME }}
+      CF_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
       STATIC_SITE_URL: ${{ vars.STATIC_SITE_URL }}
     steps:
-      - name: Check Cloudflare Workers configuration
+      - name: Check Cloudflare Pages configuration
         id: check
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ]; then
+          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ] && [ -n "$CF_PROJECT" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             {
-              echo "### Cloudflare Workers Static Assets deploy not configured"
+              echo "### Cloudflare Pages static deploy not configured"
               echo ""
               echo "Skipping static CDN deploy. To enable free static CDN hosting, configure:"
-              echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare **Edit Cloudflare Workers** template)"
+              echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare Pages: Edit)"
               echo "- Secret \`CLOUDFLARE_ACCOUNT_ID\`"
-              echo "- Variable \`CLOUDFLARE_WORKER_NAME\` *(optional — overrides \`name\` in \`wrangler.jsonc\`, default \`sleep-with-me\`)*"
-              echo "- Variable \`STATIC_SITE_URL\` *(optional, e.g. \`https://sleep-with-me.<subdomain>.workers.dev\` or custom domain)* — enables fast ETag change detection and post-deploy smoke checks"
+              echo "- Variable \`CLOUDFLARE_PAGES_PROJECT\` (e.g. \`sleep-with-me-player\`)"
+              echo "- Variable \`STATIC_SITE_URL\` *(optional, e.g. \`https://sleep-with-me-player.pages.dev\`)* — enables fast ETag change detection and post-deploy smoke checks"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
@@ -99,14 +99,14 @@ jobs:
         if: steps.check.outputs.enabled == 'true'
         run: npm run build:static
 
-      - name: Deploy dist/ to Cloudflare Workers Static Assets
+      - name: Deploy dist/ to Cloudflare Pages
         if: steps.check.outputs.enabled == 'true'
         id: deploy
         uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: ${{ env.CF_WORKER_NAME != '' && format('deploy --name {0}', env.CF_WORKER_NAME) || 'deploy' }}
+          command: pages deploy dist --project-name=${{ env.CF_PROJECT }} --branch=production
 
       - name: Verify live static CDN endpoints
         if: steps.check.outputs.enabled == 'true'
