@@ -1,0 +1,203 @@
+{
+  "description": "100% real historical Sleep With Me RSS episodes held out against the full checked-in catalog to evaluate regex candidate recall, pre-Gemini safety, and live Gemini classification + deduplication.",
+  "cases": [
+    {
+      "name": "Real Dec 15 Bonus 1988 Disney Parade vs 1992 Bonus & 1991 Main Sneak Peek",
+      "item": {
+        "id": "bonus-6580757",
+        "feed": "bonus",
+        "title": "1988 Disney Parade",
+        "pubDate": "2026-12-15T21:00:01.000Z",
+        "durationSec": 4004,
+        "descriptionSnippet": "I may not remember Jiminy Cricket’s name, but I’ll never forget a Disney parade. Give a big wave goodbye to the day and follow the line of glockenspiel players marching off to dreamland.\n\nEnjoy this alternate, supporter-exclusive version of episode 1505, recapping a different parade. Thanks for supporting the show!"
+      },
+      "holdOutIds": ["bonus-6580757", "bonus-6580758"],
+      "expectedCandidateIds": ["bonus-570159", "full-6580753"],
+      "expectedSeries": "Theme Parks & Parades With Ray",
+      "expectedSubSeries": "Parades",
+      "expectedDuplicateOfId": null,
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real Dec 15 Bonus misfiled (Story Only from) 1988 Disney Parade links to bonus-6580757",
+      "item": {
+        "id": "bonus-6580758",
+        "feed": "bonus",
+        "title": "(Story Only from) 1988 Disney Parade",
+        "pubDate": "2026-12-15T21:00:02.000Z",
+        "durationSec": 2618,
+        "descriptionSnippet": "I may not remember Jiminy Cricket’s name, but I’ll never forget a Disney parade. Give a big wave goodbye to the day and follow the line of glockenspiel players marching off to dreamland.\n\nEnjoy this alternate, supporter-exclusive version of episode 1505, recapping a different parade. Thanks for supporting the show!"
+      },
+      "holdOutIds": ["bonus-6580757", "bonus-6580758"],
+      "expectedCandidateIds": ["bonus-570159", "full-6580753"],
+      "expectedSeries": "Theme Parks & Parades With Ray",
+      "expectedSubSeries": "Parades",
+      "expectedDuplicateOfId": null,
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": "bonus-6580757"
+    },
+    {
+      "name": "Real Dec 14 cross-feed Audio News (Bonus duplicate of Full)",
+      "item": {
+        "id": "bonus-6606053",
+        "feed": "bonus",
+        "title": "Audio News You Get Two Disney Parade on Dec 15th so Check the Bonus Feed",
+        "pubDate": "2026-12-14T19:14:00.000Z",
+        "durationSec": 132,
+        "descriptionSnippet": "Just a heads up that just like every year you get a new Disney Holiday Parade in the Bonus Feed (this year the 1988 Parade) with a new intro and you the Parade you got last year (the 1991 parade) comes up to the public with the intro to your 1988 Parade. Sound confusing, just listen to how confused I am in the audio news."
+      },
+      "holdOutIds": ["bonus-6606053"],
+      "expectedCandidateIds": ["full-6606050"],
+      "expectedSeries": "Audio News",
+      "expectedSubSeries": null,
+      "expectedDuplicateOfId": "full-6606050",
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real cross-feed Patreon Bonus later promoted to Main Feed (No Egg Nog Milkshakes)",
+      "item": {
+        "id": "bonus-386428",
+        "feed": "bonus",
+        "title": "No Egg Nog Milkshakes | Ray Day 3",
+        "pubDate": "2021-07-25T23:00:24.000Z",
+        "durationSec": 0,
+        "descriptionSnippet": "We will puddle hop across dreams to a place where Scooter can rest easy.\n $20 Patrons, you already got this one, but don't worry more Ray is coming soon!\n Get bonus content on Patreon \n Hosted on Acast. See acast.com/privacy for more information."
+      },
+      "holdOutIds": ["bonus-386428"],
+      "expectedCandidateIds": ["full-374825"],
+      "expectedSeries": "Theme Parks & Parades With Ray",
+      "expectedSubSeries": "Theme Parks & Rides With Ray",
+      "expectedDuplicateOfId": "full-374825",
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real cross-feed Subscriber Summer promoted to Main Feed (Frank 1)",
+      "item": {
+        "id": "bonus-480530",
+        "feed": "bonus",
+        "title": "Frank 1 | Read With Me | Subscriber Summer",
+        "pubDate": "2024-06-16T23:00:01.000Z",
+        "durationSec": 2977,
+        "descriptionSnippet": "Letters within letters and stories within stories carry you off to dreamland as Scooter sleepily reads a classic novel about a doctor named Frank and the friend he makes. \n\nHappy Subscriber Summer! Thanks for supporting the show!"
+      },
+      "holdOutIds": ["bonus-480530"],
+      "expectedCandidateIds": ["full-520559"],
+      "expectedSeries": "Frankenstein",
+      "expectedSubSeries": null,
+      "expectedDuplicateOfId": "full-520559",
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real shared-prefix distinct episode (Scoots on a Balcony | Hyatt I Drive Orlando Fireworks)",
+      "item": {
+        "id": "full-1215794",
+        "feed": "full",
+        "title": "Scoots on a Balcony | Hyatt I Drive Orlando Fireworks",
+        "pubDate": "2026-07-02T20:00:00.000Z",
+        "durationSec": 2522,
+        "descriptionSnippet": "Settle in on a balcony with Scoots as the subtle swirls of distant lights and the lulling drones of swimmers below send us off into a dreamy place with a great view of Orlando.\n\nThanks for supporting the show directly!"
+      },
+      "holdOutIds": ["full-1215794"],
+      "expectedCandidateIds": ["full-702164", "full-702169"],
+      "expectedSeries": "On Location, Walk With Me & Scoots on a Balcony",
+      "expectedSubSeries": "Scoots on a Balcony",
+      "expectedDuplicateOfId": null,
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real distinct sequential Super Deluxe installment (#47 vs #46 same base title)",
+      "item": {
+        "id": "bonus-387251",
+        "feed": "bonus",
+        "title": "Posty Voiced Super Deluxe Episode from Retrospective 500-600 #47",
+        "pubDate": "2018-12-23T00:17:03.000Z",
+        "durationSec": 0,
+        "descriptionSnippet": "A FUN episode for the weekend, with sound design and voice changes, this is much different than a normal episode, you can listen during the day for a new twist on an older show or goto sleep."
+      },
+      "holdOutIds": ["bonus-387251"],
+      "expectedCandidateIds": ["bonus-387290"],
+      "expectedSeries": "Posty Special Editions",
+      "expectedSubSeries": "Super Deluxe",
+      "expectedDuplicateOfId": null,
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real distinct multi-part episode (Holiday Decoration Walk Part 2 vs Part One)",
+      "item": {
+        "id": "bonus-412886",
+        "feed": "bonus",
+        "title": "Borefriends Holiday Decoration Walk  | On Location | Part 2",
+        "pubDate": "2023-12-25T08:00:00.000Z",
+        "durationSec": 2469,
+        "descriptionSnippet": "What happens to decorations after the holidays? Scooter still walk and talks about them so you can sleep."
+      },
+      "holdOutIds": ["bonus-412886"],
+      "expectedCandidateIds": ["bonus-412885"],
+      "expectedSeries": "On Location, Walk With Me & Scoots on a Balcony",
+      "expectedSubSeries": "On Location",
+      "expectedDuplicateOfId": null,
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real Dec 16 Vault remaster folds via remasterOfId, NOT duplicateOfId (Nuns in Space S2 E12 #718)",
+      "item": {
+        "id": "full-6563859",
+        "feed": "full",
+        "title": "Moving Cloudy Change | Stan Chronicles 12 Season Finale | Nuns in Space S2 E12 (from the Vault #718)",
+        "pubDate": "2026-12-16T21:00:00.000Z",
+        "durationSec": 3490,
+        "descriptionSnippet": "Your eyes will be cloudy as you head off on a journey to sleep and our heroes save Earth.\n\nThis is a special release from the SWM Vault. It’s been remastered and re-edited, but it might be a little looser than a new episode. Thanks for supporting the show!"
+      },
+      "holdOutIds": ["full-6563859"],
+      "expectedCandidateIds": ["full-377541"],
+      "expectedSeries": "Nuns in Space / The Stan Chronicles",
+      "expectedSubSeries": null,
+      "expectedDuplicateOfId": null,
+      "expectedRemasterOfId": "full-377541",
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real same-feed archive double-upload (567 - My Life With HBO)",
+      "item": {
+        "id": "full-378778",
+        "feed": "full",
+        "title": "567 - My Life With HBO | Catalog",
+        "pubDate": "2017-08-11T23:00:01.000Z",
+        "durationSec": 0,
+        "descriptionSnippet": "As you snuggle in your sheets, I’ll page through the HBO guides of my past and see what my meandering memory manages to ‘member. Get bonus content on Patreon \n Hosted on Acast. See acast.com/privacy for more information."
+      },
+      "holdOutIds": ["full-378778"],
+      "expectedCandidateIds": ["full-378854"],
+      "expectedSeries": "Catalogs & Flyers",
+      "expectedSubSeries": null,
+      "expectedDuplicateOfId": "full-378854",
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    },
+    {
+      "name": "Real distinct GBBO episodes sharing week title (975 Pastry Week E9 vs 966 Pastry Week E5)",
+      "item": {
+        "id": "full-375014",
+        "feed": "full",
+        "title": "975 - Pastry Week | Great British Baking Off to Sleep S9/C6 E9",
+        "pubDate": "2021-05-05T23:00:45.000Z",
+        "durationSec": 0,
+        "descriptionSnippet": "Rahul strikes a pose that would make a glass of milk sweat, in a good way."
+      },
+      "holdOutIds": ["full-375014"],
+      "expectedCandidateIds": ["full-375097"],
+      "expectedSeries": "Great British Bake Off to Sleep",
+      "expectedSubSeries": null,
+      "expectedDuplicateOfId": null,
+      "expectedRemasterOfId": null,
+      "expectedLinkedToFullId": null
+    }
+  ]
+}

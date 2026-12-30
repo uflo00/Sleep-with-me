@@ -1,0 +1,136 @@
+name: Update Catalog Mapping
+
+on:
+  schedule:
+    # Run every 30 minutes at off-peak minutes while the repository is private.
+    # Once public (unlimited GitHub Actions minutes), switch to 15-min: '7,22,37,52 * * * *'
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: update-catalog-mapping
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  sync-mapping:
+    name: Classify New Episodes & Check Public Feeds
+    if: github.event_name != 'schedule' || github.repository == 'uflo00/Sleep-with-me'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      changed: ${{ steps.commit.outputs.changed }}
+      sha: ${{ steps.commit.outputs.sha }}
+      public_feeds_changed: ${{ steps.public_feeds.outputs.changed }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check whether public PRX RSS feed ETags changed (for static CDN)
+        id: public_feeds
+        env:
+          STATIC_SITE_URL: ${{ vars.STATIC_SITE_URL }}
+        run: npm run check-public-feeds
+
+      - name: Sync new episodes into data/catalog-updates.jsonl
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          SWM_FULL_FEED_URL: ${{ secrets.SWM_FULL_FEED_URL }}
+          SWM_BONUS_FEED_URL: ${{ secrets.SWM_BONUS_FEED_URL }}
+          SWM_STORY_FEED_URL: ${{ secrets.SWM_STORY_FEED_URL }}
+          SWM_ALLNIGHT_FEED_URL: ${{ secrets.SWM_ALLNIGHT_FEED_URL }}
+          SWM_SNORETREK_FEED_URL: ${{ secrets.SWM_SNORETREK_FEED_URL }}
+          SWM_GBBO_FEED_URL: ${{ secrets.SWM_GBBO_FEED_URL }}
+        run: npm run sync-mapping
+
+      - name: Validate catalog data before committing
+        run: npm run validate-catalog
+
+      - name: Commit and push appended catalog updates
+        id: commit
+        run: |
+          set -euo pipefail
+          if git diff --quiet data/catalog-updates.jsonl; then
+            echo "No new catalog mapping lines to commit."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          ADDED_LINES=$(git diff --numstat data/catalog-updates.jsonl | awk '{print $1}')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/catalog-updates.jsonl
+          git commit -m "chore(mapping): append ${ADDED_LINES:-new} classified episode(s) [skip ci]"
+          git pull --rebase origin main
+          git push origin main
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  deploy-staging:
+    name: Deploy Updated Catalog to Staging (Cloudflare Pages)
+    needs: sync-mapping
+    if: needs.sync-mapping.outputs.changed == 'true'
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/deploy-staging.yml
+    with:
+      ref: ${{ needs.sync-mapping.outputs.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SWM_FULL_FEED_URL: ${{ secrets.SWM_FULL_FEED_URL }}
+      SWM_BONUS_FEED_URL: ${{ secrets.SWM_BONUS_FEED_URL }}
+      SWM_STORY_FEED_URL: ${{ secrets.SWM_STORY_FEED_URL }}
+      SWM_ALLNIGHT_FEED_URL: ${{ secrets.SWM_ALLNIGHT_FEED_URL }}
+
+  deploy-production:
+    name: Deploy Updated Catalog to Production
+    needs: sync-mapping
+    if: needs.sync-mapping.outputs.changed == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/deploy-production.yml
+    with:
+      code_ref: production
+      data_ref: ${{ needs.sync-mapping.outputs.sha }}
+    secrets:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
+
+  deploy-static:
+    name: Deploy Updated Static CDN (Cloudflare Pages)
+    needs: sync-mapping
+    if: needs.sync-mapping.outputs.changed == 'true' || needs.sync-mapping.outputs.public_feeds_changed == 'true'
+    permissions:
+      contents: read
+      deployments: write
+    uses: ./.github/workflows/deploy-static.yml
+    with:
+      code_ref: production
+      data_ref: ${{ needs.sync-mapping.outputs.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SWM_FULL_FEED_URL: ${{ secrets.SWM_FULL_FEED_URL }}
+      SWM_BONUS_FEED_URL: ${{ secrets.SWM_BONUS_FEED_URL }}
+      SWM_STORY_FEED_URL: ${{ secrets.SWM_STORY_FEED_URL }}
+      SWM_ALLNIGHT_FEED_URL: ${{ secrets.SWM_ALLNIGHT_FEED_URL }}

@@ -1,0 +1,292 @@
+{
+  "version": 1,
+  "updatedAt": "2026-11-29T08:14:10.877Z",
+  "taxonomy": {
+    "categories": [
+      {
+        "id": "tv-film",
+        "label": "TV & Film"
+      },
+      {
+        "id": "original-fiction",
+        "label": "Originals"
+      },
+      {
+        "id": "read-along",
+        "label": "Read With Me"
+      },
+      {
+        "id": "non-fiction",
+        "label": "Improv & More"
+      },
+      {
+        "id": "bonus-editions",
+        "label": "Posty & Bonus"
+      },
+      {
+        "id": "feed-meta",
+        "label": "Updates"
+      }
+    ],
+    "series": [
+      {
+        "name": "Trending Tuesday",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Standalone Stories & Specials",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Star Trek",
+        "category": "tv-film",
+        "subSeries": [
+          "The Next Generation",
+          "Discovery",
+          "The Wrath of Khan",
+          "Deep Space Nine",
+          "Voyager",
+          "The Original Series"
+        ]
+      },
+      {
+        "name": "On Location, Walk With Me & Scoots on a Balcony",
+        "category": "non-fiction",
+        "subSeries": [
+          "Walk & Hike With Me",
+          "Scoots on a Balcony",
+          "On Location"
+        ]
+      },
+      {
+        "name": "All Intros Compilations",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Theme Parks & Parades With Ray",
+        "category": "non-fiction",
+        "subSeries": [
+          "Theme Parks & Rides With Ray",
+          "Parades"
+        ]
+      },
+      {
+        "name": "Frankenstein",
+        "category": "read-along"
+      },
+      {
+        "name": "The Pickwick Papers",
+        "category": "read-along"
+      },
+      {
+        "name": "A Christmas Carol",
+        "category": "read-along"
+      },
+      {
+        "name": "Great British Bake Off to Sleep",
+        "category": "tv-film"
+      },
+      {
+        "name": "Breaking Bad (Metastasnooze)",
+        "category": "tv-film"
+      },
+      {
+        "name": "Sleeping With Doctor Who",
+        "category": "tv-film"
+      },
+      {
+        "name": "Audio News",
+        "category": "feed-meta"
+      },
+      {
+        "name": "Seasonal, Holiday & State Fair Specials",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Get Besos",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Nuns in Space / The Stan Chronicles",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Tale of the Tape, Watchalongs & Silent Films",
+        "category": "tv-film",
+        "subSeries": [
+          "Tale of the Tape",
+          "Silent Films Sleepers",
+          "Watchalongs"
+        ]
+      },
+      {
+        "name": "The Good Place to Sleep",
+        "category": "tv-film"
+      },
+      {
+        "name": "Crossovers",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Retrospectives, Milestones & Behind the Scenes",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Big Farm in the Sky P.I.",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Game of Thrones Drones",
+        "category": "tv-film"
+      },
+      {
+        "name": "Catalogs & Flyers",
+        "category": "non-fiction"
+      },
+      {
+        "name": "The Mandaborian",
+        "category": "tv-film"
+      },
+      {
+        "name": "Real Time (Recipes, Builds & Shopping)",
+        "category": "non-fiction",
+        "subSeries": [
+          "Real Time",
+          "Brick Builder"
+        ]
+      },
+      {
+        "name": "Bored Game & Magic Unboxing",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Posty Special Editions",
+        "category": "bonus-editions",
+        "subSeries": [
+          "Super Deluxe",
+          "Classic"
+        ]
+      },
+      {
+        "name": "Get Besos in the Sky P.I.",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Posty Total Request",
+        "category": "bonus-editions"
+      },
+      {
+        "name": "Content Multiplex",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Bonus Specials",
+        "category": "bonus-editions"
+      },
+      {
+        "name": "Otter Things",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Journey Into the World of Friends",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Tales of Lady Witchbeard",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Subscriber Summer",
+        "category": "bonus-editions"
+      },
+      {
+        "name": "Make Great Pets",
+        "category": "original-fiction"
+      },
+      {
+        "name": "After The Glass Slipper",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Superdull Stories",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Alba Salix (Table Read)",
+        "category": "read-along"
+      },
+      {
+        "name": "Spice Friends",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Journey Into the Land of Tomorrow",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Dreaming of Newhart",
+        "category": "tv-film"
+      },
+      {
+        "name": "The Adventures of Dr. Triangle & Isosceles",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Nature Talks Back (Bernie the Butterfly)",
+        "category": "non-fiction"
+      },
+      {
+        "name": "Lulling With Lasso",
+        "category": "tv-film"
+      },
+      {
+        "name": "Girl From the Themepark",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Content Warning on Archives",
+        "category": "feed-meta"
+      },
+      {
+        "name": "Nothing Works, Everything Happens",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Welcome & Subscription Notices",
+        "category": "feed-meta"
+      },
+      {
+        "name": "Checking Into Boredom",
+        "category": "original-fiction"
+      },
+      {
+        "name": "As The North Pole Turns",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Live Shows",
+        "category": "non-fiction"
+      },
+      {
+        "name": "A Succession of Restful Developments",
+        "category": "tv-film"
+      },
+      {
+        "name": "Happiest Holiday Shop",
+        "category": "original-fiction"
+      },
+      {
+        "name": "The Guild Webseries Watch",
+        "category": "tv-film"
+      },
+      {
+        "name": "The Great Holiday Cookie Adventure",
+        "category": "original-fiction"
+      },
+      {
+        "name": "Dreamquilt",
+        "category": "original-fiction"
+      }
+    ]
+  }
+}

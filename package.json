@@ -1,0 +1,68 @@
+{
+  "name": "sleep-with-me-player",
+  "private": true,
+  "version": "1.0.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/uflo00/Sleep-with-me.git"
+  },
+  "homepage": "https://github.com/uflo00/Sleep-with-me#readme",
+  "bugs": {
+    "url": "https://github.com/uflo00/Sleep-with-me/issues"
+  },
+  "keywords": [
+    "podcast",
+    "sleep-with-me",
+    "pwa",
+    "offline",
+    "rss",
+    "opml",
+    "react",
+    "typescript",
+    "cloudflare-pages"
+  ],
+  "description": "A calm dark-mode bedtime PWA player for the Sleep With Me podcast — browse by series, download for offline bedtime listening, and switch between Full, Bonus, Remastered, and Story-Only cuts.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "tsx server.ts",
+    "build": "vite build",
+    "build:static-api": "tsx server/buildStaticApi.ts",
+    "build:static": "vite build && tsx server/buildStaticApi.ts",
+    "build:server": "esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/server.mjs",
+    "start": "node --import tsx -e \"process.env.NODE_ENV='production';import('./server.ts').then(function(m){return m.startServer()}).catch(function(e){console.error(e);process.exit(1)})\"",
+    "preview": "vite preview --port=3000 --host=0.0.0.0",
+    "clean": "node -e \"const fs=require('node:fs');for(const p of ['dist','dist-server'])fs.rmSync(p,{recursive:true,force:true})\"",
+    "lint": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "validate-catalog": "tsx server/validateCatalog.ts",
+    "check-public-feeds": "tsx server/checkPublicFeedsChanged.ts",
+    "sync-mapping": "tsx server/syncCatalogMapping.ts",
+    "compact-mapping": "tsx server/compactMapping.ts",
+    "eval-classifier": "tsx server/evalCatalogClassifier.ts"
+  },
+  "dependencies": {
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "@google/genai": "^2.4.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.1.1",
+    "esbuild": "^0.28.2",
+    "lucide-react": "^0.546.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.0"
+  }
+}
