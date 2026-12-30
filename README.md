@@ -38,7 +38,7 @@ Browse episodes by show, book, or format; download episodes and whole seasons fo
 │   ├── mappingFormat.ts       # Pure JSONL parser, serializer, merger & CatalogMappingFile assembler
 │   ├── githubMappingSync.ts   # Optional opt-in remote raw GitHub reader for catalog-updates.jsonl
 │   ├── validateCatalog.ts     # Schema & integrity validator for data/ catalog files (CI + PR gate)
-│   ├── syncCatalogMapping.ts  # CLI runner used by the scheduled (30-min) GitHub Action to classify new episodes
+│   ├── syncCatalogMapping.ts  # CLI runner used by the scheduled (15-min) GitHub Action to classify new episodes
 │   ├── compactMapping.ts      # One-command atomic compaction of catalog-updates.jsonl into catalog-episodes.jsonl
 │   └── publicFeedProxy.ts     # Cached, gzipped, ETag-revalidated proxy for public Sleep With Me RSS feeds
 ├── data/
@@ -156,7 +156,7 @@ To enable automatic static deploys via [`.github/workflows/deploy-static.yml`](.
 
 > **Reverse Proxy / CDN Access-Log Privacy:** If you self-host `/feeds/plus/*` hydration behind a reverse proxy, CDN, or cloud load balancer, configure it to **omit or redact query strings** in access logs on `/feeds/plus/*` so user Supercast tokens are not recorded. See [`SECURITY.md`](./SECURITY.md) for details.
 
-[`.github/workflows/update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml) runs every **30 minutes** (`17,47 * * * *`) while private — switch to **15 minutes** (`7,22,37,52 * * * *`) once the repository is public (unlimited GitHub Actions minutes).
+[`.github/workflows/update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml) runs every **15 minutes** (`7,22,37,52 * * * *`).
 
 ### Option 2: Local Container Build / Cloud Run
 
@@ -179,7 +179,7 @@ All Cloud Run and Cloudflare Pages deployment workflows skip gracefully when the
 | `production` | **Production Static CDN** (Cloudflare Pages, opt-in + fail-fast smoke checks) | [`.github/workflows/deploy-static.yml`](./.github/workflows/deploy-static.yml) |
 
 - **Pushing code to `main`** deploys Staging only; Production stays untouched until promoted (`git push origin main:production`).
-- **Automated Episode & Public Feed Sync** ([`update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml)) runs every 30 minutes (guarded on forks), classifies newly published episodes into `data/catalog-updates.jsonl` on `main`, validates with `npm run validate-catalog` before committing, checks public PRX feed ETags, and triggers downstream deploys with explicit minimal secrets (no `secrets: inherit`) to overlay `data/` onto Production without merging unreleased `main` code.
+- **Automated Episode & Public Feed Sync** ([`update-catalog-mapping.yml`](./.github/workflows/update-catalog-mapping.yml)) runs every 15 minutes (guarded on forks), classifies newly published episodes into `data/catalog-updates.jsonl` on `main`, validates with `npm run validate-catalog` before committing, checks public PRX feed ETags, and triggers downstream deploys with explicit minimal secrets (no `secrets: inherit`) to overlay `data/` onto Production without merging unreleased `main` code.
 
 ## Contributing
 

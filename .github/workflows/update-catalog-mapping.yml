@@ -2,9 +2,8 @@ name: Update Catalog Mapping
 
 on:
   schedule:
-    # Run every 30 minutes at off-peak minutes while the repository is private.
-    # Once public (unlimited GitHub Actions minutes), switch to 15-min: '7,22,37,52 * * * *'
-    - cron: '17,47 * * * *'
+    # Run every 15 minutes at off-peak minutes (public repository — unlimited GitHub Actions minutes).
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 concurrency:
