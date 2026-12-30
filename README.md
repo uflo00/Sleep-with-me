@@ -169,7 +169,7 @@ docker run -p 8080:8080 sleep-with-me-player
 
 ### CI/CD Workflows (Fork-Safe)
 
-All Cloud Run and Cloudflare Pages deployment workflows skip gracefully when their secrets are not configured, scheduled catalog syncs are guarded against running on forks, third-party actions are pinned to verified commit SHAs, and dependency/action updates are tracked weekly via [`.github/dependabot.yml`](./.github/dependabot.yml):
+All Cloud Run and Cloudflare Pages deployment workflows skip gracefully when their secrets are not configured, scheduled catalog syncs are guarded against running on forks, third-party actions are pinned to verified commit SHAs, and dependency/action updates are tracked monthly via [`.github/dependabot.yml`](./.github/dependabot.yml):
 
 | Branch | Environment | Workflow |
 | --- | --- | --- |
