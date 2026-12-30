@@ -16,10 +16,67 @@ import { LOCAL_ARTWORK, parseRssFeed, type ParsedFeed } from './rssParser';
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const FEED_FETCH_TIMEOUT_MS = 25_000;
 
-function createTimeoutSignal(parentSignal?: AbortSignal): AbortSignal {
-  const timeoutSignal = AbortSignal.timeout(FEED_FETCH_TIMEOUT_MS);
-  if (!parentSignal) return timeoutSignal;
-  return AbortSignal.any([parentSignal, timeoutSignal]);
+export interface TimeoutSignalHandle {
+  signal: AbortSignal;
+  cleanup: () => void;
+}
+
+function createTimeoutError(): Error {
+  if (typeof DOMException === 'function') {
+    return new DOMException('Feed fetch timed out', 'TimeoutError');
+  }
+  const err = new Error('Feed fetch timed out');
+  err.name = 'TimeoutError';
+  return err;
+}
+
+export function createTimeoutSignal(
+  parentSignal?: AbortSignal,
+  timeoutMs = FEED_FETCH_TIMEOUT_MS
+): TimeoutSignalHandle {
+  const controller = new AbortController();
+
+  if (parentSignal?.aborted) {
+    if ('reason' in parentSignal && parentSignal.reason !== undefined) {
+      controller.abort(parentSignal.reason);
+    } else {
+      controller.abort();
+    }
+    return { signal: controller.signal, cleanup: () => {} };
+  }
+
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let cleanedUp = false;
+
+  const cleanup = () => {
+    if (cleanedUp) return;
+    cleanedUp = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    parentSignal?.removeEventListener('abort', onParentAbort);
+  };
+
+  const onParentAbort = () => {
+    cleanup();
+    if (parentSignal && 'reason' in parentSignal && parentSignal.reason !== undefined) {
+      controller.abort(parentSignal.reason);
+    } else {
+      controller.abort();
+    }
+  };
+
+  if (parentSignal) {
+    parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  }
+
+  timer = setTimeout(() => {
+    cleanup();
+    controller.abort(createTimeoutError());
+  }, Math.max(0, timeoutMs));
+
+  return { signal: controller.signal, cleanup };
 }
 
 function emptyFeed(feed: FeedKind): ParsedFeed {
@@ -36,8 +93,9 @@ async function fetchFeedOrEmpty(
 
   const proxyPath = getPublicFeedProxyPath(trimmed);
   if (proxyPath) {
+    const proxyTimeout = createTimeoutSignal(signal);
     try {
-      const proxyRes = await fetch(proxyPath, { signal: createTimeoutSignal(signal) });
+      const proxyRes = await fetch(proxyPath, { signal: proxyTimeout.signal });
       if (proxyRes.ok) {
         const xml = await proxyRes.text();
         if (xml.includes('<item')) {
@@ -47,15 +105,25 @@ async function fetchFeedOrEmpty(
     } catch (err) {
       if (signal?.aborted) throw err;
       // Fall through to direct fetch if running without backend
+    } finally {
+      proxyTimeout.cleanup();
     }
   }
 
-  const res = await fetch(trimmed, { signal: createTimeoutSignal(signal) });
-  if (!res.ok) {
-    throw new Error(`Failed to fetch ${feed} feed (HTTP ${res.status})`);
+  const directTimeout = createTimeoutSignal(signal);
+  try {
+    const res = await fetch(trimmed, { signal: directTimeout.signal });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch ${feed} feed (HTTP ${res.status})`);
+    }
+    const xml = await res.text();
+    if (!xml.includes('<item')) {
+      throw new Error(`Invalid RSS response from ${feed} feed (no <item> elements found)`);
+    }
+    return parseRssFeed(xml, feed);
+  } finally {
+    directTimeout.cleanup();
   }
-  const xml = await res.text();
-  return parseRssFeed(xml, feed);
 }
 
 export async function fetchServerMapping(
@@ -98,7 +166,7 @@ export async function loadClientCatalog(
 
   if (!options?.mappingOverride) {
     const cached = await readCachedCatalog(signature);
-    if (cached) {
+    if (cached && cached.catalog.episodes.length > 0) {
       if (isOffline) {
         return cached.catalog;
       }
@@ -127,6 +195,8 @@ export async function loadClientCatalog(
   let storyParsed: ParsedFeed;
   let allNightParsed: ParsedFeed;
   let serverMapping: CatalogMappingFile | null = options?.mappingOverride ?? null;
+
+  let hasConfiguredFeeds = false;
 
   try {
     const [fullSettled, bonusSettled, storySettled, allNightSettled, snoreTrekSettled, gbboSettled, mapRes] =
@@ -172,8 +242,9 @@ export async function loadClientCatalog(
       { configured: Boolean(config.gbboUrl.trim()), settled: gbboSettled },
     ].filter((r) => r.configured);
 
+    hasConfiguredFeeds = configuredResults.length > 0;
     const anySucceeded = configuredResults.some((r) => r.settled.ok);
-    if (configuredResults.length > 0 && !anySucceeded) {
+    if (hasConfiguredFeeds && !anySucceeded) {
       const firstError = configuredResults.find((r) => !r.settled.ok)?.settled;
       throw firstError && !firstError.ok
         ? firstError.error
@@ -208,7 +279,7 @@ export async function loadClientCatalog(
   } catch (err) {
     if (signal?.aborted) throw err;
     const fallback = await readCachedCatalog(signature);
-    if (fallback) return fallback.catalog;
+    if (fallback && fallback.catalog.episodes.length > 0) return fallback.catalog;
     throw err;
   }
 
@@ -223,6 +294,16 @@ export async function loadClientCatalog(
     { enableSyntheticStoryCuts: !isUsingFreeFeeds(config) }
   );
 
-  await writeCachedCatalog(signature, catalog);
+  if (hasConfiguredFeeds && catalog.episodes.length === 0) {
+    const fallback = await readCachedCatalog(signature);
+    if (fallback && fallback.catalog.episodes.length > 0) {
+      return fallback.catalog;
+    }
+    throw new Error('Configured RSS feeds did not contain any playable episodes.');
+  }
+
+  if (catalog.episodes.length > 0) {
+    await writeCachedCatalog(signature, catalog);
+  }
   return catalog;
 }

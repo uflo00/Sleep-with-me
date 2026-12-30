@@ -55,6 +55,16 @@ export function aggregateCatalogSummaries(
     );
   }
 
+  const taxonomySeriesBySlug = new Map<string, { name: string; category: SeriesCategoryId }>();
+  for (const ts of mapping?.taxonomy?.series ?? []) {
+    if (Object.hasOwn(CATEGORY_META, ts.category)) {
+      const tSlug = slugify(ts.name);
+      if (!taxonomySeriesBySlug.has(tSlug)) {
+        taxonomySeriesBySlug.set(tSlug, { name: ts.name, category: ts.category });
+      }
+    }
+  }
+
   const seriesMap = new Map<
     string,
     SeriesSummary & {
@@ -93,17 +103,24 @@ export function aggregateCatalogSummaries(
     const rawArt = rawArtworkByEpisodeId.get(ep.id);
     let entry = seriesMap.get(slug);
     if (!entry) {
+      const canonical = taxonomySeriesBySlug.get(slug);
+      const entryName = canonical?.name ?? ep.series;
+      const entryCategory = canonical?.category ?? ep.category;
+      const entryCategoryLabel = CATEGORY_META[entryCategory]?.label ?? ep.categoryLabel;
+      ep.series = entryName;
+      ep.category = entryCategory;
+      ep.categoryLabel = entryCategoryLabel;
       entry = {
-        name: ep.series,
+        name: entryName,
         slug,
-        category: ep.category,
-        categoryLabel: ep.categoryLabel,
+        category: entryCategory,
+        categoryLabel: entryCategoryLabel,
         count: 1,
         withStoryCutCount: ep.storyCut ? 1 : 0,
         latestTimestamp: ep.timestamp,
         types: [ep.episodeType],
         sampleArtwork: resolveSeriesArtwork(
-          ep.series,
+          entryName,
           null,
           liveArtworkBySeries.get(slug),
           rawArt || ep.fallbackArtwork,
@@ -117,6 +134,8 @@ export function aggregateCatalogSummaries(
       seriesMap.set(slug, entry);
     } else {
       ep.series = entry.name;
+      ep.category = entry.category;
+      ep.categoryLabel = entry.categoryLabel;
       entry.count++;
       if (ep.storyCut) entry.withStoryCutCount++;
       if (ep.timestamp > entry.latestTimestamp) entry.latestTimestamp = ep.timestamp;

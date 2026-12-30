@@ -23,7 +23,6 @@ export function InstallAppModal({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="install-app-title"
-      backdropClassName="fixed inset-0 z-50 flex h-dvh items-center justify-center overflow-hidden bg-black/75 p-4 backdrop-blur-sm"
       containerClassName="max-h-full w-full max-w-md overflow-y-auto overscroll-contain touch-pan-y rounded-2xl border border-[#B6A5E0]/20 bg-[#100E1B] p-6 shadow-2xl"
     >
       <div className="flex items-start justify-between gap-3">

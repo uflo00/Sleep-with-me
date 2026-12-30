@@ -96,7 +96,7 @@ export const CatalogCard = memo(function CatalogCard({
             </span>
             <ChevronRight
               aria-hidden="true"
-              className="mt-0.5 h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]"
+              className="mt-0.5 h-4 w-4 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]"
             />
           </span>
 

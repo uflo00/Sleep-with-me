@@ -22,7 +22,7 @@ Examples of unacceptable behavior:
 
 ## Enforcement
 
-Instances of abusive, harassing, or otherwise unacceptable behavior may be reported to the repository maintainers via GitHub Issues or private contact. All complaints will be reviewed and investigated promptly and fairly.
+Please do **not** post harassment or abuse reports publicly. Instances of abusive, harassing, or otherwise unacceptable behavior may be reported privately and confidentially to the repository maintainers via GitHub's [private Security Advisory form](https://github.com/uflo00/Sleep-with-me/security/advisories/new) (marked as a confidential Code of Conduct report) or private contact via the maintainer's GitHub profile (`https://github.com/uflo00`). All reports will be kept confidential and reviewed promptly and fairly.
 
 ## Attribution
 

@@ -25,7 +25,11 @@ describe('Static CDN API builder & ETag change detector', () => {
         });
       };
 
-      const meta = await buildStaticApiArtifacts({ outDir: tmpDir, fetcher: mockFetch });
+      const meta = await buildStaticApiArtifacts({
+        outDir: tmpDir,
+        fetcher: mockFetch,
+        plusFeedUrls: {},
+      });
       assert.ok(meta.episodeCount > 2000);
       assert.equal(meta.feeds.full?.etag, '"full-etag-1"');
       assert.equal(meta.feeds.story?.etag, '"story-etag-1"');

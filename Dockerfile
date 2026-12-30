@@ -8,7 +8,7 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build && npm run build:server
+RUN npm run build && npm run build:static-api -- --skip-plus-templates && npm run build:server
 
 FROM ${NODE_IMAGE} AS runtime
 

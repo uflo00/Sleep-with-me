@@ -83,11 +83,13 @@ export function PlayerDock({
     setDrawerOpen(true);
   };
 
+  const hasActiveTrack = Boolean(episode && cut);
+
   // Drag up directly from the mini-player bar to pull the full bedtime player sheet
   // smoothly 1:1 in both directions and snap to whichever state is closer on release.
   useEffect(() => {
     const el = dockCardRef.current;
-    if (!el || !episode || !cut) return;
+    if (!el || !hasActiveTrack) return;
 
     let tracking = false;
     let engaged = false;
@@ -97,6 +99,24 @@ export function PlayerDock({
     let lastY = 0;
     let lastTime = 0;
     let velocityY = 0;
+    let suppressClickTimer: number | null = null;
+
+    const resolveTargetElement = (target: EventTarget | null): Element | null => {
+      if (!target || typeof target !== 'object') return null;
+      if (typeof (target as { closest?: unknown }).closest === 'function') {
+        return target as Element;
+      }
+      const parent =
+        (target as { parentElement?: Element | null; parentNode?: Element | null }).parentElement ??
+        (target as { parentNode?: Element | null }).parentNode ??
+        null;
+      return parent && typeof parent.closest === 'function' ? parent : null;
+    };
+
+    const shouldIgnoreTarget = (target: EventTarget | null): boolean => {
+      const el = resolveTargetElement(target);
+      return Boolean(el && el.closest('[data-no-drag]'));
+    };
 
     const begin = (x: number, y: number, mode: 'touch' | 'mouse') => {
       tracking = true;
@@ -139,7 +159,7 @@ export function PlayerDock({
       sheetDragRef.current?.updateOpenDrag(dy);
     };
 
-    const end = () => {
+    const end = (fromCleanup = false) => {
       if (!tracking) return;
       const wasEngaged = engaged;
       const finalVel = velocityY;
@@ -149,14 +169,23 @@ export function PlayerDock({
 
       if (wasEngaged) {
         sheetDragRef.current?.endOpenDrag(finalVel);
-        window.setTimeout(() => {
+        if (fromCleanup) {
           suppressClickRef.current = false;
-        }, 0);
+        } else {
+          if (suppressClickTimer !== null) {
+            window.clearTimeout(suppressClickTimer);
+          }
+          suppressClickTimer = window.setTimeout(() => {
+            suppressClickTimer = null;
+            suppressClickRef.current = false;
+          }, 0);
+        }
       }
     };
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length !== 1) return;
+      if (shouldIgnoreTarget(e.target)) return;
       const t = e.touches[0];
       begin(t.clientX, t.clientY, 'touch');
     };
@@ -174,6 +203,7 @@ export function PlayerDock({
 
     const onMouseDown = (e: globalThis.MouseEvent) => {
       if (e.button !== 0) return;
+      if (shouldIgnoreTarget(e.target)) return;
       begin(e.clientX, e.clientY, 'mouse');
     };
 
@@ -196,6 +226,14 @@ export function PlayerDock({
     window.addEventListener('mouseup', onMouseUp);
 
     return () => {
+      if (tracking) {
+        end(true);
+      }
+      if (suppressClickTimer !== null) {
+        window.clearTimeout(suppressClickTimer);
+        suppressClickTimer = null;
+      }
+      suppressClickRef.current = false;
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
       el.removeEventListener('touchend', onTouchEnd);
@@ -204,7 +242,7 @@ export function PlayerDock({
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [episode, cut]);
+  }, [hasActiveTrack]);
 
   if (!episode || !cut) return null;
 
@@ -321,7 +359,7 @@ export function PlayerDock({
             <button
               type="button"
               onClick={() => openSheet(null)}
-              aria-label={`Open player controls for ${episode.displayTitle}`}
+              aria-label={`Open player controls for ${episode.displayTitle}${isPlayingOffline ? ' (playing offline)' : ''}`}
               className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9] sm:gap-3"
             >
               <ArtworkImage
@@ -339,7 +377,7 @@ export function PlayerDock({
                   {isPlayingOffline && (
                     <span
                       title="Playing from offline storage"
-                      aria-label="Offline"
+                      aria-hidden="true"
                       className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#7FB3D5]"
                     />
                   )}
@@ -357,7 +395,10 @@ export function PlayerDock({
 
             {/* Desktop Quick Cut Toggle */}
             {hasMultipleCuts && (
-              <div className="hidden shrink-0 items-center gap-0.5 rounded-lg border border-[#B6A5E0]/12 bg-[#07060D] p-0.5 lg:inline-flex">
+              <div
+                data-no-drag="true"
+                className="hidden shrink-0 items-center gap-0.5 rounded-lg border border-[#B6A5E0]/12 bg-[#07060D] p-0.5 lg:inline-flex"
+              >
                 {episode.fullCut && (
                   <button
                     type="button"
@@ -404,7 +445,7 @@ export function PlayerDock({
             )}
 
             {/* Transport Controls */}
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div data-no-drag="true" className="flex shrink-0 items-center gap-1.5">
               {sleepActiveChipLabel && (
                 <button
                   type="button"

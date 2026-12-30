@@ -15,20 +15,23 @@ npm run dev
 
 Open `http://localhost:3000`. The app automatically loads the free public Sleep With Me Full and Story-Only RSS feeds through the local server proxy.
 
-If you are a Sleep With Me Plus subscriber, you can paste your personal Supercast RSS URLs in **Settings** in the browser (stored only in `localStorage`) or configure `.env.local` from `.env.example` during local dev. **Never commit personal Supercast feed URLs or API keys.**
+If you are a Sleep With Me Plus subscriber, you can paste your personal Supercast RSS URLs in **Settings** in the browser (stored only in `localStorage`) or configure `.env.local` from `.env.example` during local dev. **Never commit or share personal Supercast feed URLs, generated `/feeds/plus/*` URLs (which contain bearer tokens), or API keys in issues or PRs.**
 
 ## Useful Commands
 
 | Command | Purpose |
 | --- | --- |
-| `npm run dev` | Start Express + Vite dev server on port 3000 |
+| `npm run dev` | Start Express + Vite dev server on `127.0.0.1:3000` |
 | `npm run lint` | Run TypeScript strict typecheck (client + server) |
 | `npm test` | Run unit tests (`tsx --test tests/*.test.ts`) |
 | `npm run validate-catalog` | Validate `data/catalog-taxonomy.json`, `catalog-episodes.jsonl`, and `catalog-updates.jsonl` |
 | `npm run build` | Build production client bundle (`dist/`) |
+| `npm run build:static-api -- --skip-feeds` | Build offline static API mapping snapshots (`dist/api/mapping*.json`) |
+| `npm run build:static` | Build client bundle + full static API snapshots and per-series RSS feeds |
 | `npm run build:server` | Bundle Express server (`dist-server/server.mjs`) |
 | `npm run sync-mapping` | Classify unmapped RSS episodes (requires `GEMINI_API_KEY` + feed URLs) |
 | `npm run compact-mapping` | Compact `data/catalog-updates.jsonl` into `data/catalog-episodes.jsonl` |
+| `npm run eval-classifier` | Run offline evaluation fixtures for the episode classifier |
 
 ## Fixing a Miscategorized Episode (Easy First PR!)
 
@@ -47,7 +50,7 @@ To fix an episode's series, season, order, or title:
 
 ## Pull Request Guidelines
 
-- Keep PRs focused and run `npm run lint`, `npm run validate-catalog`, `npm test`, `npm run build`, and `npm run build:server` before submitting.
+- Keep PRs focused and run `npm run lint`, `npm run validate-catalog`, `npm test`, `npm run build`, `npm run build:static-api -- --skip-feeds`, and `npm run build:server` before submitting.
 - Add or update unit tests in `tests/` for behavioral changes in `src/lib/` or `server/`.
 - Never commit secrets, personal Supercast URLs, or copyrighted third-party media assets.
 - Respect the [Code of Conduct](./CODE_OF_CONDUCT.md).

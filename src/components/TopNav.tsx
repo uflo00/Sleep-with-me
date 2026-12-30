@@ -49,7 +49,7 @@ export function TopNav({
   };
 
   return (
-    <header className="vt-header sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 backdrop-blur-md">
+    <header className="vt-header sticky top-0 z-30 border-b border-[#B6A5E0]/10 bg-[#07060D]/90 pt-[env(safe-area-inset-top)] backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:gap-8 sm:px-6">
         {/* Zone 1: Single-line Brand Wordmark */}
         <button

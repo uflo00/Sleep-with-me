@@ -509,14 +509,14 @@ export function FeedsDirectoryView({
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search series or sub-series..."
               aria-label="Filter podcast feeds"
-              className="min-h-[42px] w-full rounded-xl border border-border-tint/15 bg-canvas pl-10 pr-9 text-sm text-ink placeholder:text-[#6C6384] focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+              className="min-h-[42px] w-full rounded-xl border border-border-tint/15 bg-canvas pl-10 pr-9 text-sm text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Clear filter"
-                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#8C82A6] hover:text-ink"
+                className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#8C82A6] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -534,7 +534,7 @@ export function FeedsDirectoryView({
                 type="button"
                 onClick={() => setCut('full')}
                 aria-pressed={cut === 'full'}
-                className={`min-h-[36px] rounded-lg px-3 font-medium transition-colors ${
+                className={`min-h-[36px] rounded-lg px-3 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   cut === 'full' ? 'bg-[#221B3B] text-ink' : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -544,7 +544,7 @@ export function FeedsDirectoryView({
                 type="button"
                 onClick={() => setCut('story')}
                 aria-pressed={cut === 'story'}
-                className={`min-h-[36px] rounded-lg px-3 font-medium transition-colors ${
+                className={`min-h-[36px] rounded-lg px-3 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   cut === 'story' ? 'bg-[#221B3B] text-ink' : 'text-ink-muted hover:text-ink'
                 }`}
               >
@@ -563,7 +563,7 @@ export function FeedsDirectoryView({
                   type="button"
                   onClick={() => setSource('free')}
                   aria-pressed={effectiveSource === 'free'}
-                  className={`min-h-[36px] rounded-lg px-3 font-medium transition-colors ${
+                  className={`min-h-[36px] rounded-lg px-3 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     effectiveSource === 'free'
                       ? 'bg-[#221B3B] text-ink'
                       : 'text-ink-muted hover:text-ink'
@@ -575,7 +575,7 @@ export function FeedsDirectoryView({
                   type="button"
                   onClick={() => setSource('plus')}
                   aria-pressed={effectiveSource === 'plus'}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 font-medium transition-colors ${
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold ${
                     effectiveSource === 'plus'
                       ? 'bg-gold/18 text-gold'
                       : 'text-ink-muted hover:text-ink'
@@ -627,8 +627,8 @@ export function FeedsDirectoryView({
           <p className="rounded-xl border border-gold/20 bg-gold/6 px-3 py-2 text-[11px] leading-relaxed text-[#DDD0A8]">
             <strong className="font-medium text-gold">Sleep With Me Plus:</strong>{' '}
             {hasSupercast
-              ? 'Using your saved Supercast URL(s) via our stateless filter — tokens are never stored or logged on our server.'
-              : 'Browse the full SWM+ archive & bonus series below. When you export, we’ll ask only for the Supercast URL(s) needed and save them locally in your browser.'}
+              ? 'In-browser playback fetches Supercast directly from your browser and never sends URLs to our server. Opt-in SWM+ podcast app links pass your token in the URL query string to our stateless feed filter — our app does not store tokens, though URL query parameters may appear in standard web server, proxy, or CDN access logs unless disabled.'
+              : 'Browse the full SWM+ archive & bonus series below. When you export, we’ll ask only for the Supercast URL(s) needed, save them locally in your browser, and build opt-in filtered links that pass your token in the URL query string to our stateless hydrator (not stored by our app, though query parameters may appear in standard host/CDN access logs).'}
           </p>
         )}
 
@@ -640,7 +640,7 @@ export function FeedsDirectoryView({
             <button
               type="button"
               onClick={onOpenSettings}
-              className="inline-flex items-center gap-1 text-accent hover:underline"
+              className="inline-flex items-center gap-1 rounded text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Settings className="h-3 w-3" aria-hidden="true" />
               <span>Feed Settings</span>
@@ -651,7 +651,7 @@ export function FeedsDirectoryView({
 
       {/* Bulk OPML Action Bar */}
       {availableRows.length > 0 && (
-        <div className="sticky top-[62px] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-tint/20 bg-[#120F1F]/95 px-4 py-3 shadow-lg shadow-black/40 backdrop-blur-md">
+        <div className="sticky top-[calc(118px+env(safe-area-inset-top))] z-20 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border-tint/20 bg-[#120F1F]/95 px-4 py-3 shadow-lg shadow-black/40 backdrop-blur-md md:top-[calc(73px+env(safe-area-inset-top))]">
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="font-medium text-ink">
               {validSelectedRows.length > 0
@@ -663,7 +663,7 @@ export function FeedsDirectoryView({
               <button
                 type="button"
                 onClick={handleSelectLiked}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E087A8]/35 bg-[#E087A8]/12 px-2.5 text-[11px] font-medium text-[#F2A7C3] transition-colors hover:border-[#E087A8]/60"
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[#E087A8]/35 bg-[#E087A8]/12 px-2.5 text-[11px] font-medium text-[#F2A7C3] transition-colors hover:border-[#E087A8]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E087A8]"
               >
                 <Heart className="h-3 w-3 fill-current" aria-hidden="true" />
                 <span>Select Liked ({likedAvailableRows.length})</span>
@@ -673,7 +673,7 @@ export function FeedsDirectoryView({
             <button
               type="button"
               onClick={handleSelectVisible}
-              className="inline-flex min-h-[32px] items-center rounded-lg border border-border-tint/15 bg-surface px-2.5 text-[11px] font-medium text-ink-soft transition-colors hover:border-accent/45 hover:text-ink"
+              className="inline-flex min-h-[32px] items-center rounded-lg border border-border-tint/15 bg-surface px-2.5 text-[11px] font-medium text-ink-soft transition-colors hover:border-accent/45 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Select Visible
             </button>
@@ -682,7 +682,7 @@ export function FeedsDirectoryView({
               <button
                 type="button"
                 onClick={handleClearSelection}
-                className="inline-flex min-h-[32px] items-center rounded-lg px-2 text-[11px] text-ink-muted hover:text-ink"
+                className="inline-flex min-h-[32px] items-center rounded-lg px-2 text-[11px] text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Clear
               </button>
@@ -735,8 +735,11 @@ export function FeedsDirectoryView({
                       : `Add Supercast URL to export ${pendingExport.entry.title}`}
                   </h2>
                   <p className="mt-0.5 text-xs text-ink-muted">
-                    Saved locally in your browser so future exports work automatically — never
-                    stored or logged on our server.
+                    Saved only in your browser&apos;s local storage for future exports (in-browser
+                    playback fetches Supercast directly). Exported SWM+ podcast app links pass your
+                    token in the URL query string to our stateless filter — not stored by our app,
+                    though query parameters may appear in standard host/CDN access logs unless
+                    disabled.
                   </p>
                 </div>
               </div>
@@ -744,7 +747,7 @@ export function FeedsDirectoryView({
                 type="button"
                 onClick={() => setPendingExport(null)}
                 aria-label="Cancel export"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface hover:text-ink"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -775,7 +778,7 @@ export function FeedsDirectoryView({
                         if (tokenError) setTokenError(null);
                       }}
                       placeholder="https://feeds.supercast.com/feeds/..."
-                      className="mt-1 min-h-[40px] w-full rounded-xl border border-border-tint/20 bg-canvas px-3 text-sm text-ink placeholder:text-[#6C6384] focus:border-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/40"
+                      className="mt-1 min-h-[40px] w-full rounded-xl border border-border-tint/20 bg-canvas px-3 text-sm text-ink placeholder:text-ink-subtle focus:border-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/40"
                     />
                   </div>
                 );
@@ -811,7 +814,7 @@ export function FeedsDirectoryView({
                       performOpmlDownload(pendingExport.entries, savedPaidFeeds);
                       setPendingExport(null);
                     }}
-                    className="inline-flex min-h-[38px] items-center rounded-xl border border-border-tint/20 bg-surface px-3 py-2 text-xs font-medium text-ink-soft hover:border-accent/45 hover:text-ink"
+                    className="inline-flex min-h-[38px] items-center rounded-xl border border-border-tint/20 bg-surface px-3 py-2 text-xs font-medium text-ink-soft hover:border-accent/45 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Export {pendingAnalysis.exportableCount} ready feed
                     {pendingAnalysis.exportableCount === 1 ? '' : 's'} only
@@ -822,7 +825,7 @@ export function FeedsDirectoryView({
               <button
                 type="button"
                 onClick={() => setPendingExport(null)}
-                className="text-xs text-ink-muted hover:text-ink"
+                className="rounded-lg px-2 py-1 text-xs text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Cancel
               </button>
@@ -847,7 +850,7 @@ export function FeedsDirectoryView({
             <a
               href={readyLaunch.deepLink}
               onClick={() => setReadyLaunch(null)}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-[#090711] hover:bg-accent-hover"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-[#090711] hover:bg-accent-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Open in {readyLaunch.appLabel}</span>
@@ -858,7 +861,7 @@ export function FeedsDirectoryView({
                 void copyUrlWithFeedback(readyLaunch.slug, readyLaunch.rssUrl);
                 setReadyLaunch(null);
               }}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-tint/20 bg-surface px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-tint/20 bg-surface px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Copy RSS</span>
@@ -867,7 +870,7 @@ export function FeedsDirectoryView({
               type="button"
               onClick={() => setReadyLaunch(null)}
               aria-label="Dismiss"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:text-ink"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X className="h-4 w-4" />
             </button>
@@ -899,7 +902,7 @@ export function FeedsDirectoryView({
             <button
               type="button"
               onClick={() => setCut('full')}
-              className="mt-4 inline-flex min-h-[40px] items-center rounded-xl border border-accent/40 bg-[#181428] px-4 py-2 text-xs font-medium text-ink hover:bg-[#231D3A]"
+              className="mt-4 inline-flex min-h-[40px] items-center rounded-xl border border-accent/40 bg-[#181428] px-4 py-2 text-xs font-medium text-ink hover:bg-[#231D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Switch to Full Episodes
             </button>
@@ -911,7 +914,7 @@ export function FeedsDirectoryView({
           <button
             type="button"
             onClick={() => setQuery('')}
-            className="mt-3 inline-flex min-h-[38px] items-center rounded-xl border border-accent/40 bg-[#181428] px-4 py-2 text-xs font-medium text-ink hover:bg-[#231D3A]"
+            className="mt-3 inline-flex min-h-[38px] items-center rounded-xl border border-accent/40 bg-[#181428] px-4 py-2 text-xs font-medium text-ink hover:bg-[#231D3A] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Clear filter
           </button>
@@ -935,7 +938,7 @@ export function FeedsDirectoryView({
                   <button
                     type="button"
                     onClick={() => selectCategoryRows(group.rows)}
-                    className="text-[11px] font-medium text-ink-muted transition-colors hover:text-accent"
+                    className="rounded px-1.5 py-0.5 text-[11px] font-medium text-ink-muted transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {allGroupSelected ? 'Deselect group' : 'Select group'}
                   </button>

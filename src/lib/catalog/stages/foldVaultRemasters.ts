@@ -1,6 +1,21 @@
-import type { UnifiedEpisode } from '../../../types/podcast';
+import type { AudioCut, UnifiedEpisode } from '../../../types/podcast';
 import { jaccardSimilarity, stripStoryPrefix, tokenize } from '../titleNormalization';
 import type { MappingLookup } from './types';
+
+function isSameStoryCut(a: AudioCut, b: AudioCut): boolean {
+  return (
+    a.audioUrl === b.audioUrl &&
+    a.clipStartSec === b.clipStartSec &&
+    a.clipEndSec === b.clipEndSec
+  );
+}
+
+function appendSecondaryStoryCut(target: UnifiedEpisode, cut: AudioCut): void {
+  if (target.storyCut && isSameStoryCut(target.storyCut, cut)) return;
+  if (target.secondaryStoryCuts?.some((existing) => isSameStoryCut(existing, cut))) return;
+  target.secondaryStoryCuts = target.secondaryStoryCuts ?? [];
+  target.secondaryStoryCuts.push(cut);
+}
 
 export function foldVaultRemasters(
   unifiedList: UnifiedEpisode[],
@@ -17,28 +32,64 @@ export function foldVaultRemasters(
   }
 
   const mergedVaultIds = new Set<string>();
+  const remasterDepthByTargetId = new Map<string, number>();
   let mergedRemasterCount = 0;
 
-  for (const vaultEp of unifiedList) {
-    if (!vaultEp.fullCut) continue;
+  const resolveRemasterTarget = (
+    startId: string,
+    sourceId: string
+  ): { target: UnifiedEpisode; depth: number } | undefined => {
+    const visited = new Set<string>([sourceId]);
+    let curId = startId;
+    let depth = 0;
 
-    let match: UnifiedEpisode | undefined;
+    while (true) {
+      if (visited.has(curId)) return undefined;
+      visited.add(curId);
+      depth += 1;
+
+      const curEp = episodeById.get(curId);
+      if (!curEp) return undefined;
+
+      const nextId = mappingLookup.findForEpisode(curEp)?.remasterOfId;
+      if (typeof nextId === 'string' && nextId && episodeById.has(nextId)) {
+        curId = nextId;
+        continue;
+      }
+
+      if (mergedVaultIds.has(curEp.id) || !curEp.fullCut) return undefined;
+      return { target: curEp, depth };
+    }
+  };
+
+  for (const vaultEp of unifiedList) {
+    if (!vaultEp.fullCut || mergedVaultIds.has(vaultEp.id)) continue;
+
+    let resolved: { target: UnifiedEpisode; depth: number } | undefined;
     const mappedEntry = mappingLookup.findForEpisode(vaultEp);
 
     if (mappedEntry?.remasterOfId && episodeById.has(mappedEntry.remasterOfId)) {
-      match = episodeById.get(mappedEntry.remasterOfId);
+      resolved = resolveRemasterTarget(mappedEntry.remasterOfId, vaultEp.id);
     } else if (vaultEp.vaultNumber && !(mappedEntry && mappedEntry.remasterOfId === null)) {
       const candidates = originalsByEpNum.get(vaultEp.vaultNumber);
       if (candidates && candidates.length > 0) {
         const vaultTokens = tokenize(stripStoryPrefix(vaultEp.title));
-        match = candidates.find((orig) => {
+        const heuristicMatch = candidates.find((orig) => {
+          if (mergedVaultIds.has(orig.id) || orig.id === vaultEp.id) return false;
           if (orig.series === vaultEp.series) return true;
           return jaccardSimilarity(vaultTokens, tokenize(stripStoryPrefix(orig.title))) >= 0.2;
         });
+        if (heuristicMatch) {
+          resolved = resolveRemasterTarget(heuristicMatch.id, vaultEp.id);
+        }
       }
     }
 
-    if (!match || !match.fullCut || match.id === vaultEp.id) continue;
+    const match = resolved?.target;
+    const chainDepth = resolved?.depth ?? 1;
+    if (!match || !match.fullCut || match.id === vaultEp.id || mergedVaultIds.has(match.id)) {
+      continue;
+    }
 
     if (!match.originalCut) {
       match.originalCut = {
@@ -51,7 +102,12 @@ export function foldVaultRemasters(
     const existingRemasterTs = match.remasterInfo?.remasteredPubDate
       ? Date.parse(match.remasterInfo.remasteredPubDate) || 0
       : 0;
-    const shouldPromoteFull = !match.remasterInfo || vaultEp.timestamp >= existingRemasterTs;
+    const existingDepth = remasterDepthByTargetId.get(match.id) ?? 0;
+    const shouldPromoteFull =
+      !match.remasterInfo ||
+      (vaultEp.timestamp !== existingRemasterTs
+        ? vaultEp.timestamp > existingRemasterTs
+        : chainDepth >= existingDepth);
 
     if (shouldPromoteFull) {
       match.fullCut = {
@@ -64,6 +120,7 @@ export function foldVaultRemasters(
         remasteredPubDate: vaultEp.pubDate,
         vaultTitle: vaultEp.title,
       };
+      remasterDepthByTargetId.set(match.id, chainDepth);
       if (vaultEp.description && vaultEp.description.length > 20) {
         match.description = vaultEp.description;
       }
@@ -76,15 +133,32 @@ export function foldVaultRemasters(
     }
 
     if (vaultEp.storyCut) {
-      if (match.storyCut) {
-        match.secondaryStoryCuts = match.secondaryStoryCuts ?? [];
-        match.secondaryStoryCuts.push(shouldPromoteFull ? match.storyCut : vaultEp.storyCut);
+      const prevMatchStory = match.storyCut;
+      const vaultStoryCut: AudioCut = {
+        ...vaultEp.storyCut,
+        isRemaster: true,
+      };
+      if (shouldPromoteFull || !prevMatchStory) {
+        match.storyCut = vaultStoryCut;
+        if (match.secondaryStoryCuts?.length) {
+          const filtered = match.secondaryStoryCuts.filter((c) => !isSameStoryCut(c, vaultStoryCut));
+          match.secondaryStoryCuts = filtered.length > 0 ? filtered : undefined;
+        }
+        if (prevMatchStory) {
+          appendSecondaryStoryCut(match, prevMatchStory);
+        }
+      } else {
+        appendSecondaryStoryCut(match, vaultStoryCut);
       }
-      if (shouldPromoteFull || !match.storyCut) {
-        match.storyCut = {
-          ...vaultEp.storyCut,
-          isRemaster: true,
-        };
+    }
+
+    if (vaultEp.secondaryStoryCuts?.length) {
+      for (const secCut of vaultEp.secondaryStoryCuts) {
+        if (!match.storyCut) {
+          match.storyCut = { ...secCut, isRemaster: true };
+        } else {
+          appendSecondaryStoryCut(match, secCut);
+        }
       }
     }
 

@@ -23,6 +23,15 @@ on:
         required: false
         default: 'main'
         type: string
+    secrets:
+      GCP_PROJECT_ID:
+        required: false
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        required: false
+      GCP_SERVICE_ACCOUNT:
+        required: false
+      GCP_SA_KEY:
+        required: false
 
 concurrency:
   group: cloud-run-production
@@ -48,22 +57,25 @@ jobs:
           WIF_SA: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           SA_KEY: ${{ secrets.GCP_SA_KEY }}
         run: |
-          if [ -n "$GCP_PROJECT_ID" ] && [ -n "$WIF_PROVIDER" ] && [ -n "$WIF_SA" ]; then
+          set -euo pipefail
+          if [ -n "${GCP_PROJECT_ID:-}" ] && [ -n "${WIF_PROVIDER:-}" ] && [ -n "${WIF_SA:-}" ]; then
             echo "auth_mode=wif" >> "$GITHUB_OUTPUT"
-          elif [ -n "$GCP_PROJECT_ID" ] && [ -n "$SA_KEY" ]; then
+          elif [ -n "${GCP_PROJECT_ID:-}" ] && [ -n "${SA_KEY:-}" ]; then
             echo "auth_mode=sa_key" >> "$GITHUB_OUTPUT"
           else
             echo "auth_mode=none" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Cloud Run production not configured"
-              echo ""
-              echo "Skipping deploy. Add \`GCP_PROJECT_ID\` and \`GCP_SA_KEY\` (or Workload Identity Federation secrets) to enable production deploys."
-            } >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Cloud Run production not configured"
+                echo ""
+                echo "Skipping deploy. Add \`GCP_PROJECT_ID\` and \`GCP_SA_KEY\` (or Workload Identity Federation secrets) to enable production deploys."
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
       - name: Checkout production code
         if: steps.check.outputs.auth_mode != 'none'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.code_ref || (github.event_name == 'push' && github.sha) || 'production' }}
 
@@ -81,20 +93,20 @@ jobs:
 
       - name: Authenticate to Google Cloud (Workload Identity Federation)
         if: steps.check.outputs.auth_mode == 'wif'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
 
       - name: Authenticate to Google Cloud (Service Account Key)
         if: steps.check.outputs.auth_mode == 'sa_key'
-        uses: google-github-actions/auth@v2
+        uses: google-github-actions/auth@c200f3691d83b41bf9bbd8638997a462592937ed # v2.1.13
         with:
           credentials_json: ${{ secrets.GCP_SA_KEY }}
 
       - name: Setup Google Cloud SDK
         if: steps.check.outputs.auth_mode != 'none'
-        uses: google-github-actions/setup-gcloud@v2
+        uses: google-github-actions/setup-gcloud@e427ad8a34f8676edf47cf7d7925499adf3eb74f # v2.2.1
 
       - name: Deploy source to Cloud Run Production
         if: steps.check.outputs.auth_mode != 'none'
@@ -121,24 +133,52 @@ jobs:
       - name: Verify live production endpoints
         if: steps.check.outputs.auth_mode != 'none'
         env:
+          SERVICE_URL: ${{ steps.deploy.outputs.url }}
           PROD_PUBLIC_URL: ${{ vars.PROD_PUBLIC_URL }}
         run: |
-          URL="${{ steps.deploy.outputs.url }}"
+          set -euo pipefail
+          if [ -z "${SERVICE_URL:-}" ]; then
+            echo "ERROR: Cloud Run deployment did not return a service URL." >&2
+            exit 1
+          fi
+          TMP_BODY=$(mktemp)
+          trap 'rm -f "$TMP_BODY"' EXIT
+          URL="${SERVICE_URL%/}"
           echo "PRODUCTION_CLOUD_RUN_URL=$URL"
           curl -fsS -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
           curl -fsS -o /dev/null -w "GET /series -> HTTP %{http_code}\n" "$URL/series"
-          curl -fsS -w "\nGET /api/mapping/meta -> HTTP %{http_code}\n" "$URL/api/mapping/meta"
-          curl -fsS "$URL/api/public-feed/full" | grep -q "<item" && echo "GET /api/public-feed/full -> RSS OK"
-          curl -fsS "$URL/api/public-feed/story" | grep -q "<item" && echo "GET /api/public-feed/story -> RSS OK"
-          if [ -n "$PROD_PUBLIC_URL" ]; then
-            echo "--- Custom domain check ---"
-            curl -fsS -w "\nGET ${PROD_PUBLIC_URL%/}/api/mapping/meta -> HTTP %{http_code}\n" "${PROD_PUBLIC_URL%/}/api/mapping/meta"
+          curl -fsS -o /dev/null -w "GET /feeds -> HTTP %{http_code}\n" "$URL/feeds"
+          curl -fsS -o "$TMP_BODY" "$URL/api/mapping/meta"
+          grep -q '"updatedAt"' "$TMP_BODY"
+          echo "GET /api/mapping/meta -> JSON OK"
+          curl -fsS -o "$TMP_BODY" "$URL/api/public-feed/full"
+          grep -q "<item" "$TMP_BODY"
+          echo "GET /api/public-feed/full -> RSS OK"
+          curl -fsS -o "$TMP_BODY" "$URL/api/public-feed/story"
+          grep -q "<item" "$TMP_BODY"
+          echo "GET /api/public-feed/story -> RSS OK"
+          curl -fsS -o "$TMP_BODY" "$URL/feeds/manifest.json"
+          grep -q '"entries"' "$TMP_BODY"
+          echo "GET /feeds/manifest.json -> OK"
+          TEMPLATE_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$URL/feeds/plus/_templates/star-trek.xml")
+          if [ "$TEMPLATE_STATUS" != "404" ]; then
+            echo "ERROR: Expected HTTP 404 for /feeds/plus/_templates/star-trek.xml, got HTTP $TEMPLATE_STATUS" >&2
+            exit 1
           fi
-          {
-            echo "### Production Deployment Ready"
-            echo ""
-            if [ -n "$PROD_PUBLIC_URL" ]; then
-              echo "Live Production Domain: $PROD_PUBLIC_URL"
-            fi
-            echo "Cloud Run Service URL: $URL"
-          } >> "$GITHUB_STEP_SUMMARY"
+          echo "GET /feeds/plus/_templates/* -> blocked (HTTP 404)"
+          if [ -n "${PROD_PUBLIC_URL:-}" ]; then
+            echo "--- Custom domain check ---"
+            curl -fsS -o "$TMP_BODY" "${PROD_PUBLIC_URL%/}/api/mapping/meta"
+            grep -q '"updatedAt"' "$TMP_BODY"
+            echo "GET ${PROD_PUBLIC_URL%/}/api/mapping/meta -> JSON OK"
+          fi
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Production Deployment Ready"
+              echo ""
+              if [ -n "${PROD_PUBLIC_URL:-}" ]; then
+                echo "Live Production Domain: $PROD_PUBLIC_URL"
+              fi
+              echo "Cloud Run Service URL: $URL"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

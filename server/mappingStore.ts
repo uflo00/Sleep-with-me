@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
@@ -13,12 +14,12 @@ import {
 import {
   fetchRemoteUpdatesJsonl,
   getGitHubMappingSyncConfig,
+  type GitHubMappingSyncConfig,
 } from './githubMappingSync.ts';
 import {
   appendEpisodeJsonlText,
   buildCatalogMapping,
   parseEpisodeJsonl,
-  serializeEpisodeJsonl,
   type CatalogTaxonomyFile,
 } from './mappingFormat.ts';
 
@@ -27,18 +28,15 @@ const DATA_DIR = path.resolve(ROOT_DIR, 'data');
 export const TAXONOMY_PATH = path.resolve(DATA_DIR, 'catalog-taxonomy.json');
 export const BASE_EPISODES_PATH = path.resolve(DATA_DIR, 'catalog-episodes.jsonl');
 export const UPDATES_EPISODES_PATH = path.resolve(DATA_DIR, 'catalog-updates.jsonl');
-const LEGACY_MAPPING_PATH = path.resolve(DATA_DIR, 'catalog-mapping.json');
 
 const VALID_FEEDS = new Set<FeedKind>(['full', 'bonus', 'story', 'all_night']);
 const VALID_ID_RE = /^(full|bonus|story|all_night)-[A-Za-z0-9_.:/-]{1,120}$/;
 const MAX_ITEMS_PER_REQUEST = 25;
 const REMOTE_SYNC_TTL_MS = 5 * 60 * 1000;
-
-let mutationChain: Promise<void> = Promise.resolve();
-let remoteSyncInFlight: Promise<void> | null = null;
-let lastRemoteSyncAt = 0;
+const REMOTE_SYNC_FAILURE_BACKOFF_MS = 60_000;
 
 interface BaseCache {
+  signature: string;
   seed: CatalogTaxonomyFile;
   baseEntries: EpisodeMappingEntry[];
   baseIds: Set<string>;
@@ -56,12 +54,22 @@ interface HttpPayloadCache {
   payloads: MappingHttpPayloads;
 }
 
-let baseCache: BaseCache | null = null;
-let httpPayloadCache: HttpPayloadCache | null = null;
-let httpPayloadBuildInFlight: Promise<MappingHttpPayloads> | null = null;
+export interface MappingStoreOptions {
+  dataDir?: string;
+  remoteSyncTtlMs?: number;
+  remoteSyncFailureBackoffMs?: number;
+  fetchRemoteUpdates?: (config: GitHubMappingSyncConfig) => Promise<string | null>;
+  getSyncConfig?: () => GitHubMappingSyncConfig;
+  now?: () => number;
+}
 
-export function invalidateMappingHttpCache(): void {
-  httpPayloadCache = null;
+export interface MappingStore {
+  invalidateMappingHttpCache: () => void;
+  readMappingFile: () => Promise<CatalogMappingFile>;
+  getCachedMappingHttpPayloads: () => Promise<MappingHttpPayloads>;
+  mergeMappingEntriesAtomic: (
+    newEntries: Record<string, EpisodeMappingEntry>
+  ) => Promise<{ updatedCount: number; mappingUpdatedAt: string }>;
 }
 
 export function isValidFeedKind(value: string): value is FeedKind {
@@ -104,9 +112,9 @@ async function readTextIfExists(filePath: string): Promise<string> {
   }
 }
 
-async function getUpdatesFileSignature(): Promise<string> {
+async function getFileSignature(filePath: string): Promise<string> {
   try {
-    const stat = await fs.stat(UPDATES_EPISODES_PATH);
+    const stat = await fs.stat(filePath);
     return `${stat.mtimeMs}:${stat.size}`;
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') return 'missing';
@@ -114,102 +122,274 @@ async function getUpdatesFileSignature(): Promise<string> {
   }
 }
 
-async function loadBaseCatalog(): Promise<BaseCache> {
-  if (baseCache) return baseCache;
+export function createMappingStore(options: MappingStoreOptions = {}): MappingStore {
+  const dataDir = options.dataDir ?? DATA_DIR;
+  const taxonomyPath = path.resolve(dataDir, 'catalog-taxonomy.json');
+  const baseEpisodesPath = path.resolve(dataDir, 'catalog-episodes.jsonl');
+  const updatesEpisodesPath = path.resolve(dataDir, 'catalog-updates.jsonl');
+  const legacyMappingPath = path.resolve(dataDir, 'catalog-mapping.json');
 
-  try {
-    const [rawTaxonomy, rawBaseJsonl] = await Promise.all([
-      fs.readFile(TAXONOMY_PATH, 'utf8'),
-      fs.readFile(BASE_EPISODES_PATH, 'utf8'),
+  const remoteSyncTtlMs = options.remoteSyncTtlMs ?? REMOTE_SYNC_TTL_MS;
+  const remoteSyncFailureBackoffMs =
+    options.remoteSyncFailureBackoffMs ?? REMOTE_SYNC_FAILURE_BACKOFF_MS;
+  const fetchRemoteUpdates = options.fetchRemoteUpdates ?? fetchRemoteUpdatesJsonl;
+  const getSyncConfig = options.getSyncConfig ?? getGitHubMappingSyncConfig;
+  const now = options.now ?? (() => Date.now());
+
+  let mutationChain: Promise<void> = Promise.resolve();
+  let remoteSyncInFlight: Promise<void> | null = null;
+  let nextRemoteSyncAt = 0;
+
+  let baseCache: BaseCache | null = null;
+  let httpPayloadCache: HttpPayloadCache | null = null;
+  let httpPayloadBuildInFlight: Promise<MappingHttpPayloads> | null = null;
+
+  function invalidateMappingHttpCache(): void {
+    httpPayloadCache = null;
+  }
+
+  async function getBaseFilesSignature(): Promise<string> {
+    const [taxSig, baseSig] = await Promise.all([
+      getFileSignature(taxonomyPath),
+      getFileSignature(baseEpisodesPath),
     ]);
-    const seed = JSON.parse(rawTaxonomy) as CatalogTaxonomyFile;
-    const baseEntries = parseEpisodeJsonl(rawBaseJsonl);
-    const baseIds = new Set(baseEntries.map((e) => e.id));
-    baseCache = { seed, baseEntries, baseIds };
-    return baseCache;
-  } catch (err) {
-    // Graceful fallback if only a legacy catalog-mapping.json exists
-    if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
-      const legacyRaw = await fs.readFile(LEGACY_MAPPING_PATH, 'utf8');
-      const legacy = JSON.parse(legacyRaw) as CatalogMappingFile;
-      const seed: CatalogTaxonomyFile = {
-        version: legacy.version,
-        updatedAt: legacy.updatedAt,
-        taxonomy: legacy.taxonomy,
-      };
-      const baseEntries = Object.values(legacy.episodes);
-      const baseIds = new Set(baseEntries.map((e) => e.id));
-      baseCache = { seed, baseEntries, baseIds };
+    if (taxSig === 'missing' || baseSig === 'missing') {
+      const legacySig = await getFileSignature(legacyMappingPath);
+      return `${taxSig}|${baseSig}|${legacySig}`;
+    }
+    return `${taxSig}|${baseSig}`;
+  }
+
+  async function loadBaseCatalog(): Promise<BaseCache> {
+    const signature = await getBaseFilesSignature();
+    if (baseCache && baseCache.signature === signature) {
       return baseCache;
     }
-    throw err;
-  }
-}
 
-async function writeUpdatesAtomic(content: string): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmp = path.resolve(
-    DATA_DIR,
-    `catalog-updates.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp.jsonl`
-  );
-  await fs.writeFile(tmp, content, 'utf8');
-  await fs.rename(tmp, UPDATES_EPISODES_PATH);
-  invalidateMappingHttpCache();
-}
-
-async function ensureRemoteUpdatesSynced(): Promise<void> {
-  const syncConfig = getGitHubMappingSyncConfig();
-  if (!syncConfig.readEnabled) return;
-
-  const now = Date.now();
-  if (lastRemoteSyncAt > 0 && now - lastRemoteSyncAt < REMOTE_SYNC_TTL_MS) return;
-
-  if (!remoteSyncInFlight) {
-    remoteSyncInFlight = (async () => {
-      try {
-        const remoteText = await fetchRemoteUpdatesJsonl(syncConfig);
-        if (remoteText === null) return;
-        lastRemoteSyncAt = Date.now();
-
-        const remoteEntries = parseEpisodeJsonl(remoteText);
-        if (remoteEntries.length === 0) return;
-
-        // Serialize merging any remote lines into the local append-only file
-        const mergeOp = async () => {
-          const { baseIds } = await loadBaseCatalog();
-          const localText = await readTextIfExists(UPDATES_EPISODES_PATH);
-          const { nextText, addedEntries } = appendEpisodeJsonlText(
-            localText,
-            remoteEntries,
-            baseIds
-          );
-          if (addedEntries.length > 0) {
-            await writeUpdatesAtomic(nextText);
-          }
+    try {
+      const [rawTaxonomy, rawBaseJsonl] = await Promise.all([
+        fs.readFile(taxonomyPath, 'utf8'),
+        fs.readFile(baseEpisodesPath, 'utf8'),
+      ]);
+      const seed = JSON.parse(rawTaxonomy) as CatalogTaxonomyFile;
+      const baseEntries = parseEpisodeJsonl(rawBaseJsonl);
+      const baseIds = new Set(baseEntries.map((e) => e.id));
+      baseCache = { signature, seed, baseEntries, baseIds };
+      return baseCache;
+    } catch (err) {
+      // Graceful fallback if only a legacy catalog-mapping.json exists
+      if ((err as NodeJS.ErrnoException)?.code === 'ENOENT') {
+        const legacyRaw = await fs.readFile(legacyMappingPath, 'utf8');
+        const legacy = JSON.parse(legacyRaw) as CatalogMappingFile;
+        const seed: CatalogTaxonomyFile = {
+          version: legacy.version,
+          updatedAt: legacy.updatedAt,
+          taxonomy: legacy.taxonomy,
         };
-        const queued = mutationChain.then(mergeOp, mergeOp);
-        mutationChain = queued.then(
-          () => undefined,
-          () => undefined
-        );
-        await queued;
-      } finally {
-        remoteSyncInFlight = null;
+        const baseEntries = Object.values(legacy.episodes);
+        const baseIds = new Set(baseEntries.map((e) => e.id));
+        baseCache = { signature, seed, baseEntries, baseIds };
+        return baseCache;
       }
-    })();
+      throw err;
+    }
   }
 
-  await remoteSyncInFlight;
+  async function writeUpdatesAtomic(content: string): Promise<void> {
+    await fs.mkdir(dataDir, { recursive: true });
+    const tmp = path.resolve(
+      dataDir,
+      `catalog-updates.${process.pid}.${Date.now()}.${crypto.randomBytes(4).toString('hex')}.tmp.jsonl`
+    );
+    try {
+      await fs.writeFile(tmp, content, 'utf8');
+      await fs.rename(tmp, updatesEpisodesPath);
+    } catch (err) {
+      await fs.unlink(tmp).catch(() => {});
+      throw err;
+    }
+    invalidateMappingHttpCache();
+  }
+
+  async function ensureRemoteUpdatesSynced(): Promise<void> {
+    const syncConfig = getSyncConfig();
+    if (!syncConfig.readEnabled) return;
+
+    if (now() < nextRemoteSyncAt) return;
+
+    if (!remoteSyncInFlight) {
+      remoteSyncInFlight = (async () => {
+        try {
+          let remoteText: string | null = null;
+          try {
+            remoteText = await fetchRemoteUpdates(syncConfig);
+          } catch {
+            remoteText = null;
+          }
+
+          if (remoteText === null) {
+            nextRemoteSyncAt = now() + remoteSyncFailureBackoffMs;
+            return;
+          }
+          nextRemoteSyncAt = now() + remoteSyncTtlMs;
+
+          const remoteEntries = parseEpisodeJsonl(remoteText);
+          if (remoteEntries.length === 0) return;
+
+          // Serialize merging any remote lines into the local append-only file
+          const mergeOp = async () => {
+            const { baseIds } = await loadBaseCatalog();
+            const localText = await readTextIfExists(updatesEpisodesPath);
+            const { nextText, addedEntries } = appendEpisodeJsonlText(
+              localText,
+              remoteEntries,
+              baseIds
+            );
+            if (addedEntries.length > 0) {
+              await writeUpdatesAtomic(nextText);
+            }
+          };
+          const queued = mutationChain.then(mergeOp, mergeOp);
+          mutationChain = queued.then(
+            () => undefined,
+            () => undefined
+          );
+          await queued;
+        } finally {
+          remoteSyncInFlight = null;
+        }
+      })();
+    }
+
+    await remoteSyncInFlight;
+  }
+
+  async function readMappingFile(): Promise<CatalogMappingFile> {
+    await ensureRemoteUpdatesSynced();
+    const [{ seed, baseEntries }, localUpdatesText] = await Promise.all([
+      loadBaseCatalog(),
+      readTextIfExists(updatesEpisodesPath),
+    ]);
+    const updateEntries = parseEpisodeJsonl(localUpdatesText);
+    return buildCatalogMapping(seed, baseEntries, updateEntries);
+  }
+
+  async function getCachedMappingHttpPayloads(): Promise<MappingHttpPayloads> {
+    const syncConfig = getSyncConfig();
+    const isImmutableProd = process.env.NODE_ENV === 'production' && !syncConfig.readEnabled;
+
+    if (isImmutableProd && httpPayloadCache) {
+      return httpPayloadCache.payloads;
+    }
+
+    if (syncConfig.readEnabled) {
+      await ensureRemoteUpdatesSynced();
+    }
+
+    const signature = isImmutableProd
+      ? 'prod-immutable'
+      : `${await getBaseFilesSignature()}||${await getFileSignature(updatesEpisodesPath)}`;
+    if (httpPayloadCache && httpPayloadCache.signature === signature) {
+      return httpPayloadCache.payloads;
+    }
+
+    if (!httpPayloadBuildInFlight) {
+      httpPayloadBuildInFlight = (async () => {
+        try {
+          const [{ seed, baseEntries }, localUpdatesText] = await Promise.all([
+            loadBaseCatalog(),
+            readTextIfExists(updatesEpisodesPath),
+          ]);
+          const updateEntries = parseEpisodeJsonl(localUpdatesText);
+          const mapping = buildCatalogMapping(seed, baseEntries, updateEntries);
+          const episodeCount = Object.keys(mapping.episodes).length;
+          const mappingPayload = buildCompressedPayload(JSON.stringify(mapping));
+          const metaPayload = buildCompressedPayload(
+            JSON.stringify({
+              updatedAt: mapping.updatedAt,
+              episodeCount,
+            })
+          );
+          const payloads: MappingHttpPayloads = {
+            mappingPayload,
+            metaPayload,
+            updatedAt: mapping.updatedAt,
+            episodeCount,
+          };
+          httpPayloadCache = { signature, payloads };
+          return payloads;
+        } finally {
+          httpPayloadBuildInFlight = null;
+        }
+      })();
+    }
+
+    return httpPayloadBuildInFlight;
+  }
+
+  function mergeMappingEntriesAtomic(
+    newEntries: Record<string, EpisodeMappingEntry>
+  ): Promise<{ updatedCount: number; mappingUpdatedAt: string }> {
+    const run = async () => {
+      const { seed, baseEntries, baseIds } = await loadBaseCatalog();
+      const incomingList = Object.values(newEntries);
+      const localUpdatesText = await readTextIfExists(updatesEpisodesPath);
+
+      if (incomingList.length === 0) {
+        const current = buildCatalogMapping(seed, baseEntries, parseEpisodeJsonl(localUpdatesText));
+        return {
+          updatedCount: 0,
+          mappingUpdatedAt: current.updatedAt,
+        };
+      }
+
+      const { nextText, addedEntries } = appendEpisodeJsonlText(
+        localUpdatesText,
+        incomingList,
+        baseIds
+      );
+      if (addedEntries.length === 0) {
+        const current = buildCatalogMapping(seed, baseEntries, parseEpisodeJsonl(localUpdatesText));
+        return {
+          updatedCount: 0,
+          mappingUpdatedAt: current.updatedAt,
+        };
+      }
+
+      await writeUpdatesAtomic(nextText);
+
+      const finalMapping = buildCatalogMapping(seed, baseEntries, parseEpisodeJsonl(nextText));
+
+      return {
+        updatedCount: addedEntries.length,
+        mappingUpdatedAt: finalMapping.updatedAt,
+      };
+    };
+
+    const resultPromise = mutationChain.then(run, run);
+    mutationChain = resultPromise.then(
+      () => undefined,
+      () => undefined
+    );
+    return resultPromise;
+  }
+
+  return {
+    invalidateMappingHttpCache,
+    readMappingFile,
+    getCachedMappingHttpPayloads,
+    mergeMappingEntriesAtomic,
+  };
 }
 
-export async function readMappingFile(): Promise<CatalogMappingFile> {
-  await ensureRemoteUpdatesSynced();
-  const [{ seed, baseEntries }, localUpdatesText] = await Promise.all([
-    loadBaseCatalog(),
-    readTextIfExists(UPDATES_EPISODES_PATH),
-  ]);
-  const updateEntries = parseEpisodeJsonl(localUpdatesText);
-  return buildCatalogMapping(seed, baseEntries, updateEntries);
+const defaultStore = createMappingStore();
+
+export function invalidateMappingHttpCache(): void {
+  defaultStore.invalidateMappingHttpCache();
+}
+
+export function readMappingFile(): Promise<CatalogMappingFile> {
+  return defaultStore.readMappingFile();
 }
 
 /**
@@ -218,55 +398,8 @@ export async function readMappingFile(): Promise<CatalogMappingFile> {
  * JSONL files are immutable per container revision, so this hits memory with zero disk
  * I/O, JSON serialization, or gzip CPU after startup.
  */
-export async function getCachedMappingHttpPayloads(): Promise<MappingHttpPayloads> {
-  const syncConfig = getGitHubMappingSyncConfig();
-  const isImmutableProd = process.env.NODE_ENV === 'production' && !syncConfig.readEnabled;
-
-  if (isImmutableProd && httpPayloadCache) {
-    return httpPayloadCache.payloads;
-  }
-
-  if (syncConfig.readEnabled) {
-    await ensureRemoteUpdatesSynced();
-  }
-
-  const signature = isImmutableProd ? 'prod-immutable' : await getUpdatesFileSignature();
-  if (httpPayloadCache && httpPayloadCache.signature === signature) {
-    return httpPayloadCache.payloads;
-  }
-
-  if (!httpPayloadBuildInFlight) {
-    httpPayloadBuildInFlight = (async () => {
-      try {
-        const [{ seed, baseEntries }, localUpdatesText] = await Promise.all([
-          loadBaseCatalog(),
-          readTextIfExists(UPDATES_EPISODES_PATH),
-        ]);
-        const updateEntries = parseEpisodeJsonl(localUpdatesText);
-        const mapping = buildCatalogMapping(seed, baseEntries, updateEntries);
-        const episodeCount = Object.keys(mapping.episodes).length;
-        const mappingPayload = buildCompressedPayload(JSON.stringify(mapping));
-        const metaPayload = buildCompressedPayload(
-          JSON.stringify({
-            updatedAt: mapping.updatedAt,
-            episodeCount,
-          })
-        );
-        const payloads: MappingHttpPayloads = {
-          mappingPayload,
-          metaPayload,
-          updatedAt: mapping.updatedAt,
-          episodeCount,
-        };
-        httpPayloadCache = { signature, payloads };
-        return payloads;
-      } finally {
-        httpPayloadBuildInFlight = null;
-      }
-    })();
-  }
-
-  return httpPayloadBuildInFlight;
+export function getCachedMappingHttpPayloads(): Promise<MappingHttpPayloads> {
+  return defaultStore.getCachedMappingHttpPayloads();
 }
 
 /**
@@ -277,52 +410,5 @@ export async function getCachedMappingHttpPayloads(): Promise<MappingHttpPayload
 export function mergeMappingEntriesAtomic(
   newEntries: Record<string, EpisodeMappingEntry>
 ): Promise<{ updatedCount: number; mappingUpdatedAt: string }> {
-  const run = async () => {
-    const { seed, baseEntries, baseIds } = await loadBaseCatalog();
-    const incomingList = Object.values(newEntries);
-    const localUpdatesText = await readTextIfExists(UPDATES_EPISODES_PATH);
-
-    if (incomingList.length === 0) {
-      const current = buildCatalogMapping(seed, baseEntries, parseEpisodeJsonl(localUpdatesText));
-      return {
-        updatedCount: 0,
-        mappingUpdatedAt: current.updatedAt,
-      };
-    }
-
-    const { addedEntries } = appendEpisodeJsonlText(localUpdatesText, incomingList, baseIds);
-    if (addedEntries.length === 0) {
-      const current = buildCatalogMapping(seed, baseEntries, parseEpisodeJsonl(localUpdatesText));
-      return {
-        updatedCount: 0,
-        mappingUpdatedAt: current.updatedAt,
-      };
-    }
-
-    await fs.mkdir(DATA_DIR, { recursive: true });
-    const needsLeadingNewline =
-      localUpdatesText.length > 0 && !localUpdatesText.endsWith('\n');
-    const chunk = `${needsLeadingNewline ? '\n' : ''}${serializeEpisodeJsonl(addedEntries)}`;
-    await fs.appendFile(UPDATES_EPISODES_PATH, chunk, 'utf8');
-    invalidateMappingHttpCache();
-
-    const finalUpdatesText = await readTextIfExists(UPDATES_EPISODES_PATH);
-    const finalMapping = buildCatalogMapping(
-      seed,
-      baseEntries,
-      parseEpisodeJsonl(finalUpdatesText)
-    );
-
-    return {
-      updatedCount: addedEntries.length,
-      mappingUpdatedAt: finalMapping.updatedAt,
-    };
-  };
-
-  const resultPromise = mutationChain.then(run, run);
-  mutationChain = resultPromise.then(
-    () => undefined,
-    () => undefined
-  );
-  return resultPromise;
+  return defaultStore.mergeMappingEntriesAtomic(newEntries);
 }

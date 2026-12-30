@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import type { SleepTimerOption } from '../types/podcast';
 import {
+  SLEEP_MIN_FADE_VOLUME,
   evaluateSleepTimerClock,
   pauseSleepTimerClock,
   resumeSleepTimerClock,
@@ -8,6 +9,17 @@ import {
 } from '../lib/sleepTimer';
 
 const TIMER_POLL_INTERVAL_MS = 500;
+
+export function resolveSleepTimerPlaybackVolume(
+  clock: SleepTimerClock | null,
+  nowMs: number
+): number {
+  if (!clock) return 1;
+  const activeClock =
+    clock.playingSinceMs !== null ? clock : resumeSleepTimerClock(clock, nowMs);
+  const snapshot = evaluateSleepTimerClock(activeClock, nowMs);
+  return snapshot.expired ? SLEEP_MIN_FADE_VOLUME : snapshot.targetVolume;
+}
 
 /**
  * Manages the bedtime sleep timer with wall-clock accuracy and a gentle 15-second
@@ -59,6 +71,11 @@ export function useSleepTimer(
     }
   }, [audioRef]);
 
+  const getTargetPlaybackVolume = useCallback(
+    () => resolveSleepTimerPlaybackVolume(clockRef.current, Date.now()),
+    []
+  );
+
   const handleAudioPlay = useCallback(() => {
     if (!clockRef.current) return;
     clockRef.current = resumeSleepTimerClock(clockRef.current, Date.now());
@@ -84,12 +101,14 @@ export function useSleepTimer(
       clockRef.current = null;
       lastReportedSecRef.current = null;
       setSleepRemainingSec(null);
+      if (audioRef.current) audioRef.current.volume = 1;
       return;
     }
 
     const totalMs = sleepTimerMode * 60 * 1000;
     const now = Date.now();
     const audio = audioRef.current;
+    if (audio) audio.volume = 1;
     const currentlyPlaying = Boolean(
       isPlayingRef.current || (audio && !audio.paused && !audio.ended)
     );
@@ -123,6 +142,7 @@ export function useSleepTimer(
     sleepRemainingSec,
     setSleepRemainingSec,
     evaluateSleepTimer: evaluateNow,
+    getTargetPlaybackVolume,
     handleAudioPlay,
     handleAudioPause,
   };

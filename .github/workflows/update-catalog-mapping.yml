@@ -11,9 +11,12 @@ concurrency:
   group: update-catalog-mapping
   cancel-in-progress: false
 
+permissions: {}
+
 jobs:
   sync-mapping:
     name: Classify New Episodes & Check Public Feeds
+    if: github.event_name != 'schedule' || github.repository == 'uflo00/Sleep-with-me'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -23,12 +26,12 @@ jobs:
       public_feeds_changed: ${{ steps.public_feeds.outputs.changed }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 1
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -54,9 +57,13 @@ jobs:
           SWM_GBBO_FEED_URL: ${{ secrets.SWM_GBBO_FEED_URL }}
         run: npm run sync-mapping
 
+      - name: Validate catalog data before committing
+        run: npm run validate-catalog
+
       - name: Commit and push appended catalog updates
         id: commit
         run: |
+          set -euo pipefail
           if git diff --quiet data/catalog-updates.jsonl; then
             echo "No new catalog mapping lines to commit."
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -84,7 +91,13 @@ jobs:
     uses: ./.github/workflows/deploy-staging.yml
     with:
       ref: ${{ needs.sync-mapping.outputs.sha }}
-    secrets: inherit
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SWM_FULL_FEED_URL: ${{ secrets.SWM_FULL_FEED_URL }}
+      SWM_BONUS_FEED_URL: ${{ secrets.SWM_BONUS_FEED_URL }}
+      SWM_STORY_FEED_URL: ${{ secrets.SWM_STORY_FEED_URL }}
+      SWM_ALLNIGHT_FEED_URL: ${{ secrets.SWM_ALLNIGHT_FEED_URL }}
 
   deploy-production:
     name: Deploy Updated Catalog to Production
@@ -97,7 +110,11 @@ jobs:
     with:
       code_ref: production
       data_ref: ${{ needs.sync-mapping.outputs.sha }}
-    secrets: inherit
+    secrets:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+      GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
 
   deploy-static:
     name: Deploy Updated Static CDN (Cloudflare Pages)
@@ -110,4 +127,10 @@ jobs:
     with:
       code_ref: production
       data_ref: ${{ needs.sync-mapping.outputs.sha }}
-    secrets: inherit
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SWM_FULL_FEED_URL: ${{ secrets.SWM_FULL_FEED_URL }}
+      SWM_BONUS_FEED_URL: ${{ secrets.SWM_BONUS_FEED_URL }}
+      SWM_STORY_FEED_URL: ${{ secrets.SWM_STORY_FEED_URL }}
+      SWM_ALLNIGHT_FEED_URL: ${{ secrets.SWM_ALLNIGHT_FEED_URL }}

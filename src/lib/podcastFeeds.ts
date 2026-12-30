@@ -366,8 +366,11 @@ export function buildSeriesFeedUrl(options: BuildSeriesFeedUrlOptions): string |
   return `${cleanOrigin}/feeds/plus/${fileName}?${params.toString()}`;
 }
 
+const ILLEGAL_XML_CONTROL_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F]/g;
+
 export function escapeXml(value: string): string {
   return value
+    .replace(ILLEGAL_XML_CONTROL_RE, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -486,6 +489,107 @@ export interface HydratePlusFeedError {
 
 const TEMPLATE_META_RE = /<!--swm:meta\s+hash=([a-z0-9]+)(?:\s+prefixes=([^\s>]*))?\s*-->/i;
 const TEMPLATE_ITEM_RE = /<!--swm:slot=(full|bonus|story|all_night)-->([\s\S]*?)<!--\/swm-->/g;
+const ENCLOSURE_TAG_RE = /<enclosure[ \t\n\r][^<>]*>/gi;
+const ATOM_LINK_TAG_RE = /<atom:link[ \t\n\r][^<>]*>/gi;
+
+function isXmlWhitespace(ch: string): boolean {
+  return ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r';
+}
+
+function isXmlNameStartChar(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  if (code >= 0x80) {
+    return !/\s/.test(ch);
+  }
+  return (
+    (code >= 65 && code <= 90) || // A-Z
+    (code >= 97 && code <= 122) || // a-z
+    ch === '_' ||
+    ch === ':'
+  );
+}
+
+function isXmlNameChar(ch: string): boolean {
+  const code = ch.charCodeAt(0);
+  return (
+    isXmlNameStartChar(ch) ||
+    (code >= 48 && code <= 57) || // 0-9
+    ch === '-' ||
+    ch === '.'
+  );
+}
+
+function rewriteXmlTagAttributes(
+  tag: string,
+  tagNameLength: number,
+  rewriteAttrValue: (attrNameLower: string, attrValue: string) => string | null
+): string {
+  const end = tag.length - 1;
+  let i = tagNameLength;
+  let lastEmitted = 0;
+  let out = '';
+
+  while (i < end) {
+    const wsStart = i;
+    while (i < end && isXmlWhitespace(tag[i])) i++;
+    if (i >= end || tag[i] === '/' || tag[i] === '>') break;
+    if (i === wsStart) break;
+    if (!isXmlNameStartChar(tag[i])) break;
+
+    const nameStart = i;
+    i++;
+    while (i < end && isXmlNameChar(tag[i])) i++;
+    const attrName = tag.slice(nameStart, i);
+
+    const afterName = i;
+    while (i < end && isXmlWhitespace(tag[i])) i++;
+    if (i >= end) break;
+
+    if (tag[i] !== '=') {
+      if (i > afterName) {
+        i = afterName;
+        continue;
+      }
+      break;
+    }
+
+    i++;
+    const afterEq = i;
+    while (i < end && isXmlWhitespace(tag[i])) i++;
+    if (i >= end) break;
+
+    const quote = tag[i];
+    if (quote === '"' || quote === "'") {
+      const valueStart = i + 1;
+      const closeIdx = tag.indexOf(quote, valueStart);
+      if (closeIdx === -1 || closeIdx >= end) break;
+
+      const attrValue = tag.slice(valueStart, closeIdx);
+      const replacement = rewriteAttrValue(attrName.toLowerCase(), attrValue);
+      if (replacement !== null && replacement !== attrValue) {
+        out += tag.slice(lastEmitted, valueStart) + replacement;
+        lastEmitted = closeIdx;
+      }
+
+      i = closeIdx + 1;
+    } else if (i > afterEq) {
+      i = afterEq;
+      continue;
+    } else {
+      let sawQuote = false;
+      while (i < end && !isXmlWhitespace(tag[i])) {
+        if (tag[i] === '"' || tag[i] === "'") {
+          sawQuote = true;
+          break;
+        }
+        i++;
+      }
+      if (sawQuote) break;
+    }
+  }
+
+  return lastEmitted === 0 ? tag : out + tag.slice(lastEmitted);
+}
 
 function parseTemplateDefaultPrefixes(raw: string | undefined): Partial<Record<PlusFeedSlot, string>> {
   const result: Partial<Record<PlusFeedSlot, string>> = {};
@@ -501,6 +605,50 @@ function parseTemplateDefaultPrefixes(raw: string | undefined): Partial<Record<P
     }
   }
   return result;
+}
+
+function canonicalizePlusSelfUrl(
+  canonicalSelfUrl: string,
+  tokens: Partial<Record<PlusFeedSlot, string>>,
+  prefixOverrides: Partial<Record<PlusFeedSlot, string>>
+): string {
+  const trimmed = canonicalSelfUrl.trim();
+  if (!trimmed) return '';
+
+  const canonicalParams = new URLSearchParams();
+  for (const slot of PLUS_FEED_SLOTS) {
+    const token = tokens[slot];
+    if (token) canonicalParams.set(PLUS_SLOT_QUERY_PARAM[slot], token);
+    const prefix = prefixOverrides[slot];
+    if (prefix) canonicalParams.set(PLUS_SLOT_PREFIX_PARAM[slot], prefix);
+  }
+  const queryString = canonicalParams.toString();
+
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    try {
+      const parsed = new URL(trimmed, 'https://placeholder.invalid');
+      if (parsed.origin !== 'https://placeholder.invalid') {
+        return '';
+      }
+      return `${parsed.pathname}${queryString ? `?${queryString}` : ''}`;
+    } catch {
+      return '';
+    }
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    parsed.username = '';
+    parsed.password = '';
+    parsed.hash = '';
+    parsed.search = queryString;
+    return parsed.toString();
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -577,9 +725,16 @@ export function hydratePlusFeedTemplate(
       if (!token || !prefix) return '';
       keptCount++;
       const slotUpper = slot.toUpperCase();
-      return itemXml
-        .replaceAll(`{{TOKEN_${slotUpper}}}`, token)
-        .replaceAll(`{{PREFIX_${slotUpper}}}`, prefix);
+      const tokenPlaceholder = `{{TOKEN_${slotUpper}}}`;
+      const prefixPlaceholder = `{{PREFIX_${slotUpper}}}`;
+      return itemXml.replace(ENCLOSURE_TAG_RE, (tag: string) =>
+        rewriteXmlTagAttributes(tag, '<enclosure'.length, (attrName, attrValue) => {
+          if (attrName !== 'url') return null;
+          return attrValue
+            .replaceAll(tokenPlaceholder, () => token)
+            .replaceAll(prefixPlaceholder, () => prefix);
+        })
+      );
     }
   );
 
@@ -592,7 +747,14 @@ export function hydratePlusFeedTemplate(
     };
   }
 
-  hydrated = hydrated.replaceAll('{{SELF_URL}}', escapeXml(canonicalSelfUrl));
+  const safeSelfUrl = canonicalizePlusSelfUrl(canonicalSelfUrl, tokens, prefixOverrides);
+  const escapedSelfUrl = escapeXml(safeSelfUrl);
+  hydrated = hydrated.replace(ATOM_LINK_TAG_RE, (tag: string) =>
+    rewriteXmlTagAttributes(tag, '<atom:link'.length, (attrName, attrValue) => {
+      if (attrName !== 'href' || attrValue !== '{{SELF_URL}}') return null;
+      return escapedSelfUrl;
+    })
+  );
   // Collapse blank lines left by omitted optional slot blocks
   hydrated = hydrated.replace(/\n{3,}/g, '\n\n');
 

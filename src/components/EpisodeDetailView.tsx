@@ -16,15 +16,20 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import type {
-  AudioCut,
-  CutKind,
-  DownloadJobState,
-  OfflineDownloadMeta,
-  ProgressEntry,
-  UnifiedEpisode,
+import {
+  CUT_KINDS,
+  type AudioCut,
+  type CutKind,
+  type DownloadJobState,
+  type OfflineDownloadMeta,
+  type ProgressEntry,
+  type UnifiedEpisode,
 } from '../types/podcast';
-import { getEpisodeListenCount, getEpisodeProgressSummary } from '../lib/episodeProgress';
+import {
+  getEpisodeListenCount,
+  getEpisodeProgressSummary,
+  getProgressKey,
+} from '../lib/episodeProgress';
 import {
   formatBytes,
   formatCompactSeasonEpisodeLabel,
@@ -200,6 +205,25 @@ export function EpisodeDetailView({
     }
   };
 
+  const handleResetHistory = () => {
+    if (!onDismissProgress) return;
+    const cutsToClear = new Set<CutKind>();
+    for (const cutKind of CUT_KINDS) {
+      if (
+        progressMap[getProgressKey(episode.id, cutKind)] ||
+        (isCurrentEp && activeCutKind === cutKind)
+      ) {
+        cutsToClear.add(cutKind);
+      }
+    }
+    if (cutsToClear.size === 0) {
+      cutsToClear.add(targetCut);
+    }
+    for (const cutKind of cutsToClear) {
+      onDismissProgress(episode.id, cutKind);
+    }
+  };
+
   return (
     <section aria-label="Episode details" className="mx-auto max-w-3xl space-y-5">
       {/* Quiet Top Bar */}
@@ -328,7 +352,7 @@ export function EpisodeDetailView({
                   {showSubSeries ? ` · ${episode.subSeries}` : ''}
                 </span>
                 <ChevronRight
-                  className="h-3.5 w-3.5 shrink-0 text-[#7D7496] transition-transform group-hover:translate-x-0.5 group-hover:text-[#ECE8F6]"
+                  className="h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-[#ECE8F6]"
                   aria-hidden="true"
                 />
               </button>
@@ -498,7 +522,7 @@ export function EpisodeDetailView({
               {(isInProgress || listenCount > 0) && onDismissProgress && (
                 <button
                   type="button"
-                  onClick={() => onDismissProgress(episode.id, targetCut)}
+                  onClick={handleResetHistory}
                   className="inline-flex min-h-[30px] items-center gap-1 rounded-lg px-1.5 py-1 transition-colors hover:bg-[#19152B] hover:text-[#ECE8F6] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9]"
                 >
                   <X className="h-3.5 w-3.5" />

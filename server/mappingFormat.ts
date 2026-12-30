@@ -1,7 +1,9 @@
-import type {
-  CatalogMappingFile,
-  EpisodeMappingEntry,
-  FeedKind,
+import {
+  isSeriesCategoryId,
+  type CatalogMappingFile,
+  type EpisodeMappingEntry,
+  type EpisodeType,
+  type FeedKind,
 } from '../src/types/podcast.ts';
 
 export type CatalogTaxonomy = CatalogMappingFile['taxonomy'];
@@ -12,10 +14,26 @@ export interface CatalogTaxonomyFile {
   taxonomy: CatalogTaxonomy;
 }
 
-const VALID_FEEDS = new Set<FeedKind>(['full', 'bonus', 'story', 'all_night']);
+export interface ParseEpisodeJsonlOptions {
+  /** Throw on the first malformed JSON or schema-invalid line instead of skipping. Default: false. */
+  strict?: boolean;
+  /** Optional source filename/label for diagnostic warnings/errors. */
+  sourceLabel?: string;
+  /** Optional callback invoked for each malformed or schema-invalid line (1-based lineNumber). */
+  onInvalidLine?: (info: { lineNumber: number; reason: string; rawLine: string }) => void;
+}
 
-function isValidEpisodeMappingEntry(value: unknown): value is EpisodeMappingEntry {
-  if (!value || typeof value !== 'object') return false;
+const VALID_FEEDS = new Set<FeedKind>(['full', 'bonus', 'story', 'all_night']);
+const VALID_EPISODE_TYPES = new Set<EpisodeType>([
+  'main',
+  'bonus',
+  'story_exclusive',
+  'all_night',
+  'announcement',
+]);
+
+export function isValidEpisodeMappingEntry(value: unknown): value is EpisodeMappingEntry {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const obj = value as Partial<EpisodeMappingEntry>;
   return (
     typeof obj.id === 'string' &&
@@ -23,30 +41,59 @@ function isValidEpisodeMappingEntry(value: unknown): value is EpisodeMappingEntr
     typeof obj.feed === 'string' &&
     VALID_FEEDS.has(obj.feed as FeedKind) &&
     typeof obj.rawTitle === 'string' &&
+    obj.rawTitle.trim().length > 0 &&
     typeof obj.displayTitle === 'string' &&
+    obj.displayTitle.trim().length > 0 &&
     typeof obj.category === 'string' &&
+    isSeriesCategoryId(obj.category) &&
     typeof obj.series === 'string' &&
-    typeof obj.episodeType === 'string'
+    obj.series.trim().length > 0 &&
+    typeof obj.episodeType === 'string' &&
+    VALID_EPISODE_TYPES.has(obj.episodeType as EpisodeType)
   );
 }
 
 /**
  * Parses newline-delimited JSON (`.jsonl`) episode mapping lines.
- * Blank lines and malformed trailing lines are ignored defensively.
+ * By default skips malformed or schema-invalid lines with a diagnostic warning;
+ * pass `{ strict: true }` or `{ onInvalidLine }` for custom handling.
  */
-export function parseEpisodeJsonl(text: string): EpisodeMappingEntry[] {
+export function parseEpisodeJsonl(
+  text: string,
+  options?: ParseEpisodeJsonlOptions
+): EpisodeMappingEntry[] {
   if (!text) return [];
   const entries: EpisodeMappingEntry[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
+  const lines = text.split(/\r?\n/);
+  const prefix = options?.sourceLabel ? `${options.sourceLabel}:` : 'line ';
+
+  const reportInvalid = (lineNumber: number, reason: string, rawLine: string) => {
+    if (options?.strict) {
+      throw new Error(`Corrupt episode JSONL at ${prefix}${lineNumber}: ${reason}`);
+    }
+    if (options?.onInvalidLine) {
+      options.onInvalidLine({ lineNumber, reason, rawLine });
+    } else {
+      console.warn(`[mappingFormat] Skipping corrupt JSONL at ${prefix}${lineNumber}: ${reason}`);
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
     if (!line) continue;
+    const lineNumber = i + 1;
+    let parsed: unknown;
     try {
-      const parsed: unknown = JSON.parse(line);
-      if (isValidEpisodeMappingEntry(parsed)) {
-        entries.push(parsed);
-      }
-    } catch {
-      // Ignore malformed lines defensively
+      parsed = JSON.parse(line);
+    } catch (err) {
+      const reason = `invalid JSON (${err instanceof Error ? err.message : String(err)})`;
+      reportInvalid(lineNumber, reason, line);
+      continue;
+    }
+    if (isValidEpisodeMappingEntry(parsed)) {
+      entries.push(parsed);
+    } else {
+      reportInvalid(lineNumber, 'invalid episode mapping entry', line);
     }
   }
   return entries;

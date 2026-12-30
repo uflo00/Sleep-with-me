@@ -7,7 +7,7 @@
 - [ ] `npm run lint`
 - [ ] `npm run validate-catalog`
 - [ ] `npm test`
-- [ ] `npm run build && npm run build:server`
+- [ ] `npm run build && npm run build:static-api -- --skip-feeds && npm run build:server`
 
 ## Privacy & Licensing Checklist
 

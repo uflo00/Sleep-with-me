@@ -1,4 +1,7 @@
-const CACHE_VERSION = 'swm-pwa-v7';
+const CACHE_PREFIX = 'swm-pwa-v8';
+const BUILD_HASH = '';
+const CACHE_VERSION = BUILD_HASH ? `${CACHE_PREFIX}-${BUILD_HASH}` : CACHE_PREFIX;
+const PRECACHE_ASSETS = [];
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -9,11 +12,57 @@ const SHELL_URLS = [
   '/icons/apple-touch-icon.png',
 ];
 
+function extractAssetUrlsFromHtml(html) {
+  const urls = [];
+  const regex = /(?:src|href)=(["'])(\/assets\/[^"'#]+)(?:#[^"']*)?\1/g;
+  let match;
+  while ((match = regex.exec(html)) !== null) {
+    urls.push(match[2]);
+  }
+  return urls;
+}
+
+async function precacheShellAndAssets() {
+  const cache = await caches.open(CACHE_VERSION);
+  const urlsToCache = new Set(SHELL_URLS);
+  for (const assetUrl of PRECACHE_ASSETS) {
+    urlsToCache.add(assetUrl);
+  }
+
+  let htmlText = '';
+  try {
+    const rootRes = await fetch('/', { cache: 'reload' });
+    if (rootRes && rootRes.ok && rootRes.type === 'basic') {
+      const copy = rootRes.clone();
+      await cache.put('/', copy);
+      urlsToCache.delete('/');
+      if (PRECACHE_ASSETS.length === 0) {
+        htmlText = await rootRes.text();
+      }
+    }
+  } catch {
+    // Continue best-effort for remaining precache URLs
+  }
+
+  if (PRECACHE_ASSETS.length === 0 && htmlText) {
+    for (const assetUrl of extractAssetUrlsFromHtml(htmlText)) {
+      urlsToCache.add(assetUrl);
+    }
+  }
+
+  await Promise.allSettled(
+    Array.from(urlsToCache).map(async (url) => {
+      const res = await fetch(url);
+      if (res && res.ok && res.type === 'basic') {
+        await cache.put(url, res);
+      }
+    })
+  );
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_VERSION)
-      .then((cache) => cache.addAll(SHELL_URLS))
+    precacheShellAndAssets()
       .then(() => self.skipWaiting())
       .catch(() => self.skipWaiting())
   );
@@ -55,39 +104,59 @@ self.addEventListener('fetch', (event) => {
 
   // Navigation requests: network-first so new deploys appear immediately, falling back to cached shell offline
   if (request.mode === 'navigate') {
-    event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put('/', copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cached = await caches.match('/');
-          return cached || Response.error();
-        })
-    );
+    let cacheWritePromise = Promise.resolve();
+    const navPromise = fetch(request)
+      .then((response) => {
+        const contentType = (response?.headers?.get('content-type') || '').toLowerCase();
+        if (
+          response &&
+          response.ok &&
+          response.type === 'basic' &&
+          contentType.includes('text/html')
+        ) {
+          const copy = response.clone();
+          cacheWritePromise = caches
+            .open(CACHE_VERSION)
+            .then((cache) => cache.put('/', copy))
+            .catch(() => {});
+        }
+        return response;
+      })
+      .catch(async () => {
+        const cache = await caches.open(CACHE_VERSION);
+        const cached = await cache.match('/');
+        return cached || Response.error();
+      });
+
+    event.respondWith(navPromise);
+    event.waitUntil(navPromise.then(() => cacheWritePromise));
     return;
   }
 
   // Content-hashed Vite build bundles are immutable: pure cache-first avoids redundant network fetches
   if (url.pathname.startsWith('/assets/')) {
-    event.respondWith(
-      caches.match(request).then((cached) => {
+    let cacheWritePromise = Promise.resolve();
+    const assetPromise = caches
+      .open(CACHE_VERSION)
+      .then((cache) => cache.match(request))
+      .then((cached) => {
         if (cached) return cached;
         return fetch(request)
           .then((response) => {
             if (response && response.ok && response.type === 'basic') {
               const copy = response.clone();
-              caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy)).catch(() => {});
+              cacheWritePromise = caches
+                .open(CACHE_VERSION)
+                .then((cache) => cache.put(request, copy))
+                .catch(() => {});
             }
             return response;
           })
           .catch(() => Response.error());
-      })
-    );
+      });
+
+    event.respondWith(assetPromise);
+    event.waitUntil(assetPromise.then(() => cacheWritePromise));
     return;
   }
 
@@ -100,19 +169,27 @@ self.addEventListener('fetch', (event) => {
 
   if (!isRevalidatingAsset) return;
 
-  event.respondWith(
-    caches.match(request).then((cached) => {
-      const networkFetch = fetch(request)
-        .then((response) => {
-          if (response && response.ok && response.type === 'basic') {
-            const copy = response.clone();
-            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy)).catch(() => {});
-          }
-          return response;
-        })
-        .catch(() => cached || Response.error());
+  const cacheOpen = caches.open(CACHE_VERSION);
+  const cachedPromise = cacheOpen.then((cache) => cache.match(request));
+  let cacheWritePromise = Promise.resolve();
+  const networkPromise = fetch(request)
+    .then((response) => {
+      if (response && response.ok && response.type === 'basic') {
+        const copy = response.clone();
+        cacheWritePromise = cacheOpen
+          .then((cache) => cache.put(request, copy))
+          .catch(() => {});
+      }
+      return response;
+    })
+    .catch(() => null);
 
-      return cached || networkFetch;
+  event.waitUntil(networkPromise.then(() => cacheWritePromise));
+  event.respondWith(
+    cachedPromise.then(async (cached) => {
+      if (cached) return cached;
+      const fresh = await networkPromise;
+      return fresh || Response.error();
     })
   );
 });

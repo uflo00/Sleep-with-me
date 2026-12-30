@@ -13,8 +13,33 @@ const META_STORE = 'meta';
 const AUDIO_STORE = 'audio';
 const OPFS_DIR_NAME = 'swm-offline-audio';
 const PREFS_STORAGE_KEY = 'swm_offline_prefs_v1';
+const EMPTY_AUDIO_ERROR_MSG = 'Downloaded audio file was empty (0 bytes).';
 
 let offlineDbPromise: Promise<IDBDatabase> | null = null;
+let opfsWritableSupportPromise: Promise<boolean> | null = null;
+
+function createAbortError(signal?: AbortSignal): unknown {
+  if (signal && 'reason' in signal && signal.reason !== undefined) {
+    return signal.reason;
+  }
+  if (typeof DOMException === 'function') {
+    return new DOMException('Offline download aborted', 'AbortError');
+  }
+  const err = new Error('Offline download aborted');
+  err.name = 'AbortError';
+  return err;
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw createAbortError(signal);
+  }
+}
+
+export function resetOfflineStorageForTests(): void {
+  offlineDbPromise = null;
+  opfsWritableSupportPromise = null;
+}
 
 function openOfflineDb(): Promise<IDBDatabase> {
   if (offlineDbPromise) return offlineDbPromise;
@@ -90,25 +115,48 @@ async function getOpfsAudioDir(): Promise<FileSystemDirectoryHandle | null> {
   }
 }
 
+function detectOpfsWritableSupport(dir: FileSystemDirectoryHandle): Promise<boolean> {
+  if (!opfsWritableSupportPromise) {
+    opfsWritableSupportPromise = (async () => {
+      const probeName = `.probe_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      try {
+        const probe = await dir.getFileHandle(probeName, { create: true });
+        const supported = typeof probe.createWritable === 'function';
+        await dir.removeEntry(probeName).catch(() => {});
+        return supported;
+      } catch {
+        await dir.removeEntry(probeName).catch(() => {});
+        return false;
+      }
+    })();
+  }
+  return opfsWritableSupportPromise;
+}
+
 async function tryWriteStreamToOpfs(
   key: string,
   body: ReadableStream<Uint8Array>,
-  onProgress?: (receivedBytes: number) => void
+  onProgress?: (receivedBytes: number) => void,
+  signal?: AbortSignal
 ): Promise<{ sizeBytes: number } | null> {
+  throwIfAborted(signal);
   const dir = await getOpfsAudioDir();
   if (!dir) return null;
+  throwIfAborted(signal);
 
   const filename = keyToOpfsFilename(key);
   let fileHandle: FileSystemFileHandle;
   try {
     fileHandle = await dir.getFileHandle(filename, { create: true });
   } catch {
+    if (signal?.aborted) throw createAbortError(signal);
     return null;
   }
 
   // Older Safari exposes OPFS handles on the main thread without createWritable(); fall back to IDB cleanly
   if (typeof fileHandle.createWritable !== 'function') {
     await dir.removeEntry(filename).catch(() => {});
+    throwIfAborted(signal);
     return null;
   }
 
@@ -117,14 +165,22 @@ async function tryWriteStreamToOpfs(
     writable = await fileHandle.createWritable();
   } catch {
     await dir.removeEntry(filename).catch(() => {});
+    if (signal?.aborted) throw createAbortError(signal);
     return null;
   }
 
   const reader = body.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
   let receivedBytes = 0;
   try {
     while (true) {
+      throwIfAborted(signal);
       const { done, value } = await reader.read();
+      throwIfAborted(signal);
       if (done) break;
       if (value && value.byteLength > 0) {
         const chunk = new Uint8Array(new ArrayBuffer(value.byteLength));
@@ -134,9 +190,15 @@ async function tryWriteStreamToOpfs(
         onProgress?.(receivedBytes);
       }
     }
+    throwIfAborted(signal);
+    if (receivedBytes <= 0) {
+      throw new Error(EMPTY_AUDIO_ERROR_MSG);
+    }
     await writable.close();
+    throwIfAborted(signal);
     return { sizeBytes: receivedBytes };
   } catch (err) {
+    await reader.cancel().catch(() => {});
     try {
       await writable.abort();
     } catch {
@@ -145,6 +207,7 @@ async function tryWriteStreamToOpfs(
     await dir.removeEntry(filename).catch(() => {});
     throw err;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     reader.releaseLock();
   }
 }
@@ -160,8 +223,10 @@ type OpfsWorkerResponse =
 async function tryWriteStreamToOpfsViaWorker(
   key: string,
   body: ReadableStream<Uint8Array>,
-  onProgress?: (receivedBytes: number) => void
+  onProgress?: (receivedBytes: number) => void,
+  signal?: AbortSignal
 ): Promise<{ sizeBytes: number } | null> {
+  throwIfAborted(signal);
   if (typeof Worker === 'undefined') return null;
 
   let worker: Worker;
@@ -175,76 +240,162 @@ async function tryWriteStreamToOpfsViaWorker(
 
   const sendAndAwait = (
     payload: Record<string, unknown>,
-    transfer: Transferable[] = []
+    transfer: Transferable[] = [],
+    options?: {
+      abortSignal?: AbortSignal;
+      timeoutMs?: number;
+      expectedTypes?: ReadonlyArray<OpfsWorkerResponse['type']>;
+    }
   ): Promise<OpfsWorkerResponse> =>
     new Promise<OpfsWorkerResponse>((resolve, reject) => {
+      if (options?.abortSignal?.aborted) {
+        reject(createAbortError(options.abortSignal));
+        return;
+      }
+
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        worker.removeEventListener('message', handleMessage);
+        worker.removeEventListener('error', handleError);
+        options?.abortSignal?.removeEventListener('abort', handleAbort);
+      };
       const handleMessage = (event: MessageEvent<OpfsWorkerResponse>) => {
+        const data = event.data;
+        if (options?.expectedTypes && (!data || !options.expectedTypes.includes(data.type))) {
+          return;
+        }
         cleanup();
-        resolve(event.data);
+        resolve(data);
       };
       const handleError = (event: ErrorEvent) => {
         cleanup();
         reject(new Error(event.message || 'OPFS worker failed.'));
       };
-      const cleanup = () => {
-        worker.removeEventListener('message', handleMessage);
-        worker.removeEventListener('error', handleError);
+      const handleAbort = () => {
+        cleanup();
+        reject(createAbortError(options?.abortSignal));
       };
+
       worker.addEventListener('message', handleMessage);
       worker.addEventListener('error', handleError);
+      options?.abortSignal?.addEventListener('abort', handleAbort, { once: true });
+      if (options?.timeoutMs && options.timeoutMs > 0) {
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('OPFS worker operation timed out.'));
+        }, options.timeoutMs);
+      }
       worker.postMessage(payload, transfer);
     });
 
   try {
-    const openRes = await sendAndAwait({
-      type: 'open',
-      dirName: OPFS_DIR_NAME,
-      filename,
-    });
+    const openRes = await sendAndAwait(
+      {
+        type: 'open',
+        dirName: OPFS_DIR_NAME,
+        filename,
+      },
+      [],
+      { abortSignal: signal, expectedTypes: ['opened', 'unsupported', 'error'] }
+    );
     if (openRes.type !== 'opened') {
       worker.terminate();
+      if (signal?.aborted) {
+        await deleteOpfsFile(key);
+        throw createAbortError(signal);
+      }
       return null;
     }
   } catch {
+    if (signal?.aborted) {
+      try {
+        await sendAndAwait({ type: 'abort' }, [], {
+          timeoutMs: 1500,
+          expectedTypes: ['aborted', 'error'],
+        });
+      } catch {
+        // ignore abort cleanup failure
+      }
+      worker.terminate();
+      await deleteOpfsFile(key);
+      throw createAbortError(signal);
+    }
     worker.terminate();
     return null;
   }
 
   const reader = body.getReader();
+  const onAbort = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  let receivedBytes = 0;
   try {
     while (true) {
+      throwIfAborted(signal);
       const { done, value } = await reader.read();
+      throwIfAborted(signal);
       if (done) break;
       if (value && value.byteLength > 0) {
         const buffer = new ArrayBuffer(value.byteLength);
         new Uint8Array(buffer).set(value);
-        const writeRes = await sendAndAwait({ type: 'write', buffer }, [buffer]);
+        const writeRes = await sendAndAwait({ type: 'write', buffer }, [buffer], {
+          abortSignal: signal,
+          expectedTypes: ['written', 'error'],
+        });
         if (writeRes.type === 'error') {
           throw new Error(writeRes.message);
         }
         if (writeRes.type === 'written') {
-          onProgress?.(writeRes.totalBytes);
+          receivedBytes = writeRes.totalBytes;
+        } else {
+          receivedBytes += value.byteLength;
         }
+        onProgress?.(receivedBytes);
+        throwIfAborted(signal);
       }
     }
 
-    const closeRes = await sendAndAwait({ type: 'close' });
+    throwIfAborted(signal);
+    if (receivedBytes <= 0) {
+      throw new Error(EMPTY_AUDIO_ERROR_MSG);
+    }
+
+    const closeRes = await sendAndAwait({ type: 'close' }, [], {
+      abortSignal: signal,
+      expectedTypes: ['closed', 'error'],
+    });
     if (closeRes.type === 'error') {
       throw new Error(closeRes.message);
     }
     if (closeRes.type !== 'closed') {
       throw new Error('Unexpected OPFS worker close response.');
     }
+    throwIfAborted(signal);
+    if (!Number.isFinite(closeRes.sizeBytes) || closeRes.sizeBytes <= 0) {
+      throw new Error(EMPTY_AUDIO_ERROR_MSG);
+    }
     return { sizeBytes: closeRes.sizeBytes };
   } catch (err) {
+    await reader.cancel().catch(() => {});
     try {
-      await sendAndAwait({ type: 'abort' });
+      await sendAndAwait({ type: 'abort' }, [], {
+        timeoutMs: 1500,
+        expectedTypes: ['aborted', 'error'],
+      });
     } catch {
       // ignore abort cleanup failure
     }
+    worker.terminate();
     await deleteOpfsFile(key);
     throw err;
   } finally {
+    signal?.removeEventListener('abort', onAbort);
     reader.releaseLock();
     worker.terminate();
   }
@@ -282,6 +433,7 @@ function isValidOfflineMeta(value: unknown): value is OfflineDownloadMeta {
       candidate.cutKind === 'original') &&
     typeof candidate.sizeBytes === 'number' &&
     Number.isFinite(candidate.sizeBytes) &&
+    candidate.sizeBytes > 0 &&
     candidate.episodeSnapshot != null &&
     typeof candidate.episodeSnapshot === 'object'
   );
@@ -355,9 +507,11 @@ export async function saveOfflineAudioFromResponse(params: {
   audioUrl: string;
   durationSec: number;
   response: Response;
+  signal?: AbortSignal;
   onProgress?: (receivedBytes: number, totalBytes: number | null) => void;
 }): Promise<OfflineDownloadMeta> {
-  const { episode, cutKind, audioUrl, durationSec, response, onProgress } = params;
+  const { episode, cutKind, audioUrl, durationSec, response, signal, onProgress } = params;
+  throwIfAborted(signal);
   const key = makeOfflineKey(episode.id, cutKind);
   const rawContentType = response.headers.get('content-type') || 'audio/mpeg';
   const mimeType = rawContentType.split(';')[0].trim() || 'audio/mpeg';
@@ -368,28 +522,39 @@ export async function saveOfflineAudioFromResponse(params: {
   // Prefer streaming directly to OPFS when available so large multi-hour files avoid RAM spikes
   if (response.body) {
     const opfsDir = await getOpfsAudioDir();
-    let canStreamOpfs = false;
-    if (opfsDir) {
-      try {
-        const probe = await opfsDir.getFileHandle('.probe', { create: true });
-        canStreamOpfs = typeof probe.createWritable === 'function';
-        await opfsDir.removeEntry('.probe').catch(() => {});
-      } catch {
-        canStreamOpfs = false;
-      }
-    }
+    throwIfAborted(signal);
+    const canStreamOpfs = opfsDir ? await detectOpfsWritableSupport(opfsDir) : false;
+    throwIfAborted(signal);
 
     const written = canStreamOpfs
-      ? await tryWriteStreamToOpfs(key, response.body, (received) => {
-          onProgress?.(received, totalBytes);
-        })
-      : opfsDir
-        ? await tryWriteStreamToOpfsViaWorker(key, response.body, (received) => {
+      ? await tryWriteStreamToOpfs(
+          key,
+          response.body,
+          (received) => {
             onProgress?.(received, totalBytes);
-          })
+          },
+          signal
+        )
+      : opfsDir
+        ? await tryWriteStreamToOpfsViaWorker(
+            key,
+            response.body,
+            (received) => {
+              onProgress?.(received, totalBytes);
+            },
+            signal
+          )
         : null;
 
     if (written) {
+      if (!Number.isFinite(written.sizeBytes) || written.sizeBytes <= 0) {
+        await deleteOpfsFile(key);
+        throw new Error(EMPTY_AUDIO_ERROR_MSG);
+      }
+      if (signal?.aborted) {
+        await deleteOpfsFile(key);
+        throw createAbortError(signal);
+      }
       const meta: OfflineDownloadMeta = {
         key,
         episodeId: episode.id,
@@ -408,16 +573,28 @@ export async function saveOfflineAudioFromResponse(params: {
         await deleteOpfsFile(key);
         throw err;
       }
+      if (signal?.aborted) {
+        await deleteOfflineAudioBatch([key]);
+        throw createAbortError(signal);
+      }
       return meta;
     }
 
     // Fallback: read stream incrementally into chunks -> Blob -> IndexedDB
+    throwIfAborted(signal);
     const reader = response.body.getReader();
+    const onAbort = () => {
+      void reader.cancel().catch(() => {});
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+
     const chunks: Uint8Array<ArrayBuffer>[] = [];
     let receivedBytes = 0;
     try {
       while (true) {
+        throwIfAborted(signal);
         const { done, value } = await reader.read();
+        throwIfAborted(signal);
         if (done) break;
         if (value && value.byteLength > 0) {
           const copy = new Uint8Array(new ArrayBuffer(value.byteLength));
@@ -427,29 +604,47 @@ export async function saveOfflineAudioFromResponse(params: {
           onProgress?.(receivedBytes, totalBytes);
         }
       }
+    } catch (err) {
+      await reader.cancel().catch(() => {});
+      throw err;
     } finally {
+      signal?.removeEventListener('abort', onAbort);
       reader.releaseLock();
     }
 
+    throwIfAborted(signal);
     const blob = new Blob(chunks, { type: mimeType });
+    const sizeBytes = blob.size || receivedBytes;
+    if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) {
+      throw new Error(EMPTY_AUDIO_ERROR_MSG);
+    }
     const meta: OfflineDownloadMeta = {
       key,
       episodeId: episode.id,
       cutKind,
       audioUrl,
       mimeType,
-      sizeBytes: blob.size || receivedBytes,
+      sizeBytes,
       durationSec,
       downloadedAt: Date.now(),
       storageBackend: 'idb',
       episodeSnapshot: episode,
     };
     await putMetaAndBlobInIdb(meta, blob);
+    if (signal?.aborted) {
+      await deleteOfflineAudioBatch([key]);
+      throw createAbortError(signal);
+    }
     return meta;
   }
 
   // Fallback when Response.body stream is unavailable
+  throwIfAborted(signal);
   const blob = await response.blob();
+  throwIfAborted(signal);
+  if (!Number.isFinite(blob.size) || blob.size <= 0) {
+    throw new Error(EMPTY_AUDIO_ERROR_MSG);
+  }
   onProgress?.(blob.size, totalBytes ?? blob.size);
   const meta: OfflineDownloadMeta = {
     key,
@@ -464,6 +659,10 @@ export async function saveOfflineAudioFromResponse(params: {
     episodeSnapshot: episode,
   };
   await putMetaAndBlobInIdb(meta, blob);
+  if (signal?.aborted) {
+    await deleteOfflineAudioBatch([key]);
+    throw createAbortError(signal);
+  }
   return meta;
 }
 
@@ -529,9 +728,78 @@ export async function deleteOfflineAudioBatch(keys: string[]): Promise<void> {
   }
 }
 
+interface IterableDirectoryHandle {
+  keys?: () => AsyncIterable<string>;
+  entries?: () => AsyncIterable<[string, unknown]>;
+}
+
+async function clearAllOpfsAudio(): Promise<void> {
+  try {
+    if (
+      typeof navigator === 'undefined' ||
+      !navigator.storage ||
+      typeof navigator.storage.getDirectory !== 'function'
+    ) {
+      return;
+    }
+    const root = await navigator.storage.getDirectory();
+    let dir: FileSystemDirectoryHandle | null = null;
+    try {
+      dir = await root.getDirectoryHandle(OPFS_DIR_NAME, { create: false });
+    } catch {
+      return;
+    }
+
+    const iterableDir = dir as IterableDirectoryHandle;
+    const entryNames: string[] = [];
+    try {
+      if (typeof iterableDir.keys === 'function') {
+        for await (const name of iterableDir.keys()) {
+          entryNames.push(name);
+        }
+      } else if (typeof iterableDir.entries === 'function') {
+        for await (const [name] of iterableDir.entries()) {
+          entryNames.push(name);
+        }
+      }
+    } catch {
+      // Fall through to recursive directory removal
+    }
+
+    if (entryNames.length > 0) {
+      await Promise.all(
+        entryNames.map((name) =>
+          dir
+            .removeEntry(name, { recursive: true })
+            .catch(() => dir.removeEntry(name).catch(() => {}))
+        )
+      );
+    }
+
+    await root.removeEntry(OPFS_DIR_NAME, { recursive: true }).catch(() => {});
+  } catch {
+    // Best-effort OPFS cleanup
+  }
+}
+
+async function clearAllIdbStores(): Promise<void> {
+  try {
+    const db = await openOfflineDb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction([META_STORE, AUDIO_STORE], 'readwrite');
+      tx.objectStore(META_STORE).clear();
+      tx.objectStore(AUDIO_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    });
+  } catch {
+    // Best-effort IDB cleanup
+  }
+}
+
 export async function clearAllOfflineAudio(): Promise<void> {
-  const existing = await listOfflineDownloads();
-  await deleteOfflineAudioBatch(existing.map((m) => m.key));
+  await Promise.all([clearAllOpfsAudio(), clearAllIdbStores()]);
 }
 
 export async function getStorageEstimate(): Promise<StorageEstimateInfo | null> {

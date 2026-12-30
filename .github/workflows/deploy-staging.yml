@@ -13,6 +13,19 @@ on:
         description: 'Git ref or commit SHA to deploy'
         required: false
         type: string
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        required: false
+      SWM_FULL_FEED_URL:
+        required: false
+      SWM_BONUS_FEED_URL:
+        required: false
+      SWM_STORY_FEED_URL:
+        required: false
+      SWM_ALLNIGHT_FEED_URL:
+        required: false
 
 concurrency:
   group: cloudflare-pages-staging
@@ -35,29 +48,32 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          if [ -n "$CF_API_TOKEN" ] && [ -n "$CF_ACCOUNT_ID" ] && [ -n "$CF_PROJECT" ]; then
+          set -euo pipefail
+          if [ -n "${CF_API_TOKEN:-}" ] && [ -n "${CF_ACCOUNT_ID:-}" ] && [ -n "${CF_PROJECT:-}" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "### Cloudflare Pages staging preview not configured"
-              echo ""
-              echo "Skipping staging deploy. To enable automatic staging previews on push to \`main\`, configure:"
-              echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare Pages: Edit)"
-              echo "- Secret \`CLOUDFLARE_ACCOUNT_ID\`"
-              echo "- Variable \`CLOUDFLARE_PAGES_PROJECT\` (e.g. \`sleep-with-me-player\`)"
-            } >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              {
+                echo "### Cloudflare Pages staging preview not configured"
+                echo ""
+                echo "Skipping staging deploy. To enable automatic staging previews on push to \`main\`, configure:"
+                echo "- Secret \`CLOUDFLARE_API_TOKEN\` (Cloudflare Pages: Edit)"
+                echo "- Secret \`CLOUDFLARE_ACCOUNT_ID\`"
+                echo "- Variable \`CLOUDFLARE_PAGES_PROJECT\` (e.g. \`sleep-with-me-player\`)"
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
       - name: Checkout repository
         if: steps.check.outputs.enabled == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.ref || github.sha }}
 
       - name: Setup Node.js
         if: steps.check.outputs.enabled == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -79,7 +95,7 @@ jobs:
       - name: Deploy dist/ to Cloudflare Pages (main preview)
         if: steps.check.outputs.enabled == 'true'
         id: deploy
-        uses: cloudflare/wrangler-action@v4
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -91,21 +107,40 @@ jobs:
           ALIAS_URL: ${{ steps.deploy.outputs.pages-deployment-alias-url }}
           DEPLOY_URL: ${{ steps.deploy.outputs.deployment-url }}
         run: |
-          URL="${ALIAS_URL:-${DEPLOY_URL:-https://main.${CF_PROJECT}.pages.dev}}"
+          set -euo pipefail
+          TMP_BODY=$(mktemp)
+          trap 'rm -f "$TMP_BODY"' EXIT
+          URL="${ALIAS_URL:-${DEPLOY_URL:-https://main.${CF_PROJECT:-}.pages.dev}}"
           URL="${URL%/}"
           echo "STAGING_URL=$URL"
           curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
           curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o /dev/null -w "GET /series (SPA fallback) -> HTTP %{http_code}\n" "$URL/series"
           curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o /dev/null -w "GET /feeds (SPA fallback) -> HTTP %{http_code}\n" "$URL/feeds"
-          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -w "\nGET /api/mapping-meta.json -> HTTP %{http_code}\n" "$URL/api/mapping-meta.json"
-          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/api/public-feed/full.xml" | grep -q "<item" && echo "GET /api/public-feed/full.xml -> RSS OK"
-          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/api/public-feed/story.xml" | grep -q "<item" && echo "GET /api/public-feed/story.xml -> RSS OK"
-          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -w "\nGET /api/public-feed/meta.json -> HTTP %{http_code}\n" "$URL/api/public-feed/meta.json"
-          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/feeds/manifest.json" | grep -q '"entries"' && echo "GET /feeds/manifest.json -> OK"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o "$TMP_BODY" "$URL/api/mapping-meta.json"
+          grep -q '"updatedAt"' "$TMP_BODY"
+          echo "GET /api/mapping-meta.json -> JSON OK"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o "$TMP_BODY" "$URL/api/public-feed/full.xml"
+          grep -q "<item" "$TMP_BODY"
+          echo "GET /api/public-feed/full.xml -> RSS OK"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o "$TMP_BODY" "$URL/api/public-feed/story.xml"
+          grep -q "<item" "$TMP_BODY"
+          echo "GET /api/public-feed/story.xml -> RSS OK"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o "$TMP_BODY" "$URL/api/public-feed/meta.json"
+          grep -q '"feeds"' "$TMP_BODY"
+          echo "GET /api/public-feed/meta.json -> JSON OK"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o "$TMP_BODY" "$URL/feeds/manifest.json"
+          grep -q '"entries"' "$TMP_BODY"
+          echo "GET /feeds/manifest.json -> OK"
           TEMPLATE_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$URL/feeds/plus/_templates/star-trek.xml")
-          test "$TEMPLATE_STATUS" = "404" && echo "GET /feeds/plus/_templates/* -> blocked (HTTP 404)"
-          {
-            echo "### Staging Deployment Ready"
-            echo ""
-            echo "Live Cloudflare Pages Staging URL: $URL"
-          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TEMPLATE_STATUS" != "404" ]; then
+            echo "ERROR: Expected HTTP 404 for /feeds/plus/_templates/star-trek.xml, got HTTP $TEMPLATE_STATUS" >&2
+            exit 1
+          fi
+          echo "GET /feeds/plus/_templates/* -> blocked (HTTP 404)"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Staging Deployment Ready"
+              echo ""
+              echo "Live Cloudflare Pages Staging URL: $URL"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi

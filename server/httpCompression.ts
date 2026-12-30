@@ -6,6 +6,7 @@ export interface CompressedPayload {
   raw: Buffer;
   gzip: Buffer;
   etag: string;
+  gzipEtag?: string;
 }
 
 export interface SendCompressedOptions {
@@ -21,6 +22,14 @@ export function computeStrongEtag(body: Buffer): string {
   return `"${digest}"`;
 }
 
+function deriveGzipEtag(baseEtag: string): string {
+  const trimmed = baseEtag.trim();
+  if (trimmed.endsWith('"')) {
+    return `${trimmed.slice(0, -1)}-gzip"`;
+  }
+  return `${trimmed}-gzip`;
+}
+
 export function buildCompressedPayload(
   body: Buffer | string,
   etagOverride?: string
@@ -29,8 +38,12 @@ export function buildCompressedPayload(
   const gzip =
     raw.length >= GZIP_MIN_BYTES ? zlib.gzipSync(raw, { level: 6 }) : raw;
   const etag = etagOverride?.trim() || computeStrongEtag(raw);
-  return { raw, gzip, etag };
+  const hasSmallerGzip = gzip !== raw && gzip.length < raw.length;
+  const gzipEtag = hasSmallerGzip ? deriveGzipEtag(etag) : etag;
+  return { raw, gzip, etag, gzipEtag };
 }
+
+const QVALUE_RE = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
 
 export function acceptsGzip(acceptEncodingHeader: string | string[] | undefined): boolean {
   const raw = Array.isArray(acceptEncodingHeader)
@@ -38,19 +51,48 @@ export function acceptsGzip(acceptEncodingHeader: string | string[] | undefined)
     : acceptEncodingHeader || '';
   if (!raw) return false;
 
+  let explicitGzipQ: number | null = null;
+  let wildcardQ: number | null = null;
+
   for (const part of raw.split(',')) {
-    const [encodingRaw, ...params] = part.trim().toLowerCase().split(';');
-    if (encodingRaw !== 'gzip' && encodingRaw !== 'x-gzip') continue;
+    const [encodingRaw = '', ...params] = part.trim().toLowerCase().split(';');
+    const encoding = encodingRaw.trim();
+    if (encoding !== 'gzip' && encoding !== 'x-gzip' && encoding !== '*') continue;
+
     let q = 1;
+    let seenQ = false;
     for (const p of params) {
-      const [k, v] = p.trim().split('=');
-      if (k === 'q' && v !== undefined) {
-        const parsed = Number.parseFloat(v);
-        if (Number.isFinite(parsed)) q = parsed;
+      const eqIdx = p.indexOf('=');
+      if (eqIdx === -1) {
+        if (p.trim() === 'q') {
+          q = 0;
+          seenQ = true;
+          break;
+        }
+        continue;
+      }
+      const k = p.slice(0, eqIdx).trim();
+      const v = p.slice(eqIdx + 1).trim();
+      if (k === 'q') {
+        if (seenQ || !QVALUE_RE.test(v)) {
+          q = 0;
+          seenQ = true;
+          break;
+        }
+        seenQ = true;
+        q = Number(v);
       }
     }
-    if (q > 0) return true;
+
+    if (encoding === '*') {
+      wildcardQ = wildcardQ === null ? q : Math.max(wildcardQ, q);
+    } else {
+      explicitGzipQ = explicitGzipQ === null ? q : Math.max(explicitGzipQ, q);
+    }
   }
+
+  if (explicitGzipQ !== null) return explicitGzipQ > 0;
+  if (wildcardQ !== null) return wildcardQ > 0;
   return false;
 }
 
@@ -84,9 +126,17 @@ export function sendCompressedPayload(
   payload: CompressedPayload,
   options: SendCompressedOptions
 ): void {
+  const useGzip =
+    payload.gzip !== payload.raw &&
+    payload.gzip.length < payload.raw.length &&
+    acceptsGzip(req.headers['accept-encoding']);
+  const responseEtag = useGzip
+    ? (payload.gzipEtag ?? deriveGzipEtag(payload.etag))
+    : payload.etag;
+
   res.setHeader('Content-Type', options.contentType);
   res.setHeader('Cache-Control', options.cacheControl);
-  res.setHeader('ETag', payload.etag);
+  res.setHeader('ETag', responseEtag);
   res.setHeader('Vary', 'Accept-Encoding');
 
   if (options.extraHeaders) {
@@ -95,15 +145,10 @@ export function sendCompressedPayload(
     }
   }
 
-  if (matchesIfNoneMatch(req.headers['if-none-match'], payload.etag)) {
+  if (matchesIfNoneMatch(req.headers['if-none-match'], responseEtag)) {
     res.status(304).end();
     return;
   }
-
-  const useGzip =
-    payload.gzip !== payload.raw &&
-    payload.gzip.length < payload.raw.length &&
-    acceptsGzip(req.headers['accept-encoding']);
 
   const body = useGzip ? payload.gzip : payload.raw;
   if (useGzip) {

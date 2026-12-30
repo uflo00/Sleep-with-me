@@ -17,19 +17,35 @@ import {
 
 let cachedManifest: FeedsManifest | null = null;
 let manifestPromise: Promise<FeedsManifest | null> | null = null;
+let cacheGeneration = 0;
 
-async function fetchFeedsManifestOnce(): Promise<FeedsManifest | null> {
+export function resetFeedsManifestCache(): void {
+  cacheGeneration += 1;
+  cachedManifest = null;
+  manifestPromise = null;
+}
+
+export async function fetchFeedsManifest(): Promise<FeedsManifest | null> {
   if (cachedManifest) return cachedManifest;
   if (!manifestPromise) {
-    manifestPromise = fetch('/feeds/manifest.json', { cache: 'no-cache' })
+    const generation = cacheGeneration;
+    const request = fetch('/feeds/manifest.json', { cache: 'no-cache' })
       .then(async (res) => {
         if (!res.ok) return null;
         const data = (await res.json()) as FeedsManifest;
         if (!data || !Array.isArray(data.entries)) return null;
-        cachedManifest = data;
+        if (generation === cacheGeneration) {
+          cachedManifest = data;
+        }
         return data;
       })
-      .catch(() => null);
+      .catch(() => null)
+      .finally(() => {
+        if (manifestPromise === request) {
+          manifestPromise = null;
+        }
+      });
+    manifestPromise = request;
   }
   return manifestPromise;
 }
@@ -79,14 +95,39 @@ export function usePodcastFeeds(
       setManifestLoading(false);
       return;
     }
+
     let cancelled = false;
-    fetchFeedsManifestOnce().then((data) => {
-      if (cancelled) return;
-      setManifest(data);
-      setManifestLoading(false);
-    });
+
+    const loadManifest = () => {
+      if (cachedManifest || cancelled) return;
+      setManifestLoading(true);
+      void fetchFeedsManifest().then((data) => {
+        if (cancelled) return;
+        setManifest(data);
+        setManifestLoading(false);
+        if (data && typeof window !== 'undefined') {
+          window.removeEventListener('online', handleOnline);
+        }
+      });
+    };
+
+    const handleOnline = () => {
+      if (!cachedManifest) {
+        loadManifest();
+      }
+    };
+
+    loadManifest();
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', handleOnline);
+    }
+
     return () => {
       cancelled = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', handleOnline);
+      }
     };
   }, []);
 

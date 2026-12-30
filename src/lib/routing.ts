@@ -3,7 +3,6 @@ import {
   isSeriesCategoryId,
   type CatalogResponse,
   type CutFilter,
-  type CutKind,
   type NavTab,
   type SeriesCategoryId,
   type SeriesHierarchyPath,
@@ -14,22 +13,46 @@ import { slugify } from './format';
 
 export const OTHER_SEASON_SENTINEL = '__other__';
 
-const VALID_TYPE_FILTERS = new Set<string>([
-  'main',
-  'bonus',
-  'story_exclusive',
-  'all_night',
-  'announcement',
-]);
-
-const VALID_CUT_FILTERS = new Set<string>(['dual', 'story_only', 'remastered']);
-
-function isTypeFilter(value: string): value is Exclude<TypeFilter, 'all'> {
-  return VALID_TYPE_FILTERS.has(value);
+export interface SwmHistoryState {
+  swmSessionId: string;
+  swmDepth: number;
 }
 
-function isCutFilter(value: string): value is Exclude<CutFilter, 'all'> {
-  return VALID_CUT_FILTERS.has(value);
+export function createHistorySessionId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `swm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function withHistoryState(
+  existingState: unknown,
+  sessionId: string,
+  depth: number
+): Record<string, unknown> & SwmHistoryState {
+  const base =
+    existingState && typeof existingState === 'object' && !Array.isArray(existingState)
+      ? (existingState as Record<string, unknown>)
+      : {};
+  return {
+    ...base,
+    swmSessionId: sessionId,
+    swmDepth: Number.isFinite(depth) ? Math.max(0, Math.floor(depth)) : 0,
+  };
+}
+
+export function readHistoryDepth(state: unknown, sessionId: string): number {
+  if (!state || typeof state !== 'object') return 0;
+  const candidate = state as Partial<SwmHistoryState>;
+  if (
+    candidate.swmSessionId === sessionId &&
+    typeof candidate.swmDepth === 'number' &&
+    Number.isFinite(candidate.swmDepth) &&
+    candidate.swmDepth >= 0
+  ) {
+    return Math.floor(candidate.swmDepth);
+  }
+  return 0;
 }
 
 function safeDecodeSegment(segment: string): string {
@@ -43,17 +66,12 @@ function safeDecodeSegment(segment: string): string {
 export interface AppRouteState {
   tab: NavTab;
   episodeLookupId: string | null;
-  requestedCut: CutKind | null;
   seriesPath: SeriesHierarchyPath;
   /** Raw slugs before catalog resolves (for initial load on deep link). */
   rawSeriesSegments: string[];
   rawSeriesShowAll: boolean;
-  /** Home filter state. */
+  /** Search query state. */
   searchQuery: string;
-  selectedCategory: SeriesCategoryId | 'all';
-  selectedSeries: string | null;
-  typeFilter: TypeFilter;
-  cutFilter: CutFilter;
 }
 
 export interface RouteLocationLike {
@@ -68,22 +86,13 @@ export function parseRouteFromLocation(loc?: RouteLocationLike): AppRouteState {
   const params = new URLSearchParams(effectiveLoc.search);
   const parts = pathname.split('/').filter(Boolean).map(safeDecodeSegment);
 
-  const formatParam = params.get('format') ?? '';
-  const typeParam = params.get('type') ?? '';
-  const cutParam = params.get('cut') ?? '';
-
   const base: AppRouteState = {
     tab: 'home',
     episodeLookupId: null,
-    requestedCut: null,
     seriesPath: { ...EMPTY_SERIES_PATH },
     rawSeriesSegments: [],
     rawSeriesShowAll: params.get('all') === '1',
     searchQuery: params.get('q') ?? '',
-    selectedCategory: isSeriesCategoryId(formatParam) ? formatParam : 'all',
-    selectedSeries: params.get('series') || null,
-    typeFilter: isTypeFilter(typeParam) ? typeParam : 'all',
-    cutFilter: isCutFilter(cutParam) ? cutParam : 'all',
   };
 
   if (parts[0] === 'continue' || parts[0] === 'in-progress' || parts[0] === 'saved') {
@@ -104,9 +113,6 @@ export function parseRouteFromLocation(loc?: RouteLocationLike): AppRouteState {
   if (parts[0] === 'episode' && parts[1]) {
     base.tab = 'home';
     base.episodeLookupId = parts[1];
-    if (cutParam === 'full' || cutParam === 'story' || cutParam === 'original') {
-      base.requestedCut = cutParam;
-    }
     return base;
   }
 
@@ -156,20 +162,21 @@ export function resolveSeriesPathFromSegments(
   let seasonName: string | null = null;
 
   if (seg3) {
-    if (seriesObj.subSeries.length >= 2) {
-      const subObj = seriesObj.subSeries.find((sub) => sub.slug === seg3);
-      if (subObj) {
-        subSeriesName = subObj.name;
-        if (seg4) {
-          const seasonObj = subObj.seasons.find((se) => se.slug === seg4);
-          if (seasonObj) {
-            seasonName = seasonObj.name;
-          } else if (seg4 === 'other') {
-            seasonName = OTHER_SEASON_SENTINEL;
-          }
+    const subObj =
+      seriesObj.subSeries.length > 0
+        ? seriesObj.subSeries.find((sub) => sub.slug === seg3)
+        : undefined;
+    if (subObj) {
+      subSeriesName = subObj.name;
+      if (seg4) {
+        const seasonObj = subObj.seasons.find((se) => se.slug === seg4);
+        if (seasonObj) {
+          seasonName = seasonObj.name;
+        } else if (seg4 === 'other') {
+          seasonName = OTHER_SEASON_SENTINEL;
         }
       }
-    } else if (seriesObj.seasons.length >= 2) {
+    } else if (seriesObj.seasons.length > 0) {
       const seasonObj = seriesObj.seasons.find((se) => se.slug === seg3);
       if (seasonObj) {
         seasonName = seasonObj.name;
@@ -208,10 +215,10 @@ export function buildUrlForState(state: {
   episodeId?: string | null;
   seriesPath: SeriesHierarchyPath;
   searchQuery: string;
-  selectedCategory: SeriesCategoryId | 'all';
-  selectedSeries: string | null;
-  typeFilter: TypeFilter;
-  cutFilter: CutFilter;
+  selectedCategory?: SeriesCategoryId | 'all';
+  selectedSeries?: string | null;
+  typeFilter?: TypeFilter;
+  cutFilter?: CutFilter;
 }): string {
   if (state.episodeId) {
     return `/episode/${encodeURIComponent(state.episodeId)}`;
@@ -240,10 +247,12 @@ export function buildUrlForState(state: {
 
   const params = new URLSearchParams();
   if (state.searchQuery.trim()) params.set('q', state.searchQuery.trim());
-  if (state.selectedCategory !== 'all') params.set('format', state.selectedCategory);
+  if (state.selectedCategory && state.selectedCategory !== 'all') {
+    params.set('format', state.selectedCategory);
+  }
   if (state.selectedSeries) params.set('series', state.selectedSeries);
-  if (state.typeFilter !== 'all') params.set('type', state.typeFilter);
-  if (state.cutFilter !== 'all') params.set('cut', state.cutFilter);
+  if (state.typeFilter && state.typeFilter !== 'all') params.set('type', state.typeFilter);
+  if (state.cutFilter && state.cutFilter !== 'all') params.set('cut', state.cutFilter);
   const qs = params.toString();
   return qs ? `/?${qs}` : '/';
 }

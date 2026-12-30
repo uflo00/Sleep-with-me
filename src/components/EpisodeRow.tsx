@@ -216,12 +216,12 @@ export const EpisodeRow = memo(function EpisodeRow({
                   onOpenEpisode={onOpenEpisode}
                   className="block rounded focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#A288D9] sm:hidden"
                 >
-                  <div className="flex min-w-0 items-center gap-1 text-[11px] text-[#7D7496]">
+                  <div className="flex min-w-0 items-center gap-1 text-[11px] text-ink-subtle">
                     <span className="min-w-0 truncate font-medium text-[#B8A3E3]">
                       {episode.series}
                     </span>
                     {showSubSeries && (
-                      <span className="truncate text-[#7D7496]">· {episode.subSeries}</span>
+                      <span className="truncate text-ink-subtle">· {episode.subSeries}</span>
                     )}
                   </div>
                   <div className="mt-0.5 flex items-center gap-1.5">
@@ -248,7 +248,7 @@ export const EpisodeRow = memo(function EpisodeRow({
 
               {/* Desktop (or fallback without onOpenEpisode): separate clickable series + episode link */}
               <div className={onOpenEpisode ? 'hidden sm:block' : 'block'}>
-                <div className="flex min-w-0 items-center gap-1 text-[11px] text-[#7D7496] sm:text-xs">
+                <div className="flex min-w-0 items-center gap-1 text-[11px] text-ink-subtle sm:text-xs">
                   <button
                     type="button"
                     onClick={() => onSelectSeries(episode.series)}
@@ -257,7 +257,7 @@ export const EpisodeRow = memo(function EpisodeRow({
                     {episode.series}
                   </button>
                   {showSubSeries && (
-                    <span className="truncate text-[#7D7496]">· {episode.subSeries}</span>
+                    <span className="truncate text-ink-subtle">· {episode.subSeries}</span>
                   )}
                 </div>
 

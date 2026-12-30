@@ -192,7 +192,7 @@ export function ContinueSeriesView({
         <div className="flex items-baseline gap-2.5">
           <h1 className="font-display text-2xl font-semibold text-[#E4DFF0]">Continue</h1>
           {items.length > 0 && (
-            <span className="font-mono-nums text-xs text-[#7D7496]">
+            <span className="font-mono-nums text-xs text-ink-subtle">
               {items.length} {items.length === 1 ? 'series' : 'series'}
             </span>
           )}
@@ -251,9 +251,9 @@ export function ContinueSeriesView({
       <ModalDialog
         isOpen={Boolean(sheetDetails)}
         onClose={handleCloseActions}
+        variant="sheet"
         ariaLabelledBy="continue-actions-sheet-title"
-        backdropClassName="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-        containerClassName="w-full max-w-md rounded-t-2xl border border-[#B6A5E0]/20 bg-[#120F1F] p-4 pb-6 shadow-2xl sm:rounded-2xl sm:p-5"
+        containerClassName="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-[#B6A5E0]/20 bg-[#120F1F] p-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:p-5 sm:pb-5"
       >
         {sheetDetails && (
           <div className="space-y-3">
@@ -512,7 +512,7 @@ export function ContinueSeriesView({
                 <X className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span className="min-w-0">
                   <span className="block truncate">Remove from Continue</span>
-                  <span className="block truncate text-xs font-normal text-[#E087A8]/75">
+                  <span className="block truncate text-xs font-normal text-[#E087A8]/85">
                     {sheetDetails.item.isLiked
                       ? 'Unpins series · keeps listening history'
                       : 'Keeps your listening history'}
@@ -529,7 +529,6 @@ export function ContinueSeriesView({
         isOpen={Boolean(pendingHeartTarget)}
         onClose={handleCloseConfirm}
         ariaLabelledBy="continue-heart-confirm-title"
-        backdropClassName="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
         containerClassName="w-full max-w-sm rounded-2xl border border-[#B6A5E0]/20 bg-[#100E1B] p-5 shadow-2xl"
       >
         {pendingHeartTarget && (

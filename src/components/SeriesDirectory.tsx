@@ -460,9 +460,12 @@ export function SeriesDirectory({
       };
     }
     const leafParts = [selectedSeriesObj?.name, selectedSubSeriesObj?.name].filter(Boolean);
+    const episodeCountLabel = hideListened
+      ? `${levelEpisodes.length.toLocaleString()} unplayed`
+      : `${levelEpisodes.length.toLocaleString()} episode${levelEpisodes.length === 1 ? '' : 's'}`;
     return {
       title: leafParts.length > 0 ? leafParts.join(' · ') : selectedCategory.label,
-      subtitle: `${levelEpisodes.length.toLocaleString()} episode${levelEpisodes.length === 1 ? '' : 's'}${listenSuffix}`,
+      subtitle: `${episodeCountLabel}${listenSuffix}`,
     };
   }, [
     selectedCategory,
@@ -474,6 +477,7 @@ export function SeriesDirectory({
     episodes.length,
     series.length,
     activeScopeListenStats,
+    hideListened,
   ]);
 
   const normalizedSearch = searchQuery.trim().toLowerCase();
@@ -595,7 +599,6 @@ export function SeriesDirectory({
           matchingSeries={matchingSeries}
           matchingEpisodes={matchingEpisodes}
           searchVisibleCount={searchVisibleCount}
-          pageSize={PAGE_SIZE}
           activeEpisodeId={activeEpisodeId}
           activeCutKind={activeCutKind}
           isPlaying={isPlaying}
@@ -673,41 +676,62 @@ export function SeriesDirectory({
           onRequestEpisodeDownload={onRequestEpisodeDownload}
           onManageEpisodeDownloads={onManageEpisodeDownloads}
           onCancelDownload={onCancelDownload}
+          onShowAll={() => setHideListened(false)}
         />
       )}
 
       {currentLevel === 'episodes' && (
-        <div className="space-y-2">
-          {levelEpisodes.slice(0, visibleCount).map((ep) => (
-            <SeriesEpisodeItem
-              key={ep.id}
-              episode={ep}
-              activeEpisodeId={activeEpisodeId}
-              activeCutKind={activeCutKind}
-              isPlaying={isPlaying}
-              progressMap={progressMap}
-              downloadedMap={downloadedMap}
-              jobs={jobs}
-              onPlayCut={onPlayCut}
-              onOpenEpisode={onOpenEpisode}
-              onRequestEpisodeDownload={onRequestEpisodeDownload}
-              onManageEpisodeDownloads={onManageEpisodeDownloads}
-              onCancelDownload={onCancelDownload}
-            />
-          ))}
-
-          {visibleCount < levelEpisodes.length && (
-            <div className="pt-4 text-center">
+        hideListened && levelEpisodes.length === 0 ? (
+          <div className="rounded-2xl border border-[#7EC8B0]/20 bg-[#100E1B] px-6 py-10 text-center">
+            <p className="font-display text-lg font-medium text-[#E4DFF0]">
+              All episodes listened
+            </p>
+            <p className="mt-1.5 text-sm text-[#9D94B4]">
+              Every episode in this list has been listened to.
+            </p>
+            <div className="mt-5 flex justify-center">
               <button
                 type="button"
-                onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border-tint/15 bg-surface px-6 py-2.5 text-sm font-medium text-ink hover:border-accent/45 hover:bg-[#181428] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                onClick={() => setHideListened(false)}
+                className="inline-flex min-h-[42px] items-center rounded-xl bg-[#A288D9] px-4 py-2 text-xs font-semibold text-[#090711] transition-colors hover:bg-[#B49EE0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0]"
               >
-                Load More ({(levelEpisodes.length - visibleCount).toLocaleString()} remaining)
+                Show all episodes
               </button>
             </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {levelEpisodes.slice(0, visibleCount).map((ep) => (
+              <SeriesEpisodeItem
+                key={ep.id}
+                episode={ep}
+                activeEpisodeId={activeEpisodeId}
+                activeCutKind={activeCutKind}
+                isPlaying={isPlaying}
+                progressMap={progressMap}
+                downloadedMap={downloadedMap}
+                jobs={jobs}
+                onPlayCut={onPlayCut}
+                onOpenEpisode={onOpenEpisode}
+                onRequestEpisodeDownload={onRequestEpisodeDownload}
+                onManageEpisodeDownloads={onManageEpisodeDownloads}
+                onCancelDownload={onCancelDownload}
+              />
+            ))}
+
+            {visibleCount < levelEpisodes.length && (
+              <div className="pt-4 text-center">
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-border-tint/15 bg-surface px-6 py-2.5 text-sm font-medium text-ink hover:border-accent/45 hover:bg-[#181428] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  Load More ({(levelEpisodes.length - visibleCount).toLocaleString()} remaining)
+                </button>
+              </div>
+            )}
+          </div>
+        )
       )}
     </section>
   );

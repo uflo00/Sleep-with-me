@@ -187,9 +187,9 @@ export function OfflineDownloadSheet({
     <ModalDialog
       isOpen={Boolean(target)}
       onClose={onClose}
+      variant="sheet"
       ariaLabelledBy="offline-sheet-title"
-      backdropClassName="fixed inset-0 z-50 flex items-end justify-center bg-[#040308]/80 backdrop-blur-sm sm:items-center sm:p-4"
-      containerClassName="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[#B6A5E0]/15 bg-[#100E1B] p-6 shadow-2xl sm:rounded-2xl"
+      containerClassName="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl border border-[#B6A5E0]/15 bg-[#100E1B] px-6 pt-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-2xl sm:pb-6"
     >
       <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-[#B6A5E0]/25 sm:hidden" />
 
@@ -549,7 +549,7 @@ export function OfflineDownloadSheet({
                 )}
               </div>
               {bulkPlan.alreadyDownloadedCount > 0 && (
-                <p className="mt-1 text-[11px] text-[#7D7496]">
+                <p className="mt-1 text-[11px] text-ink-subtle">
                   {bulkPlan.alreadyDownloadedCount} episode
                   {bulkPlan.alreadyDownloadedCount === 1 ? '' : 's'} already downloaded (skipped)
                 </p>

@@ -25,9 +25,8 @@ interface ModalDialogProps {
   onDragOpen?: () => void;
   ariaLabel?: string;
   ariaLabelledBy?: string;
-  backdropClassName?: string;
   containerClassName?: string;
-  /** Optional animation style: bottom sheet glide vs centered scale dialog (auto-inferred if omitted). */
+  /** Optional animation style: bottom sheet glide vs centered scale dialog (defaults to 'modal'). */
   variant?: 'sheet' | 'modal';
   /** Allow dragging bottom sheets bidirectionally to dismiss/snap (defaults to true for sheet variant when onClose is provided). */
   draggable?: boolean;
@@ -42,6 +41,33 @@ type DialogPhase = 'closed' | 'opening-drag' | 'open' | 'closing';
 
 const DRAG_IGNORE_SELECTOR = 'input, textarea, select, [data-no-drag]';
 const FLICK_VELOCITY_PX_PER_MS = 0.55;
+
+let bodyScrollLockCount = 0;
+let savedBodyOverflow: string | null = null;
+
+export function acquireBodyScrollLock(): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (bodyScrollLockCount === 0) {
+    savedBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+  }
+  bodyScrollLockCount += 1;
+}
+
+export function releaseBodyScrollLock(): void {
+  if (bodyScrollLockCount <= 0) return;
+  bodyScrollLockCount -= 1;
+  if (bodyScrollLockCount === 0) {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.style.overflow = savedBodyOverflow ?? '';
+    }
+    savedBodyOverflow = null;
+  }
+}
+
+export function getBodyScrollLockCount(): number {
+  return bodyScrollLockCount;
+}
 
 function prefersReducedMotion(): boolean {
   return (
@@ -78,7 +104,6 @@ export function ModalDialog({
   onDragOpen,
   ariaLabel,
   ariaLabelledBy,
-  backdropClassName = 'fixed inset-0 z-50 flex items-center justify-center bg-[#07060D]/80 p-4 backdrop-blur-md',
   containerClassName = '',
   variant,
   draggable,
@@ -99,30 +124,28 @@ export function ModalDialog({
   const openRaf1Ref = useRef<number>(0);
   const openRaf2Ref = useRef<number>(0);
   const closeCleanupRef = useRef<(() => void) | null>(null);
-  const prevBodyOverflowRef = useRef<string | null>(null);
+  const hasScrollLockRef = useRef(false);
 
   // External open-drag session state
   const openDragHeightRef = useRef<number>(0);
   const openDragStartOffsetRef = useRef<number>(0);
   const openDragCurrentOffsetRef = useRef<number>(0);
 
-  // Infer bottom-sheet vs centered-modal motion when not explicitly specified
-  const resolvedVariant: 'sheet' | 'modal' =
-    variant ?? (backdropClassName.includes('items-end') ? 'sheet' : 'modal');
+  const resolvedVariant: 'sheet' | 'modal' = variant ?? 'modal';
   const isSheet = resolvedVariant === 'sheet';
   const canDrag = (draggable ?? isSheet) && Boolean(onClose);
 
   const lockBodyScroll = useCallback(() => {
-    if (prevBodyOverflowRef.current === null) {
-      prevBodyOverflowRef.current = document.body.style.overflow;
-      document.body.style.overflow = 'hidden';
+    if (!hasScrollLockRef.current) {
+      hasScrollLockRef.current = true;
+      acquireBodyScrollLock();
     }
   }, []);
 
   const unlockBodyScroll = useCallback(() => {
-    if (prevBodyOverflowRef.current !== null) {
-      document.body.style.overflow = prevBodyOverflowRef.current;
-      prevBodyOverflowRef.current = null;
+    if (hasScrollLockRef.current) {
+      hasScrollLockRef.current = false;
+      releaseBodyScrollLock();
     }
   }, []);
 
@@ -327,6 +350,7 @@ export function ModalDialog({
     if (isOpen) {
       // Already opened via live upward drag — don't restart the slide-up animation
       if (phaseRef.current === 'open' && dialog.open) {
+        lockBodyScroll();
         return;
       }
 
@@ -389,6 +413,7 @@ export function ModalDialog({
   useEffect(() => {
     return () => {
       cancelPendingAnimations();
+      phaseRef.current = 'closed';
       unlockBodyScroll();
     };
   }, [cancelPendingAnimations, unlockBodyScroll]);
@@ -410,15 +435,28 @@ export function ModalDialog({
     let currentOffset = 0;
     let dragPanelHeight = 320;
 
+    const resolveTargetElement = (target: EventTarget | null): Element | null => {
+      if (!target || typeof target !== 'object') return null;
+      if (typeof (target as { closest?: unknown }).closest === 'function') {
+        return target as Element;
+      }
+      const parent =
+        (target as { parentElement?: Element | null; parentNode?: Element | null }).parentElement ??
+        (target as { parentNode?: Element | null }).parentNode ??
+        null;
+      return parent && typeof parent.closest === 'function' ? parent : null;
+    };
+
     const shouldIgnoreTarget = (target: EventTarget | null): boolean => {
-      if (!(target instanceof Element)) return false;
-      return Boolean(target.closest(DRAG_IGNORE_SELECTOR));
+      const el = resolveTargetElement(target);
+      return Boolean(el && el.closest(DRAG_IGNORE_SELECTOR));
     };
 
     const begin = (x: number, y: number, mode: 'touch' | 'mouse', target: EventTarget | null) => {
       if (phaseRef.current !== 'open') return;
       if (shouldIgnoreTarget(target)) return;
-      if (mode === 'mouse' && target instanceof Element && target.closest('button, a')) return;
+      const targetEl = resolveTargetElement(target);
+      if (mode === 'mouse' && targetEl?.closest('button, a')) return;
       if (panel.scrollTop > 2) return;
       tracking = true;
       engaged = false;
@@ -548,6 +586,11 @@ export function ModalDialog({
     window.addEventListener('mouseup', onMouseUp);
 
     return () => {
+      if (engaged) {
+        dialog.dataset.dragging = 'false';
+        panel.style.transform = '';
+        dialog.style.setProperty('--drag-progress', '0');
+      }
       panel.removeEventListener('touchstart', onTouchStart);
       panel.removeEventListener('touchmove', onTouchMove);
       panel.removeEventListener('touchend', onTouchEnd);

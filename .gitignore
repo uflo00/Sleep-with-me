@@ -11,3 +11,11 @@ coverage/
 .wrangler/
 AGENTS.md
 metadata.json
+.agents/
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+*.tsbuildinfo
+data/catalog-updates.*.tmp.jsonl
+data/.*.tmp

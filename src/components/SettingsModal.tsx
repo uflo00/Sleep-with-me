@@ -44,14 +44,14 @@ function FeedUrlField({ id, label, helperText, value, onChange }: FeedUrlFieldPr
       <label htmlFor={id} className="block text-xs font-medium text-[#C9C1DC]">
         {label}
       </label>
-      {helperText && <p className="mt-0.5 text-[11px] text-[#7D7496]">{helperText}</p>}
+      {helperText && <p className="mt-0.5 text-[11px] text-ink-subtle">{helperText}</p>}
       <input
         id={id}
         type="url"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="https://feeds.supercast.com/feeds/..."
-        className="mt-1 min-h-[40px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-sm text-[#E4DFF0] placeholder:text-[#6C6384] focus:border-[#A288D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]/45"
+        className="mt-1 min-h-[40px] w-full rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3 text-sm text-[#E4DFF0] placeholder:text-ink-subtle focus:border-[#A288D9] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]/45"
       />
     </div>
   );
@@ -93,7 +93,7 @@ function ExpandableTierSection({
                 {configuredCount} saved
               </span>
             ) : (
-              <span className="text-[11px] text-[#7D7496]">Optional</span>
+              <span className="text-[11px] text-ink-subtle">Optional</span>
             )}
           </div>
           <p className="mt-0.5 text-[11px] text-[#8C82A6]">{subtitle}</p>
@@ -340,7 +340,7 @@ export function SettingsModal({
                 expanded={showCuratedFeeds}
                 onToggle={() => setShowCuratedFeeds((v) => !v)}
               >
-                <p className="text-[11px] leading-relaxed text-[#7D7496]">
+                <p className="text-[11px] leading-relaxed text-ink-subtle">
                   Optional single-series feeds included in Borebesties (or standalone Snore Trek).
                   Episodes already in your Main/Story/All-Night feeds are automatically
                   deduplicated, while exclusives like the{' '}
@@ -359,10 +359,13 @@ export function SettingsModal({
               </ExpandableTierSection>
             </div>
 
-            <p className="text-[11px] leading-relaxed text-[#7D7496]">
-              For in-browser playback, private Supercast URLs stay in local storage and are fetched
-              directly from Supercast. Opt-in external podcast app feeds filter via a stateless edge
-              endpoint without storing or logging your token.
+            <p className="text-[11px] leading-relaxed text-ink-subtle">
+              For in-browser playback, private Supercast URLs stay in your browser&apos;s local
+              storage and are fetched directly from Supercast — never sent to our server. Opt-in
+              external podcast app links pass your Supercast token in the URL query string to a
+              stateless feed filter so your podcast app can fetch a single series; our app does not
+              store tokens, though URL query parameters may appear in standard web server, proxy,
+              or CDN access logs unless disabled by the host.
             </p>
 
             {onOpenFeedsDirectory && (
@@ -423,7 +426,6 @@ export function SettingsModal({
       isOpen={isOpen}
       onClose={onClose}
       ariaLabelledBy="settings-modal-title"
-      backdropClassName="fixed inset-0 z-50 flex h-dvh items-center justify-center overflow-hidden bg-[#040308]/80 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:p-4"
       containerClassName="flex max-h-full min-h-0 w-full max-w-xl flex-col"
     >
       {content}

@@ -497,4 +497,594 @@ describe('seriesFeedsBuilder & stateless SWM+ hydration', () => {
     assert.equal(notModRes.status, 304);
     assert.equal(notModRes.headers.get('cache-control'), 'private, max-age=1800');
   });
+
+  it('prevents $ replacement-pattern injection and canonicalizes canonicalSelfUrl to allowlisted params (P0-2)', () => {
+    const plusCatalog = buildCatalogFromParsedFeeds(
+      parseRssFeed(SAMPLE_PLUS_FULL_XML, 'full'),
+      parseRssFeed(SAMPLE_PLUS_BONUS_XML, 'bonus'),
+      { channelArtwork: '', items: [] },
+      null,
+      { channelArtwork: '', items: [] },
+      { enableSyntheticStoryCuts: false }
+    );
+    const built = buildSeriesFeeds({
+      plusCatalog,
+      plusSlotTokens: { full: BUILD_SECRET_FULL, bonus: BUILD_SECRET_BONUS },
+      mappingUpdatedAt: '2026-12-30T00:00:00.000Z',
+    });
+    const frankTemplate = built.plusTemplates.get('frankenstein.xml')!;
+
+    // 1. Unknown params, $ patterns in query, userinfo, and hash are all stripped
+    const queryWithNoise =
+      "f=ListenerFull777&b=ListenerBonus666&pb=altPref9&evil=$`$`$`$&$$$'$1&utm=foo";
+    const res1 = hydratePlusFeedTemplate(
+      frankTemplate,
+      new URLSearchParams(queryWithNoise),
+      `https://user:pass@sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?${queryWithNoise}#frag`
+    );
+    assert.equal(res1.ok, true);
+    if (res1.ok) {
+      assert.ok(
+        res1.xml.includes(
+          '<atom:link href="https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=ListenerFull777&amp;b=ListenerBonus666&amp;pb=altPref9" rel="self" type="application/rss+xml" />'
+        )
+      );
+      assert.equal(res1.xml.includes('evil'), false);
+      assert.equal(res1.xml.includes('utm'), false);
+      assert.equal(res1.xml.includes('frag'), false);
+      assert.equal(res1.xml.includes('user:pass'), false);
+      assert.equal(res1.xml.includes('{{SELF_URL}}'), false);
+      assert.equal(res1.xml.split('<?xml').length, 2);
+    }
+
+    // 2. $ patterns inside the pathname itself are emitted literally (XML-escaped), never expanded
+    const res2 = hydratePlusFeedTemplate(
+      frankTemplate,
+      new URLSearchParams('f=ListenerFull777'),
+      "https://sleep-with-me-player.pages.dev/feeds/plus/$&$'$$$1.xml?f=ListenerFull777"
+    );
+    assert.equal(res2.ok, true);
+    if (res2.ok) {
+      assert.ok(
+        res2.xml.includes(
+          '<atom:link href="https://sleep-with-me-player.pages.dev/feeds/plus/$&amp;$&apos;$$$1.xml?f=ListenerFull777"'
+        )
+      );
+      assert.equal(res2.xml.includes('{{SELF_URL}}'), false);
+      assert.equal(res2.xml.split('<?xml').length, 2);
+    }
+
+    // 3. Disallowed schemes, protocol-relative URLs, and malformed URLs yield empty href safely
+    for (const badSelfUrl of ['javascript:alert(1)', '//evil.example/a.xml', '/\\evil.example/a.xml', 'not-a-url']) {
+      const resBad = hydratePlusFeedTemplate(
+        frankTemplate,
+        new URLSearchParams('f=ListenerFull777'),
+        badSelfUrl
+      );
+      assert.equal(resBad.ok, true);
+      if (resBad.ok) {
+        assert.ok(resBad.xml.includes('<atom:link href=""'));
+        assert.equal(resBad.xml.includes('javascript:'), false);
+        assert.equal(resBad.xml.includes('evil.example'), false);
+      }
+    }
+  });
+
+  it('scopes token/prefix/self-url substitutions strictly to enclosure url and atom:link href (P3-2)', () => {
+    const templateWithPlaceholdersInText = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <!--swm:meta hash=abc123456789 prefixes=full=feedAAA1-->
+    <title>Test Series</title>
+    <atom:link href="{{SELF_URL}}" rel="self" type="application/rss+xml" />
+    <!--swm:slot=full-->
+    <item>
+      <title>Episode {{TOKEN_FULL}} {{PREFIX_FULL}}</title>
+      <description>Text {{TOKEN_FULL}} {{PREFIX_FULL}} {{SELF_URL}} &lt;enclosure url=&quot;{{TOKEN_FULL}}&quot; /&gt;</description>
+      <enclosure url="https://feeds.supercast.com/{{PREFIX_FULL}}/ep9001.mp3?key={{TOKEN_FULL}}&amp;v=2" length="1000" type="audio/mpeg" />
+    </item>
+    <!--/swm-->
+  </channel>
+</rss>`;
+
+    const result = hydratePlusFeedTemplate(
+      templateWithPlaceholdersInText,
+      new URLSearchParams('f=SubscriberSecret777&pf=customPfx1'),
+      'https://sleep-with-me-player.pages.dev/feeds/plus/test.xml?f=SubscriberSecret777&pf=customPfx1'
+    );
+    assert.equal(result.ok, true);
+    if (result.ok) {
+      assert.ok(
+        result.xml.includes(
+          '<enclosure url="https://feeds.supercast.com/customPfx1/ep9001.mp3?key=SubscriberSecret777&amp;v=2"'
+        )
+      );
+      assert.ok(
+        result.xml.includes(
+          '<atom:link href="https://sleep-with-me-player.pages.dev/feeds/plus/test.xml?f=SubscriberSecret777&amp;pf=customPfx1"'
+        )
+      );
+      const titleMatch = result.xml.match(/<title>Episode[^<]*<\/title>/);
+      assert.equal(titleMatch?.[0], '<title>Episode {{TOKEN_FULL}} {{PREFIX_FULL}}</title>');
+
+      const descMatch = result.xml.match(/<description>([\s\S]*?)<\/description>/);
+      assert.ok(descMatch);
+      assert.ok(descMatch[1].includes('{{TOKEN_FULL}}'));
+      assert.ok(descMatch[1].includes('{{PREFIX_FULL}}'));
+      assert.ok(descMatch[1].includes('{{SELF_URL}}'));
+      assert.ok(descMatch[1].includes('&lt;enclosure url=&quot;{{TOKEN_FULL}}&quot; /&gt;'));
+      assert.equal(descMatch[1].includes('SubscriberSecret777'), false);
+      assert.equal(descMatch[1].includes('customPfx1'), false);
+    }
+  });
+
+  it('Cloudflare Pages Function returns 404 on SPA HTML 200 fallback for missing templates (P2-10)', async () => {
+    const spaAssets = {
+      async fetch(): Promise<Response> {
+        return new Response('<!doctype html><html><body>SPA</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      },
+    };
+
+    const expectedSecurityHeaders: ReadonlyArray<[string, string]> = [
+      ['referrer-policy', 'no-referrer'],
+      ['x-content-type-options', 'nosniff'],
+      ['x-frame-options', 'DENY'],
+      ['permissions-policy', 'camera=(), microphone=(), geolocation=()'],
+    ];
+
+    for (const query of ['', '?f=SubscriberTok123']) {
+      const res = await plusFeedPagesFunction({
+        request: new Request(
+          `https://sleep-with-me-player.pages.dev/feeds/plus/missing-series.xml${query}`
+        ),
+        env: { ASSETS: spaAssets },
+        params: { path: ['missing-series.xml'] },
+      });
+      assert.equal(res.status, 404);
+      assert.equal(await res.text(), 'Series feed not found.');
+      assert.equal(res.headers.get('cache-control'), 'no-store');
+      assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
+      for (const [header, expected] of expectedSecurityHeaders) {
+        assert.equal(res.headers.get(header), expected);
+      }
+    }
+  });
+
+  it('Cloudflare Pages Function emits security headers across 200, 304, 400, 404, 405, and 503 (P1-2/F-03)', async () => {
+    const plusCatalog = buildCatalogFromParsedFeeds(
+      parseRssFeed(SAMPLE_PLUS_FULL_XML, 'full'),
+      { channelArtwork: '', items: [] },
+      { channelArtwork: '', items: [] },
+      null,
+      { channelArtwork: '', items: [] },
+      { enableSyntheticStoryCuts: false }
+    );
+    const built = buildSeriesFeeds({
+      plusCatalog,
+      plusSlotTokens: { full: BUILD_SECRET_FULL },
+      mappingUpdatedAt: '2026-12-30T00:00:00.000Z',
+    });
+    const frankTemplate = built.plusTemplates.get('frankenstein.xml')!;
+
+    const mockAssets = {
+      async fetch(input: RequestInfo | URL): Promise<Response> {
+        const u = new URL(
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+        );
+        if (u.pathname === '/feeds/plus/_templates/frankenstein.xml') {
+          return new Response(frankTemplate, { status: 200 });
+        }
+        return new Response('Not Found', { status: 404 });
+      },
+    };
+
+    const assertSecurityHeaders = (res: Response, label: string) => {
+      assert.equal(res.headers.get('referrer-policy'), 'no-referrer', `${label}: Referrer-Policy`);
+      assert.equal(res.headers.get('x-content-type-options'), 'nosniff', `${label}: X-Content-Type-Options`);
+      assert.equal(res.headers.get('x-frame-options'), 'DENY', `${label}: X-Frame-Options`);
+      assert.equal(
+        res.headers.get('permissions-policy'),
+        'camera=(), microphone=(), geolocation=()',
+        `${label}: Permissions-Policy`
+      );
+    };
+
+    // 200 OK (also verifies unknown query params are stripped from <atom:link>)
+    const res200 = await plusFeedPagesFunction({
+      request: new Request(
+        'https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=SubscriberTok123&extra=evil'
+      ),
+      env: { ASSETS: mockAssets },
+      params: { path: ['frankenstein.xml'] },
+    });
+    assert.equal(res200.status, 200);
+    assertSecurityHeaders(res200, '200');
+    assert.equal(res200.headers.get('cache-control'), 'private, max-age=1800');
+    assert.equal(res200.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(res200.headers.get('content-type'), 'application/rss+xml; charset=utf-8');
+    const etag = res200.headers.get('etag');
+    assert.ok(etag);
+    const xml200 = await res200.text();
+    assert.equal(xml200.includes('extra=evil'), false);
+    assert.ok(
+      xml200.includes(
+        '<atom:link href="https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=SubscriberTok123"'
+      )
+    );
+
+    // 304 Not Modified
+    const res304 = await plusFeedPagesFunction({
+      request: new Request(
+        'https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=SubscriberTok123',
+        { headers: { 'If-None-Match': etag } }
+      ),
+      env: { ASSETS: mockAssets },
+      params: { path: ['frankenstein.xml'] },
+    });
+    assert.equal(res304.status, 304);
+    assertSecurityHeaders(res304, '304');
+    assert.equal(res304.headers.get('cache-control'), 'private, max-age=1800');
+    assert.equal(res304.headers.get('etag'), etag);
+    assert.equal(res304.headers.get('x-robots-tag'), 'noindex, nofollow');
+
+    // 400 Bad Request (missing token & invalid token)
+    for (const q of ['', '?f=bad!']) {
+      const res400 = await plusFeedPagesFunction({
+        request: new Request(
+          `https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml${q}`
+        ),
+        env: { ASSETS: mockAssets },
+        params: { path: ['frankenstein.xml'] },
+      });
+      assert.equal(res400.status, 400);
+      assertSecurityHeaders(res400, `400(${q})`);
+      assert.equal(res400.headers.get('cache-control'), 'no-store');
+      assert.equal(res400.headers.get('x-robots-tag'), 'noindex, nofollow');
+    }
+
+    // 404 Not Found (_templates, invalid filename, missing template)
+    const cases404: Array<{ path: string[]; url: string }> = [
+      {
+        path: ['_templates', 'frankenstein.xml'],
+        url: 'https://sleep-with-me-player.pages.dev/feeds/plus/_templates/frankenstein.xml',
+      },
+      {
+        path: ['../secret.xml'],
+        url: 'https://sleep-with-me-player.pages.dev/feeds/plus/secret.xml',
+      },
+      {
+        path: ['unknown-series.xml'],
+        url: 'https://sleep-with-me-player.pages.dev/feeds/plus/unknown-series.xml?f=SubscriberTok123',
+      },
+    ];
+    for (const c of cases404) {
+      const res404 = await plusFeedPagesFunction({
+        request: new Request(c.url),
+        env: { ASSETS: mockAssets },
+        params: { path: c.path },
+      });
+      assert.equal(res404.status, 404);
+      assertSecurityHeaders(res404, `404(${c.path.join('/')})`);
+      assert.equal(res404.headers.get('cache-control'), 'no-store');
+    }
+
+    // 405 Method Not Allowed
+    const res405 = await plusFeedPagesFunction({
+      request: new Request(
+        'https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=SubscriberTok123',
+        { method: 'POST' }
+      ),
+      env: { ASSETS: mockAssets },
+      params: { path: ['frankenstein.xml'] },
+    });
+    assert.equal(res405.status, 405);
+    assertSecurityHeaders(res405, '405');
+    assert.equal(res405.headers.get('allow'), 'GET, HEAD');
+
+    // 503 Service Unavailable (missing ASSETS binding)
+    const res503 = await plusFeedPagesFunction({
+      request: new Request(
+        'https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=SubscriberTok123'
+      ),
+      env: {},
+      params: { path: ['frankenstein.xml'] },
+    });
+    assert.equal(res503.status, 503);
+    assertSecurityHeaders(res503, '503');
+    assert.equal(res503.headers.get('cache-control'), 'no-store');
+  });
+
+  it('Cloudflare Pages Function returns sanitized 500 with security headers when ASSETS.fetch throws', async () => {
+    const throwingAssets = {
+      async fetch(): Promise<Response> {
+        throw new Error('ASSETS internal storage failure /internal/path/secret.xml');
+      },
+    };
+
+    const res500 = await plusFeedPagesFunction({
+      request: new Request(
+        'https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=SubscriberTok123'
+      ),
+      env: { ASSETS: throwingAssets },
+      params: { path: ['frankenstein.xml'] },
+    });
+
+    assert.equal(res500.status, 500);
+    const body = await res500.text();
+    assert.equal(body, 'Unable to generate series feed.');
+    assert.equal(body.includes('/internal/path'), false);
+    assert.equal(body.includes('ASSETS internal storage failure'), false);
+    assert.equal(res500.headers.get('cache-control'), 'no-store');
+    assert.equal(res500.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(res500.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(res500.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res500.headers.get('x-frame-options'), 'DENY');
+    assert.equal(
+      res500.headers.get('permissions-policy'),
+      'camera=(), microphone=(), geolocation=()'
+    );
+
+    const headRes500 = await plusFeedPagesFunction({
+      request: new Request(
+        'https://sleep-with-me-player.pages.dev/feeds/plus/frankenstein.xml?f=SubscriberTok123',
+        { method: 'HEAD' }
+      ),
+      env: { ASSETS: throwingAssets },
+      params: { path: ['frankenstein.xml'] },
+    });
+    assert.equal(headRes500.status, 500);
+    assert.equal(await headRes500.text(), '');
+    assert.equal(headRes500.headers.get('cache-control'), 'no-store');
+    assert.equal(headRes500.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(headRes500.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(headRes500.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(headRes500.headers.get('x-frame-options'), 'DENY');
+    assert.equal(
+      headRes500.headers.get('permissions-policy'),
+      'camera=(), microphone=(), geolocation=()'
+    );
+  });
+
+  it('Cloudflare Pages Function returns 400 with security headers on non-http(s) request.url (origin null)', async () => {
+    const mockAssets = {
+      async fetch(): Promise<Response> {
+        throw new Error('ASSETS.fetch should not be called for non-http(s) URL');
+      },
+    };
+
+    const res400 = await plusFeedPagesFunction({
+      request: {
+        method: 'GET',
+        url: 'javascript:alert(1)',
+        headers: new Headers(),
+      } as unknown as Request,
+      env: { ASSETS: mockAssets },
+      params: { path: ['frankenstein.xml'] },
+    });
+
+    assert.equal(res400.status, 400);
+    assert.equal(await res400.text(), 'Bad Request');
+    assert.equal(res400.headers.get('cache-control'), 'no-store');
+    assert.equal(res400.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(res400.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(res400.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(res400.headers.get('x-frame-options'), 'DENY');
+    assert.equal(
+      res400.headers.get('permissions-policy'),
+      'camera=(), microphone=(), geolocation=()'
+    );
+
+    const headRes400 = await plusFeedPagesFunction({
+      request: {
+        method: 'HEAD',
+        url: 'javascript:alert(1)',
+        headers: new Headers(),
+      } as unknown as Request,
+      env: { ASSETS: mockAssets },
+      params: { path: ['frankenstein.xml'] },
+    });
+
+    assert.equal(headRes400.status, 400);
+    assert.equal(await headRes400.text(), '');
+    assert.equal(headRes400.headers.get('cache-control'), 'no-store');
+    assert.equal(headRes400.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(headRes400.headers.get('referrer-policy'), 'no-referrer');
+    assert.equal(headRes400.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(headRes400.headers.get('x-frame-options'), 'DENY');
+    assert.equal(
+      headRes400.headers.get('permissions-policy'),
+      'camera=(), microphone=(), geolocation=()'
+    );
+  });
+
+  it('hydratePlusFeedTemplate resists ReDoS on unclosed tags and resists attribute-value smuggling', () => {
+    // 1. Attribute-value smuggling: fake url='{{TOKEN_FULL}}' inside title="..." must NOT be hydrated
+    const smuggledTemplate = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <!--swm:meta hash=abc123456789 prefixes=full=feedAAA1-->
+    <atom:link title="foo href='{{SELF_URL}}'" href="{{SELF_URL}}" rel="self" type="application/rss+xml" />
+    <!--swm:slot=full-->
+    <item>
+      <title>Smuggle Test</title>
+      <enclosure title="foo url='{{TOKEN_FULL}}'" url="https://feeds.supercast.com/{{PREFIX_FULL}}/ep.mp3?key={{TOKEN_FULL}}" length="1000" type="audio/mpeg" />
+    </item>
+    <!--/swm-->
+  </channel>
+</rss>`;
+
+    const smuggledRes = hydratePlusFeedTemplate(
+      smuggledTemplate,
+      new URLSearchParams('f=SubscriberSecret777'),
+      'https://sleep-with-me-player.pages.dev/feeds/plus/test.xml?f=SubscriberSecret777'
+    );
+    assert.equal(smuggledRes.ok, true);
+    if (smuggledRes.ok) {
+      assert.ok(
+        smuggledRes.xml.includes(
+          `<enclosure title="foo url='{{TOKEN_FULL}}'" url="https://feeds.supercast.com/feedAAA1/ep.mp3?key=SubscriberSecret777"`
+        ),
+        'title attribute must stay untouched while real url attribute is hydrated'
+      );
+      assert.ok(
+        smuggledRes.xml.includes(
+          `<atom:link title="foo href='{{SELF_URL}}'" href="https://sleep-with-me-player.pages.dev/feeds/plus/test.xml?f=SubscriberSecret777"`
+        ),
+        'atom:link title attribute must stay untouched while real href attribute is hydrated'
+      );
+    }
+
+    // 2. Linear O(N) ReDoS resistance: 100 KB of repeated unclosed <enclosure and <atom:link fragments
+    const repeatedEnclosure = '<enclosure '.repeat(9309); // ~102 KB
+    const repeatedAtomLink = '<atom:link '.repeat(9309); // ~102 KB
+    const redosTemplate = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <!--swm:meta hash=abc123456789 prefixes=full=feedAAA1-->
+    <description>${repeatedAtomLink}</description>
+    <atom:link href="{{SELF_URL}}" rel="self" type="application/rss+xml" />
+    <!--swm:slot=full-->
+    <item>
+      <description>${repeatedEnclosure}</description>
+      <enclosure url="https://feeds.supercast.com/{{PREFIX_FULL}}/ep.mp3?key={{TOKEN_FULL}}" />
+    </item>
+    <!--/swm-->
+  </channel>
+</rss>`;
+
+    const t0 = performance.now();
+    const redosRes = hydratePlusFeedTemplate(
+      redosTemplate,
+      new URLSearchParams('f=SubscriberSecret777'),
+      'https://sleep-with-me-player.pages.dev/feeds/plus/test.xml?f=SubscriberSecret777'
+    );
+    const elapsedMs = performance.now() - t0;
+
+    assert.equal(redosRes.ok, true);
+    assert.ok(
+      elapsedMs < 50,
+      `Expected linear hydration < 50 ms on >200 KB unclosed tag input, took ${elapsedMs.toFixed(2)} ms`
+    );
+    if (redosRes.ok) {
+      assert.ok(
+        redosRes.xml.includes(
+          '<enclosure url="https://feeds.supercast.com/feedAAA1/ep.mp3?key=SubscriberSecret777"'
+        )
+      );
+      assert.ok(
+        redosRes.xml.includes(
+          '<atom:link href="https://sleep-with-me-player.pages.dev/feeds/plus/test.xml?f=SubscriberSecret777"'
+        )
+      );
+    }
+  });
+
+  it('hydratePlusFeedTemplate handles non-ASCII XML 1.0 attributes and resists quote-desync smuggling on malformed attributes', () => {
+    const token = 'SuperSecretTok99';
+    const selfUrl = `https://sleep-with-me-player.pages.dev/feeds/plus/test.xml?f=${token}`;
+    const rawEnclosureUrl = 'https://feeds.supercast.com/{{PREFIX_FULL}}/ep.mp3?key={{TOKEN_FULL}}';
+    const hydratedEnclosureUrl = `https://feeds.supercast.com/feedAAA1/ep.mp3?key=${token}`;
+
+    const runSingleTag = (atomLinkTag: string, enclosureTag: string): string => {
+      const tpl = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <!--swm:meta hash=abc123456789 prefixes=full=feedAAA1-->
+    ${atomLinkTag}
+    <!--swm:slot=full-->
+    <item>
+      <title>Edge Case</title>
+      ${enclosureTag}
+    </item>
+    <!--/swm-->
+  </channel>
+</rss>`;
+      const res = hydratePlusFeedTemplate(tpl, new URLSearchParams(`f=${token}`), selfUrl);
+      assert.equal(res.ok, true);
+      return res.ok ? res.xml : '';
+    };
+
+    // 1. Valid XML 1.0 non-ASCII attribute names on <enclosure> and <atom:link>
+    const nonAsciiXml = runSingleTag(
+      `<atom:link café="foo href='{{SELF_URL}}'" rel="self" href="{{SELF_URL}}" />`,
+      `<enclosure café="foo url='{{TOKEN_FULL}}'" url="${rawEnclosureUrl}" />`
+    );
+    assert.ok(
+      nonAsciiXml.includes(`<atom:link café="foo href='{{SELF_URL}}'" rel="self" href="${selfUrl}" />`),
+      'non-ASCII atom:link attribute must stay untouched while real href is hydrated'
+    );
+    assert.ok(
+      nonAsciiXml.includes(`<enclosure café="foo url='{{TOKEN_FULL}}'" url="${hydratedEnclosureUrl}" />`),
+      'non-ASCII enclosure attribute must stay untouched while real url is hydrated'
+    );
+
+    // 2. Boolean, empty-value, and unquoted leading attributes hydrate real url without desync
+    const cleanCases: Array<{ label: string; input: string; expected: string }> = [
+      {
+        label: 'boolean disabled before url',
+        input: `<enclosure disabled url="${rawEnclosureUrl}" />`,
+        expected: `<enclosure disabled url="${hydratedEnclosureUrl}" />`,
+      },
+      {
+        label: 'empty value foo= before url',
+        input: `<enclosure foo= url="${rawEnclosureUrl}" />`,
+        expected: `<enclosure foo= url="${hydratedEnclosureUrl}" />`,
+      },
+      {
+        label: 'boolean + unquoted foo=bar before url',
+        input: `<enclosure disabled foo=bar url="${rawEnclosureUrl}" />`,
+        expected: `<enclosure disabled foo=bar url="${hydratedEnclosureUrl}" />`,
+      },
+      {
+        label: 'disabled before smuggled title',
+        input: `<enclosure disabled title="foo url='{{TOKEN_FULL}}'" url="${rawEnclosureUrl}" />`,
+        expected: `<enclosure disabled title="foo url='{{TOKEN_FULL}}'" url="${hydratedEnclosureUrl}" />`,
+      },
+      {
+        label: 'bare bad before smuggled title',
+        input: `<enclosure bad title="foo url='{{TOKEN_FULL}}'" url="${rawEnclosureUrl}" />`,
+        expected: `<enclosure bad title="foo url='{{TOKEN_FULL}}'" url="${hydratedEnclosureUrl}" />`,
+      },
+      {
+        label: 'empty value a= before smuggled title',
+        input: `<enclosure a= title="foo url='{{TOKEN_FULL}}'" url="${rawEnclosureUrl}" />`,
+        expected: `<enclosure a= title="foo url='{{TOKEN_FULL}}'" url="${hydratedEnclosureUrl}" />`,
+      },
+    ];
+
+    for (const c of cleanCases) {
+      const xml = runSingleTag(`<atom:link rel="self" href="{{SELF_URL}}" />`, c.input);
+      assert.ok(xml.includes(c.expected), `Failed case (${c.label}): ${xml}`);
+    }
+
+    // 3. Invalid attribute starts and quotes inside unquoted values fail closed (ZERO token leak)
+    const failClosedCases: Array<{ label: string; input: string }> = [
+      {
+        label: 'invalid leading !title',
+        input: `<enclosure !title="foo url='{{TOKEN_FULL}}'" url="${rawEnclosureUrl}" />`,
+      },
+      {
+        label: 'quote inside unquoted value foo=x"',
+        input: `<enclosure foo=x" url='{{TOKEN_FULL}}'" url="${rawEnclosureUrl}" />`,
+      },
+      {
+        label: 'non-XML form-feed whitespace after tag name',
+        input: `<enclosure\furl="${rawEnclosureUrl}" />`,
+      },
+    ];
+
+    for (const c of failClosedCases) {
+      const xml = runSingleTag(`<atom:link rel="self" href="{{SELF_URL}}" />`, c.input);
+      assert.ok(xml.includes(c.input), `Expected fail-closed untouched tag (${c.label})`);
+      const itemBlock = xml.match(/<item>[\s\S]*?<\/item>/)?.[0] ?? '';
+      assert.equal(
+        itemBlock.includes(token),
+        false,
+        `Secret token leaked in fail-closed case (${c.label})`
+      );
+    }
+  });
 });

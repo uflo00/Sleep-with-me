@@ -88,6 +88,7 @@ function findVisibleElementByAttr(attr: string, value: string): HTMLElement | nu
 }
 
 const activeMorphEls: HTMLElement[] = [];
+let activeTransitionId = 0;
 
 function registerMorphEl(el: HTMLElement | null, name: string): HTMLElement | null {
   if (!el) return null;
@@ -128,6 +129,7 @@ export function startAppViewTransition(
 
   const direction = options.direction ?? 'crossfade';
   const morphKey = options.morphKey ?? null;
+  const transitionId = ++activeTransitionId;
 
   clearActiveMorphs();
 
@@ -151,10 +153,12 @@ export function startAppViewTransition(
   const performUpdate = () => {
     flushSync(update);
 
+    // If superseded by a newer transition, preserve the React state update above
+    // without mutating morph elements that now belong to the newer transition.
+    if (transitionId !== activeTransitionId) return;
+
     // Clear old names before tagging the destination elements
-    if (sourceArtEl) sourceArtEl.style.viewTransitionName = '';
-    if (sourceCardEl) sourceCardEl.style.viewTransitionName = '';
-    activeMorphEls.length = 0;
+    clearActiveMorphs();
 
     if (morphKey) {
       if (sourceArtEl) {
@@ -177,8 +181,10 @@ export function startAppViewTransition(
     try {
       transition = doc.startViewTransition(performUpdate);
     } catch {
-      clearActiveMorphs();
-      delete root.dataset.vtDirection;
+      if (transitionId === activeTransitionId) {
+        clearActiveMorphs();
+        delete root.dataset.vtDirection;
+      }
       update();
       return;
     }
@@ -189,9 +195,8 @@ export function startAppViewTransition(
       // Aborted/skipped transitions are expected during rapid clicks
     })
     .finally(() => {
+      if (transitionId !== activeTransitionId) return;
       clearActiveMorphs();
-      if (root.dataset.vtDirection === direction) {
-        delete root.dataset.vtDirection;
-      }
+      delete root.dataset.vtDirection;
     });
 }

@@ -19,6 +19,32 @@ export interface PreloadedNextTrack {
   isOffline: boolean;
 }
 
+export interface LoadedAudioTrack {
+  episodeId: string | null;
+  cutKind: CutKind | null;
+}
+
+export function isAudioLoadedForTrack(
+  loaded: LoadedAudioTrack,
+  target: LoadedAudioTrack,
+  audioSrc: string | null | undefined,
+  isSwitchingTrack: boolean
+): boolean {
+  if (isSwitchingTrack) return false;
+  if (!target.episodeId || !target.cutKind || !audioSrc) return false;
+  return loaded.episodeId === target.episodeId && loaded.cutKind === target.cutKind;
+}
+
+export function applyPlaybackRate(audio: HTMLAudioElement, rate: number): void {
+  if (!Number.isFinite(rate) || rate <= 0) return;
+  if (audio.defaultPlaybackRate !== rate) {
+    audio.defaultPlaybackRate = rate;
+  }
+  if (audio.playbackRate !== rate) {
+    audio.playbackRate = rate;
+  }
+}
+
 export function isAbortError(err: unknown): boolean {
   return err instanceof DOMException && err.name === 'AbortError';
 }
@@ -72,7 +98,7 @@ export function ensureManagedAudioElement(
   audio.setAttribute('playsinline', '');
   audio.setAttribute('webkit-playsinline', '');
   audio.setAttribute('x-webkit-airplay', 'allow');
-  audio.playbackRate = playbackRate;
+  applyPlaybackRate(audio, playbackRate);
   if (typeof document !== 'undefined' && document.body && !audio.isConnected) {
     document.body.appendChild(audio);
   }

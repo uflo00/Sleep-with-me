@@ -1,11 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { CloudOff, RefreshCw, Settings } from 'lucide-react';
-import {
-  EMPTY_SERIES_PATH,
-  type CutKind,
-  type NavTab,
-  type UnifiedEpisode,
-} from './types/podcast';
+import type { CutKind, NavTab, UnifiedEpisode } from './types/podcast';
 import { useCatalogContext } from './context/CatalogContext';
 import { useOfflineLibraryContext } from './context/OfflineLibraryContext';
 import { usePlayerClock, usePlayerState } from './context/PlayerContext';
@@ -192,13 +187,12 @@ export default function App() {
     }
   }, [promptInstall]);
 
-  const routing = useAppRouting(catalog);
+  const routing = useAppRouting(catalog, player.allPlayableEpisodes);
   const {
     activeTab,
     detailEpisodeId,
     searchQuery,
     setSearchQuery,
-    setSelectedSeries,
     seriesPath,
     setSeriesPath,
     openEpisodeDetail,
@@ -282,27 +276,22 @@ export default function App() {
         setSearchQuery('');
         openSeriesInCatalog(matched.name, subSeries, season);
       } else {
-        setSeriesPath(EMPTY_SERIES_PATH);
         setSearchQuery(seriesName);
         selectTab('series');
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     },
-    [catalog, openSeriesInCatalog, selectTab, setSearchQuery, setSeriesPath]
+    [catalog, openSeriesInCatalog, selectTab, setSearchQuery]
   );
 
   const handleSelectNavTab = useCallback(
     (tab: NavTab) => {
       if (tab === 'series' && activeTab === 'series') {
-        setSeriesPath(EMPTY_SERIES_PATH);
         setSearchQuery('');
-      }
-      if (tab !== 'home') {
-        setSelectedSeries(null);
       }
       selectTab(tab);
     },
-    [activeTab, selectTab, setSearchQuery, setSelectedSeries, setSeriesPath]
+    [activeTab, selectTab, setSearchQuery]
   );
 
   const handleOpenSettingsModal = useCallback(() => setSettingsModalOpen(true), []);

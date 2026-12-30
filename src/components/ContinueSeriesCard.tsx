@@ -288,7 +288,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
                   {seriesTitle}
                 </span>
                 <ChevronRight
-                  className="h-3.5 w-3.5 shrink-0 text-[#7D7496] transition-transform group-hover:translate-x-0.5 group-hover:text-[#C9C1DC]"
+                  className="h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-[#C9C1DC]"
                   aria-hidden="true"
                 />
               </span>
@@ -593,7 +593,7 @@ export const ContinueSeriesCard = memo(function ContinueSeriesCard({
         <div className="border-t border-[#B6A5E0]/10 bg-[#0B0914]/80 px-3.5 py-2.5 sm:px-4">
           <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px]">
             <span className="inline-flex items-center gap-1 font-semibold uppercase tracking-wider text-[#8C82A6]">
-              <History className="h-3 w-3 shrink-0 text-[#7D7496]" aria-hidden="true" />
+              <History className="h-3 w-3 shrink-0 text-ink-subtle" aria-hidden="true" />
               <span>Previous</span>
             </span>
             <span aria-hidden="true" className="text-[#564E6B]">

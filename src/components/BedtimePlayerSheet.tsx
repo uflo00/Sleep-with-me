@@ -1,4 +1,14 @@
-import { useEffect, useState, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type RefObject,
+  type TouchEvent,
+} from 'react';
 import {
   ChevronDown,
   Gauge,
@@ -108,6 +118,98 @@ export function BedtimePlayerSheet({
   const [activeDrawer, setActiveDrawer] = useState<PlayerDrawerPanel | null>(initialDrawer);
   const [renderedDrawer, setRenderedDrawer] = useState<PlayerDrawerPanel | null>(initialDrawer);
 
+  // Buffer pointer/touch scrubber drags locally so dragging stays 60fps without
+  // writing to localStorage or thrashing audio.currentTime on every pixel move.
+  const [scrubPreviewSec, setScrubPreviewSec] = useState<number | null>(null);
+  const isPointerScrubbingRef = useRef(false);
+  const scrubPreviewRef = useRef<number | null>(null);
+  const removeWindowScrubListenersRef = useRef<(() => void) | null>(null);
+  const onSeekRef = useRef(onSeek);
+  onSeekRef.current = onSeek;
+
+  const clearWindowScrubListeners = useCallback(() => {
+    if (removeWindowScrubListenersRef.current) {
+      removeWindowScrubListenersRef.current();
+      removeWindowScrubListenersRef.current = null;
+    }
+  }, []);
+
+  const cancelScrub = useCallback(() => {
+    clearWindowScrubListeners();
+    isPointerScrubbingRef.current = false;
+    scrubPreviewRef.current = null;
+    setScrubPreviewSec(null);
+  }, [clearWindowScrubListeners]);
+
+  const commitScrub = useCallback(() => {
+    clearWindowScrubListeners();
+    const wasScrubbing = isPointerScrubbingRef.current;
+    const pendingSec = scrubPreviewRef.current;
+    isPointerScrubbingRef.current = false;
+    scrubPreviewRef.current = null;
+    setScrubPreviewSec(null);
+    if (wasScrubbing && pendingSec !== null && Number.isFinite(pendingSec)) {
+      onSeekRef.current(pendingSec);
+    }
+  }, [clearWindowScrubListeners]);
+
+  const startPointerScrub = useCallback(
+    (
+      e?:
+        | PointerEvent<HTMLInputElement>
+        | MouseEvent<HTMLInputElement>
+        | TouchEvent<HTMLInputElement>
+    ) => {
+      if (e && 'button' in e && typeof e.button === 'number' && e.button !== 0) {
+        return;
+      }
+      if (isPointerScrubbingRef.current) return;
+      isPointerScrubbingRef.current = true;
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        const handleRelease = () => commitScrub();
+        window.addEventListener('pointerup', handleRelease);
+        window.addEventListener('pointercancel', handleRelease);
+        window.addEventListener('mouseup', handleRelease);
+        window.addEventListener('touchend', handleRelease);
+        window.addEventListener('touchcancel', handleRelease);
+        removeWindowScrubListenersRef.current = () => {
+          window.removeEventListener('pointerup', handleRelease);
+          window.removeEventListener('pointercancel', handleRelease);
+          window.removeEventListener('mouseup', handleRelease);
+          window.removeEventListener('touchend', handleRelease);
+          window.removeEventListener('touchcancel', handleRelease);
+        };
+      }
+    },
+    [commitScrub]
+  );
+
+  const handleScrubChange = useCallback(
+    (e: ChangeEvent<HTMLInputElement>) => {
+      const nextSec = Number(e.target.value);
+      if (!Number.isFinite(nextSec)) return;
+      if (isPointerScrubbingRef.current) {
+        scrubPreviewRef.current = nextSec;
+        setScrubPreviewSec(nextSec);
+      } else {
+        scrubPreviewRef.current = null;
+        setScrubPreviewSec(null);
+        onSeekRef.current(nextSec);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    cancelScrub();
+  }, [episode.id, cutKind, isOpen, cancelScrub]);
+
+  useEffect(() => {
+    return () => {
+      clearWindowScrubListeners();
+    };
+  }, [clearWindowScrubListeners]);
+
   useEffect(() => {
     if (isOpen) {
       setActiveDrawer(initialDrawer);
@@ -179,6 +281,16 @@ export function BedtimePlayerSheet({
 
   const visibleDrawer = activeDrawer === 'cut' && !hasMultipleCuts ? null : activeDrawer;
 
+  const displayTime = scrubPreviewSec ?? currentTime;
+  const maxDuration = Math.max(1, duration);
+  const clampedDisplayTime = Math.min(Math.max(0, displayTime), maxDuration);
+  const displayProgressPercent =
+    scrubPreviewSec !== null
+      ? duration > 0
+        ? Math.max(0, Math.min(100, (scrubPreviewSec / duration) * 100))
+        : 0
+      : progressPercent;
+
   return (
     <ModalDialog
       isOpen={isOpen}
@@ -189,7 +301,6 @@ export function BedtimePlayerSheet({
       variant="sheet"
       draggable={true}
       ariaLabel="Bedtime player controls"
-      backdropClassName="fixed inset-0 z-40 flex items-end justify-center bg-[#040308]/80 backdrop-blur-sm sm:items-center sm:p-4"
       containerClassName="max-h-[94dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[#B6A5E0]/15 bg-[#0E0B18] px-5 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))] shadow-2xl sm:rounded-3xl sm:px-6 sm:pt-4 sm:pb-6"
     >
       {/* Top Bar / Drag Handle */}
@@ -239,19 +350,28 @@ export function BedtimePlayerSheet({
         <input
           type="range"
           aria-label="Seek audio position"
-          aria-valuetext={`${formatTimecode(currentTime)} of ${formatTimecode(duration)}`}
+          aria-valuetext={`${formatTimecode(displayTime)} of ${formatTimecode(duration)}`}
           min={0}
-          max={Math.max(1, duration)}
-          value={Math.min(currentTime, duration || 1)}
-          onChange={(e) => onSeek(Number(e.target.value))}
+          max={maxDuration}
+          value={clampedDisplayTime}
+          onPointerDown={startPointerScrub}
+          onMouseDown={startPointerScrub}
+          onTouchStart={startPointerScrub}
+          onChange={handleScrubChange}
+          onPointerUp={commitScrub}
+          onPointerCancel={commitScrub}
+          onMouseUp={commitScrub}
+          onTouchEnd={commitScrub}
+          onTouchCancel={commitScrub}
+          onBlur={commitScrub}
           style={{
-            background: `linear-gradient(to right, ${accentHex} ${progressPercent}%, rgba(182,165,224,0.16) ${progressPercent}%)`,
+            background: `linear-gradient(to right, ${accentHex} ${displayProgressPercent}%, rgba(182,165,224,0.16) ${displayProgressPercent}%)`,
           }}
           className="sleep-scrubber h-1.5 w-full rounded-full"
         />
         <div className="flex justify-between font-mono-nums text-[11px] text-[#8C82A6]">
-          <span>{formatTimecode(currentTime)}</span>
-          <span>-{formatTimecode(Math.max(0, duration - currentTime))}</span>
+          <span>{formatTimecode(displayTime)}</span>
+          <span>-{formatTimecode(Math.max(0, duration - displayTime))}</span>
         </div>
       </div>
 
@@ -485,7 +605,7 @@ export function BedtimePlayerSheet({
               {autoPlay && nextAutoPlay && sleepTimerMode !== 'end' && (
                 <div className="flex items-center justify-between gap-2.5 border-t border-[#B6A5E0]/10 pt-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-medium uppercase tracking-wider text-[#7D7496]">
+                    <p className="text-[10px] font-medium uppercase tracking-wider text-ink-subtle">
                       Up Next{nextEpTag ? ` · ${nextEpTag}` : ''}
                     </p>
                     <p className="mt-0.5 truncate text-xs font-medium text-[#DFD8F0]">

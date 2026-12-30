@@ -46,7 +46,6 @@ interface CategoryBrowseViewProps {
   matchingSeries: SeriesSummary[];
   matchingEpisodes: UnifiedEpisode[];
   searchVisibleCount: number;
-  pageSize: number;
   activeEpisodeId: string | null;
   activeCutKind: CutKind;
   isPlaying: boolean;
@@ -118,7 +117,7 @@ export function CategoryBrowseView({
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Search episodes, series, or vault numbers..."
             aria-label="Search catalog"
-            className="min-h-[44px] w-full rounded-xl border border-border-tint/15 bg-surface pl-10 pr-10 text-sm text-ink placeholder:text-[#6C6384] focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+            className="min-h-[44px] w-full rounded-xl border border-border-tint/15 bg-surface pl-10 pr-10 text-sm text-ink placeholder:text-ink-subtle focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
           />
           {searchQuery && (
             <button
@@ -308,7 +307,7 @@ export function CategoryBrowseView({
                     </span>
                     <ChevronRight
                       aria-hidden="true"
-                      className="h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
+                      className="h-4 w-4 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
                     />
                   </span>
 
@@ -352,7 +351,7 @@ export function CategoryBrowseView({
           </span>
           <ChevronRight
             aria-hidden="true"
-            className="h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
+            className="h-4 w-4 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
           />
         </button>
       )}

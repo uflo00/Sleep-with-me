@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildCatalogFromParsedFeeds } from '../src/lib/catalog/builder.ts';
 import { LOCAL_ARTWORK, parseRssFeed, type ParsedFeed } from '../src/lib/catalog/rssParser.ts';
 import { FREE_PUBLIC_FULL_URL, FREE_PUBLIC_STORY_URL } from '../src/lib/feedRegistry.ts';
@@ -14,6 +15,31 @@ import { readMappingFile } from './mappingStore.ts';
 import { buildSeriesFeeds } from './seriesFeedsBuilder.ts';
 
 const FETCH_TIMEOUT_MS = 25_000;
+const BUILDER_USER_AGENT =
+  'SleepWithMeStaticBuilder/1.0 (+https://github.com/uflo00/Sleep-with-me)';
+
+function isDirectEntrypoint(metaUrl: string): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return path.resolve(entry) === path.resolve(fileURLToPath(metaUrl));
+}
+
+function scrubSecretFromError(message: string, token: string | null, rawUrl: string): string {
+  let safe = message;
+  if (rawUrl) {
+    safe = safe.replaceAll(rawUrl, '[REDACTED_URL]');
+    try {
+      const normalized = new URL(rawUrl).toString();
+      if (normalized !== rawUrl) {
+        safe = safe.replaceAll(normalized, '[REDACTED_URL]');
+      }
+    } catch {
+      // Ignore unparseable URL
+    }
+  }
+  if (token) safe = safe.replaceAll(token, '[REDACTED]');
+  return safe;
+}
 
 const PLUS_SLOT_ENV_VAR: Readonly<Record<PlusFeedSlot, string>> = {
   full: 'SWM_FULL_FEED_URL',
@@ -48,6 +74,7 @@ export interface BuildStaticApiOptions {
   outDir?: string;
   skipFeeds?: boolean;
   skipPlusTemplates?: boolean;
+  strictPlusTemplates?: boolean;
   siteOrigin?: string;
   plusFeedUrls?: Partial<Record<PlusFeedSlot, string>>;
   fetcher?: typeof fetch;
@@ -62,7 +89,7 @@ async function fetchRssXml(
     redirect: 'follow',
     signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     headers: {
-      'User-Agent': 'SleepWithMeStaticBuilder/1.0 (+https://sleepwithmepodcast.com)',
+      'User-Agent': BUILDER_USER_AGENT,
       Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
     },
   });
@@ -188,6 +215,9 @@ export async function buildStaticApiArtifacts(
       );
 
       // Optional: build scrubbed SWM+ templates when SWM_*_FEED_URL secrets are present
+      const strictPlusTemplates =
+        options.strictPlusTemplates ??
+        (process.env.CI?.trim().toLowerCase() === 'true' || process.env.CI === '1');
       let plusCatalog = null;
       const plusSlotTokens: Partial<Record<PlusFeedSlot, string>> = {};
       if (!options.skipPlusTemplates) {
@@ -195,22 +225,41 @@ export async function buildStaticApiArtifacts(
         const configuredSlots = PLUS_FEED_SLOTS.filter((slot) => Boolean(plusUrls[slot]));
 
         if (configuredSlots.length > 0) {
+          const failures: string[] = [];
           const settled = await Promise.all(
             configuredSlots.map(async (slot) => {
               const url = plusUrls[slot]!;
               const token = extractSupercastToken(url);
-              if (!token) return { slot, parsed: emptyParsedFeed(slot), token: null as string | null };
+              if (!token) {
+                failures.push(`SWM+ ${slot}: invalid Supercast feed URL`);
+                return { slot, parsed: emptyParsedFeed(slot), token: null as string | null };
+              }
               try {
                 const res = await fetchRssXml(url, `SWM+ ${slot}`, fetcher);
-                return { slot, parsed: parseRssFeed(res.xml, slot), token };
+                const parsed = parseRssFeed(res.xml, slot);
+                if (parsed.items.length === 0) {
+                  throw new Error(`SWM+ ${slot} feed parsed 0 items.`);
+                }
+                return { slot, parsed, token };
               } catch (err) {
-                console.warn(
-                  `[build-static-api] Skipping SWM+ ${slot} template source (${err instanceof Error ? err.message : 'fetch failed'}).`
-                );
+                const rawMsg = err instanceof Error ? err.message : 'fetch failed';
+                const safeMsg = scrubSecretFromError(rawMsg, token, url);
+                failures.push(`SWM+ ${slot}: ${safeMsg}`);
                 return { slot, parsed: emptyParsedFeed(slot), token: null as string | null };
               }
             })
           );
+
+          if (failures.length > 0) {
+            if (strictPlusTemplates) {
+              throw new Error(
+                `Failed to build SWM+ templates in strict mode (${failures.join('; ')})`
+              );
+            }
+            console.warn(
+              `[build-static-api] Skipping failed SWM+ template source(s): ${failures.join('; ')}`
+            );
+          }
 
           const parsedBySlot: Record<PlusFeedSlot, ParsedFeed> = {
             full: emptyParsedFeed('full'),
@@ -257,7 +306,9 @@ export async function buildStaticApiArtifacts(
 
       writes.push(
         writeFileMap(seriesFeedsDir, builtSeriesFeeds.freeFiles),
-        writeFileMap(plusTemplatesDir, builtSeriesFeeds.plusTemplates),
+        builtSeriesFeeds.plusTemplates.size > 0
+          ? writeFileMap(plusTemplatesDir, builtSeriesFeeds.plusTemplates)
+          : fs.rm(plusTemplatesDir, { recursive: true, force: true }),
         fs.writeFile(
           path.join(seriesFeedsDir, 'manifest.json'),
           JSON.stringify(builtSeriesFeeds.manifest),
@@ -272,6 +323,7 @@ export async function buildStaticApiArtifacts(
         siteOrigin,
       }).manifest;
       writes.push(
+        fs.rm(plusTemplatesDir, { recursive: true, force: true }),
         fs.writeFile(
           path.join(seriesFeedsDir, 'manifest.json'),
           JSON.stringify(emptyManifest),
@@ -307,7 +359,12 @@ export async function buildStaticApiArtifacts(
 async function main(): Promise<void> {
   const skipFeeds = process.argv.includes('--skip-feeds');
   const skipPlusTemplates = process.argv.includes('--skip-plus-templates');
-  const meta = await buildStaticApiArtifacts({ skipFeeds, skipPlusTemplates });
+  const strictPlusTemplates = process.argv.includes('--strict-plus-templates') ? true : undefined;
+  const meta = await buildStaticApiArtifacts({
+    skipFeeds,
+    skipPlusTemplates,
+    strictPlusTemplates,
+  });
   console.log(
     `[build-static-api] Wrote dist/api/mapping.json (${meta.episodeCount} episodes)` +
       (skipFeeds
@@ -316,9 +373,7 @@ async function main(): Promise<void> {
   );
 }
 
-const isEntrypoint =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
-if (isEntrypoint) {
+if (isDirectEntrypoint(import.meta.url)) {
   main().catch((err) => {
     console.error('[build-static-api] Failed:', err instanceof Error ? err.message : err);
     process.exit(1);

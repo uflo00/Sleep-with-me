@@ -11,6 +11,13 @@ import {
   planBulkDownload,
   resolveDownloadCut,
 } from '../src/lib/offlinePlanner.ts';
+import {
+  clearAllOfflineAudio,
+  listOfflineDownloads,
+  readOfflineMeta,
+  resetOfflineStorageForTests,
+  saveOfflineAudioFromResponse,
+} from '../src/lib/offlineStorage.ts';
 import { buildUrlForState, parseRouteFromLocation } from '../src/lib/routing.ts';
 import {
   EMPTY_SERIES_PATH,
@@ -297,10 +304,6 @@ describe('Offline routing & byte formatting', () => {
         tab: 'downloads',
         seriesPath: EMPTY_SERIES_PATH,
         searchQuery: '',
-        selectedCategory: 'all',
-        selectedSeries: null,
-        typeFilter: 'all',
-        cutFilter: 'all',
       }),
       '/downloads'
     );
@@ -309,5 +312,486 @@ describe('Offline routing & byte formatting', () => {
     assert.equal(formatBytes(512 * 1024), '512 KB');
     assert.equal(formatBytes(45 * 1024 * 1024), '45 MB');
     assert.equal(formatBytes(1.5 * 1024 * 1024 * 1024), '1.50 GB');
+  });
+});
+
+interface MockStorageEnv {
+  metaStore: Map<string, unknown>;
+  audioStore: Map<string, unknown>;
+  opfsFiles: Map<string, Uint8Array>;
+  probeCreations: string[];
+  writableAbortCalls: number;
+  restore: () => void;
+}
+
+function installMockOfflineStorageEnv(options?: { enableOpfs?: boolean }): MockStorageEnv {
+  const enableOpfs = options?.enableOpfs ?? true;
+  const metaStore = new Map<string, unknown>();
+  const audioStore = new Map<string, unknown>();
+  const opfsFiles = new Map<string, Uint8Array>();
+  const probeCreations: string[] = [];
+  let writableAbortCalls = 0;
+
+  const storesByName = new Map<string, Map<string, unknown>>([
+    ['meta', metaStore],
+    ['audio', audioStore],
+  ]);
+
+  const mockDb = {
+    objectStoreNames: {
+      contains: (name: string) => storesByName.has(name),
+    },
+    createObjectStore: (name: string) => {
+      if (!storesByName.has(name)) storesByName.set(name, new Map());
+    },
+    close: () => {},
+    onversionchange: null as (() => void) | null,
+    onclose: null as (() => void) | null,
+    transaction: (_storeNames: string | string[], _mode: string) => {
+      const tx: {
+        oncomplete: (() => void) | null;
+        onerror: (() => void) | null;
+        onabort: (() => void) | null;
+        error: unknown;
+        objectStore: (name: string) => unknown;
+      } = {
+        oncomplete: null,
+        onerror: null,
+        onabort: null,
+        error: null,
+        objectStore: (name: string) => {
+          const store = storesByName.get(name)!;
+          const makeReq = <T>(result: T) => {
+            const req: { result: T; onsuccess: (() => void) | null; onerror: (() => void) | null } =
+              { result, onsuccess: null, onerror: null };
+            queueMicrotask(() => req.onsuccess?.());
+            return req;
+          };
+          return {
+            get: (key: string) => makeReq(store.get(key)),
+            getAll: () => makeReq(Array.from(store.values())),
+            put: (value: unknown, key: string) => {
+              store.set(key, value);
+              return makeReq(key);
+            },
+            delete: (key: string) => {
+              store.delete(key);
+              return makeReq(undefined);
+            },
+            clear: () => {
+              store.clear();
+              return makeReq(undefined);
+            },
+          };
+        },
+      };
+      queueMicrotask(() => tx.oncomplete?.());
+      return tx;
+    },
+  };
+
+  const mockIndexedDb = {
+    open: () => {
+      const req: {
+        result: typeof mockDb;
+        error: unknown;
+        onupgradeneeded: (() => void) | null;
+        onsuccess: (() => void) | null;
+        onerror: (() => void) | null;
+        onblocked: (() => void) | null;
+      } = {
+        result: mockDb,
+        error: null,
+        onupgradeneeded: null,
+        onsuccess: null,
+        onerror: null,
+        onblocked: null,
+      };
+      queueMicrotask(() => {
+        req.onupgradeneeded?.();
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+
+  const audioDirHandle = {
+    getFileHandle: async (name: string, opts?: { create?: boolean }) => {
+      if (name.startsWith('.probe')) {
+        probeCreations.push(name);
+      }
+      if (!opfsFiles.has(name)) {
+        if (!opts?.create) throw new Error(`NotFoundError: ${name}`);
+        opfsFiles.set(name, new Uint8Array(0));
+      }
+      return {
+        createWritable: async () => {
+          const chunks: Uint8Array[] = [];
+          return {
+            write: async (chunk: Uint8Array) => {
+              chunks.push(new Uint8Array(chunk));
+            },
+            close: async () => {
+              const total = chunks.reduce((acc, c) => acc + c.byteLength, 0);
+              const out = new Uint8Array(total);
+              let offset = 0;
+              for (const c of chunks) {
+                out.set(c, offset);
+                offset += c.byteLength;
+              }
+              opfsFiles.set(name, out);
+            },
+            abort: async () => {
+              writableAbortCalls += 1;
+            },
+          };
+        },
+        getFile: async () => {
+          const bytes = opfsFiles.get(name) ?? new Uint8Array(0);
+          return new File([new Uint8Array(bytes)], name, { type: 'audio/mpeg' });
+        },
+      };
+    },
+    removeEntry: async (name: string) => {
+      opfsFiles.delete(name);
+    },
+    keys: async function* () {
+      for (const k of Array.from(opfsFiles.keys())) {
+        yield k;
+      }
+    },
+  };
+
+  let opfsDirExists = true;
+  const rootDirHandle = {
+    getDirectoryHandle: async (_name: string, opts?: { create?: boolean }) => {
+      if (!opfsDirExists) {
+        if (!opts?.create) throw new Error('NotFoundError');
+        opfsDirExists = true;
+      }
+      return audioDirHandle;
+    },
+    removeEntry: async () => {
+      opfsFiles.clear();
+      opfsDirExists = false;
+    },
+  };
+
+  const origIndexedDbDesc = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const origNavigatorDesc = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+  Object.defineProperty(globalThis, 'indexedDB', {
+    value: mockIndexedDb,
+    configurable: true,
+    writable: true,
+  });
+  Object.defineProperty(globalThis, 'navigator', {
+    value: enableOpfs
+      ? {
+          storage: {
+            getDirectory: async () => rootDirHandle,
+          },
+        }
+      : {},
+    configurable: true,
+  });
+
+  resetOfflineStorageForTests();
+
+  return {
+    metaStore,
+    audioStore,
+    opfsFiles,
+    probeCreations,
+    get writableAbortCalls() {
+      return writableAbortCalls;
+    },
+    restore: () => {
+      resetOfflineStorageForTests();
+      if (origIndexedDbDesc) {
+        Object.defineProperty(globalThis, 'indexedDB', origIndexedDbDesc);
+      } else {
+        delete (globalThis as Record<string, unknown>).indexedDB;
+      }
+      if (origNavigatorDesc) {
+        Object.defineProperty(globalThis, 'navigator', origNavigatorDesc);
+      } else {
+        delete (globalThis as Record<string, unknown>).navigator;
+      }
+    },
+  };
+}
+
+describe('Offline storage (OPFS probe, abort, 0-byte, clearAll)', () => {
+  it('memoizes the OPFS createWritable probe across concurrent downloads', async () => {
+    const env = installMockOfflineStorageEnv({ enableOpfs: true });
+    try {
+      const ep1 = makeEpisode({ id: 'conc-1' });
+      const ep2 = makeEpisode({ id: 'conc-2' });
+      const res1 = new Response(new Uint8Array([1, 2, 3, 4]), {
+        headers: { 'content-type': 'audio/mpeg', 'content-length': '4' },
+      });
+      const res2 = new Response(new Uint8Array([5, 6, 7, 8, 9]), {
+        headers: { 'content-type': 'audio/mpeg', 'content-length': '5' },
+      });
+
+      const [m1, m2] = await Promise.all([
+        saveOfflineAudioFromResponse({
+          episode: ep1,
+          cutKind: 'full',
+          audioUrl: ep1.fullCut!.audioUrl,
+          durationSec: 3600,
+          response: res1,
+        }),
+        saveOfflineAudioFromResponse({
+          episode: ep2,
+          cutKind: 'full',
+          audioUrl: ep2.fullCut!.audioUrl,
+          durationSec: 3600,
+          response: res2,
+        }),
+      ]);
+
+      assert.equal(env.probeCreations.length, 1);
+      assert.equal(m1.storageBackend, 'opfs');
+      assert.equal(m2.storageBackend, 'opfs');
+      assert.equal(m1.sizeBytes, 4);
+      assert.equal(m2.sizeBytes, 5);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('rejects immediately on a pre-aborted AbortSignal without touching OPFS or IDB', async () => {
+    const env = installMockOfflineStorageEnv({ enableOpfs: true });
+    try {
+      const ep = makeEpisode({ id: 'pre-aborted' });
+      const controller = new AbortController();
+      controller.abort(new DOMException('Cancelled', 'AbortError'));
+      const res = new Response(new Uint8Array([1, 2, 3]));
+
+      await assert.rejects(
+        () =>
+          saveOfflineAudioFromResponse({
+            episode: ep,
+            cutKind: 'full',
+            audioUrl: ep.fullCut!.audioUrl,
+            durationSec: 3600,
+            response: res,
+            signal: controller.signal,
+          }),
+        (err: unknown) => err instanceof DOMException && err.name === 'AbortError'
+      );
+
+      assert.equal(env.opfsFiles.size, 0);
+      assert.equal(env.metaStore.size, 0);
+      assert.equal(env.audioStore.size, 0);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('aborts OPFS stream mid-flight, calls writable.abort(), removes partial file, and writes no metadata', async () => {
+    const env = installMockOfflineStorageEnv({ enableOpfs: true });
+    try {
+      const ep = makeEpisode({ id: 'abort-opfs' });
+      const controller = new AbortController();
+      let reads = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(ctrl) {
+          reads += 1;
+          if (reads === 1) {
+            ctrl.enqueue(new Uint8Array([10, 20, 30]));
+          } else {
+            return new Promise<void>(() => {
+              // stay pending until reader.cancel() resolves read()
+            });
+          }
+        },
+      });
+      const res = new Response(stream, { headers: { 'content-type': 'audio/mpeg' } });
+
+      const savePromise = saveOfflineAudioFromResponse({
+        episode: ep,
+        cutKind: 'full',
+        audioUrl: ep.fullCut!.audioUrl,
+        durationSec: 3600,
+        response: res,
+        signal: controller.signal,
+        onProgress: () => {
+          controller.abort();
+        },
+      });
+
+      await assert.rejects(
+        () => savePromise,
+        (err: unknown) =>
+          (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError'
+      );
+
+      assert.ok(env.writableAbortCalls >= 1);
+      assert.equal(env.opfsFiles.size, 0);
+      assert.equal(env.metaStore.size, 0);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('aborts IDB fallback stream mid-flight and leaves both IDB stores empty', async () => {
+    const env = installMockOfflineStorageEnv({ enableOpfs: false });
+    try {
+      const ep = makeEpisode({ id: 'abort-idb' });
+      const controller = new AbortController();
+      let reads = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(ctrl) {
+          reads += 1;
+          if (reads === 1) {
+            ctrl.enqueue(new Uint8Array([1, 2, 3, 4]));
+          } else {
+            return new Promise<void>(() => {});
+          }
+        },
+      });
+      const res = new Response(stream, { headers: { 'content-type': 'audio/mpeg' } });
+
+      const savePromise = saveOfflineAudioFromResponse({
+        episode: ep,
+        cutKind: 'full',
+        audioUrl: ep.fullCut!.audioUrl,
+        durationSec: 3600,
+        response: res,
+        signal: controller.signal,
+        onProgress: () => {
+          controller.abort();
+        },
+      });
+
+      await assert.rejects(
+        () => savePromise,
+        (err: unknown) =>
+          (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError'
+      );
+
+      assert.equal(env.metaStore.size, 0);
+      assert.equal(env.audioStore.size, 0);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('rejects 0-byte downloads across OPFS stream, IDB stream, and response.blob() paths', async () => {
+    // 1. OPFS stream path
+    const opfsEnv = installMockOfflineStorageEnv({ enableOpfs: true });
+    try {
+      const ep = makeEpisode({ id: 'zero-opfs' });
+      const emptyStream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.close();
+        },
+      });
+      await assert.rejects(
+        () =>
+          saveOfflineAudioFromResponse({
+            episode: ep,
+            cutKind: 'full',
+            audioUrl: ep.fullCut!.audioUrl,
+            durationSec: 3600,
+            response: new Response(emptyStream),
+          }),
+        /0 bytes/i
+      );
+      assert.equal(opfsEnv.opfsFiles.size, 0);
+      assert.equal(opfsEnv.metaStore.size, 0);
+    } finally {
+      opfsEnv.restore();
+    }
+
+    // 2. IDB stream path
+    const idbEnv = installMockOfflineStorageEnv({ enableOpfs: false });
+    try {
+      const ep = makeEpisode({ id: 'zero-idb' });
+      const emptyStream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          ctrl.close();
+        },
+      });
+      await assert.rejects(
+        () =>
+          saveOfflineAudioFromResponse({
+            episode: ep,
+            cutKind: 'full',
+            audioUrl: ep.fullCut!.audioUrl,
+            durationSec: 3600,
+            response: new Response(emptyStream),
+          }),
+        /0 bytes/i
+      );
+      assert.equal(idbEnv.metaStore.size, 0);
+      assert.equal(idbEnv.audioStore.size, 0);
+
+      // 3. response.blob() fallback path (body: null)
+      const blobOnlyResponse = {
+        body: null,
+        headers: new Headers({ 'content-type': 'audio/mpeg' }),
+        blob: async () => new Blob([], { type: 'audio/mpeg' }),
+      } as unknown as Response;
+
+      await assert.rejects(
+        () =>
+          saveOfflineAudioFromResponse({
+            episode: ep,
+            cutKind: 'story',
+            audioUrl: ep.storyCut!.audioUrl,
+            durationSec: 2400,
+            response: blobOnlyResponse,
+          }),
+        /0 bytes/i
+      );
+      assert.equal(idbEnv.metaStore.size, 0);
+      assert.equal(idbEnv.audioStore.size, 0);
+    } finally {
+      idbEnv.restore();
+    }
+  });
+
+  it('filters out legacy 0-byte metadata entries in listOfflineDownloads and readOfflineMeta', async () => {
+    const env = installMockOfflineStorageEnv({ enableOpfs: false });
+    try {
+      const ep = makeEpisode({ id: 'legacy-zero' });
+      const zeroMeta = makeMeta(ep, 'full', 0);
+      env.metaStore.set(zeroMeta.key, zeroMeta);
+
+      assert.deepEqual(await listOfflineDownloads(), []);
+      assert.equal(await readOfflineMeta(zeroMeta.key), null);
+    } finally {
+      env.restore();
+    }
+  });
+
+  it('wipes all OPFS files (including orphans and .probe) and clears both IDB stores in clearAllOfflineAudio', async () => {
+    const env = installMockOfflineStorageEnv({ enableOpfs: true });
+    try {
+      const ep = makeEpisode({ id: 'tracked' });
+      const validMeta = makeMeta(ep, 'full', 1024);
+      const zeroMeta = makeMeta(makeEpisode({ id: 'corrupt-zero' }), 'full', 0);
+
+      env.metaStore.set(validMeta.key, validMeta);
+      env.metaStore.set(zeroMeta.key, zeroMeta);
+      env.metaStore.set('corrupt-junk', { broken: true });
+      env.audioStore.set('orphan-blob-key', new Blob([new Uint8Array([1, 2, 3])]));
+
+      env.opfsFiles.set('tracked_file.audio', new Uint8Array([1, 2, 3]));
+      env.opfsFiles.set('orphaned_partial.audio', new Uint8Array([4, 5]));
+      env.opfsFiles.set('.probe_leftover', new Uint8Array(0));
+
+      await clearAllOfflineAudio();
+
+      assert.equal(env.opfsFiles.size, 0);
+      assert.equal(env.metaStore.size, 0);
+      assert.equal(env.audioStore.size, 0);
+    } finally {
+      env.restore();
+    }
   });
 });

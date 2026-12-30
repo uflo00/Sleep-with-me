@@ -55,8 +55,15 @@ export function deduplicateEpisodes(
         survivor.secondaryStoryCuts.push(asStoryCut);
       }
     } else if (dup.fullCut && !survivor.fullCut) {
+      const wasStoryExclusive = survivor.feedOrigin === 'story_exclusive';
       survivor.fullCut = dup.fullCut;
       survivor.feedOrigin = dup.feedOrigin;
+      if (wasStoryExclusive) {
+        storyExclusiveRemoved++;
+        if (survivor.storyCut) {
+          storyLinkedAdded++;
+        }
+      }
     }
 
     if (dup.originalCut && !survivor.originalCut) {

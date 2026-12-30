@@ -38,6 +38,7 @@ interface CatalogSeasonListProps {
   onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
   onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
   onCancelDownload?: (key: string) => void;
+  onShowAll?: () => void;
 }
 
 export function CatalogSeasonList({
@@ -57,12 +58,37 @@ export function CatalogSeasonList({
   onRequestEpisodeDownload,
   onManageEpisodeDownloads,
   onCancelDownload,
+  onShowAll,
 }: CatalogSeasonListProps) {
+  const visibleGroups = seasonGroups.filter(
+    (group) => !hideListened || group.visibleEpisodes.length > 0
+  );
+
+  if (hideListened && seasonGroups.length > 0 && visibleGroups.length === 0) {
+    return (
+      <div className="rounded-2xl border border-[#7EC8B0]/20 bg-[#100E1B] px-6 py-10 text-center">
+        <p className="font-display text-lg font-medium text-[#E4DFF0]">All episodes listened</p>
+        <p className="mt-1.5 text-sm text-[#9D94B4]">
+          Every episode across these seasons has been listened to.
+        </p>
+        {onShowAll && (
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={onShowAll}
+              className="inline-flex min-h-[42px] items-center rounded-xl bg-[#A288D9] px-4 py-2 text-xs font-semibold text-[#090711] transition-colors hover:bg-[#B49EE0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0]"
+            >
+              Show all episodes
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-2.5">
-      {seasonGroups
-        .filter((group) => !hideListened || group.visibleEpisodes.length > 0)
-        .map((group) => {
+      {visibleGroups.map((group) => {
           const isOpen = expandedSeasons.has(group.key);
           const { listenStats } = group;
           const total = listenStats.total;

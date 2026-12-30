@@ -30,6 +30,84 @@ export interface BuildCatalogOptions {
   enableSyntheticStoryCuts?: boolean;
 }
 
+function disambiguateRawFeedItems(
+  groups: ReadonlyArray<ReadonlyArray<RawFeedItem>>,
+  mappedEpisodes: Record<string, EpisodeMappingEntry>
+): RawFeedItem[][] {
+  const idCounts = new Map<string, number>();
+  for (const items of groups) {
+    for (const item of items) {
+      idCounts.set(item.id, (idCounts.get(item.id) ?? 0) + 1);
+    }
+  }
+
+  let hasCollisions = false;
+  for (const count of idCounts.values()) {
+    if (count > 1) {
+      hasCollisions = true;
+      break;
+    }
+  }
+  if (!hasCollisions) {
+    return groups.map((items) => [...items]);
+  }
+
+  const reservedIds = new Set<string>([...idCounts.keys(), ...Object.keys(mappedEpisodes)]);
+  const collisions = new Map<
+    string,
+    Array<{ groupIdx: number; itemIdx: number; item: RawFeedItem }>
+  >();
+
+  for (let g = 0; g < groups.length; g++) {
+    const items = groups[g];
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if ((idCounts.get(item.id) ?? 0) > 1) {
+        const list = collisions.get(item.id) ?? [];
+        list.push({ groupIdx: g, itemIdx: i, item });
+        collisions.set(item.id, list);
+      }
+    }
+  }
+
+  const assignedId = new Map<string, string>();
+  for (const [rawId, entries] of collisions.entries()) {
+    const mappedEntry = mappedEpisodes[rawId];
+    const mappedRawNorm = mappedEntry
+      ? normalizeExact(mappedEntry.rawTitle || mappedEntry.displayTitle)
+      : '';
+    entries.sort((a, b) => {
+      if (mappedRawNorm) {
+        const aMatches = normalizeExact(a.item.title) === mappedRawNorm ? 0 : 1;
+        const bMatches = normalizeExact(b.item.title) === mappedRawNorm ? 0 : 1;
+        if (aMatches !== bMatches) return aMatches - bMatches;
+      }
+      return (
+        a.item.timestamp - b.item.timestamp ||
+        a.item.title.localeCompare(b.item.title) ||
+        a.item.audioUrl.localeCompare(b.item.audioUrl) ||
+        a.groupIdx - b.groupIdx ||
+        a.itemIdx - b.itemIdx
+      );
+    });
+
+    for (let k = 1; k < entries.length; k++) {
+      let suffix = 2;
+      while (reservedIds.has(`${rawId}-${suffix}`)) suffix++;
+      const nextId = `${rawId}-${suffix}`;
+      reservedIds.add(nextId);
+      assignedId.set(`${entries[k].groupIdx}:${entries[k].itemIdx}`, nextId);
+    }
+  }
+
+  return groups.map((items, g) =>
+    items.map((item, i) => {
+      const nextId = assignedId.get(`${g}:${i}`);
+      return nextId ? { ...item, id: nextId } : item;
+    })
+  );
+}
+
 export function buildCatalogFromParsedFeeds(
   fullParsed: ParsedFeed,
   bonusParsed: ParsedFeed,
@@ -42,6 +120,10 @@ export function buildCatalogFromParsedFeeds(
   options?: BuildCatalogOptions
 ): CatalogResponse {
   const mappedEpisodes = mapping?.episodes ?? {};
+  const [fullItems, bonusItems, allNightItems, storyItems] = disambiguateRawFeedItems(
+    [fullParsed.items, bonusParsed.items, allNightParsed.items, storyParsed.items],
+    mappedEpisodes
+  );
   const mappingLookup = buildMappingIndex(mappedEpisodes);
   const unmappedItems: UnmappedFeedItem[] = [];
   let mappedEpisodeCount = 0;
@@ -52,7 +134,7 @@ export function buildCatalogFromParsedFeeds(
   const exactMappedByEpisodeId = new Map<string, EpisodeMappingEntry>();
   const targetItems: TargetItemRecord[] = [];
 
-  for (const raw of [...fullParsed.items, ...bonusParsed.items, ...allNightParsed.items]) {
+  for (const raw of [...fullItems, ...bonusItems, ...allNightItems]) {
     const origin =
       raw.feed === 'bonus' ? 'bonus' : raw.feed === 'all_night' ? 'all_night' : 'full';
     const { entry: mapped, matchedById } = mappingLookup.findForRaw(raw);
@@ -120,7 +202,7 @@ export function buildCatalogFromParsedFeeds(
   ].filter(Boolean);
 
   const storyResult = linkStoryCuts(
-    storyParsed.items,
+    storyItems,
     targetItems,
     episodeById,
     unifiedList,

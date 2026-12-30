@@ -1,56 +1,107 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { FREE_PUBLIC_FULL_URL, FREE_PUBLIC_STORY_URL } from '../src/lib/feedRegistry.ts';
 import type { StaticPublicFeedsMeta } from './buildStaticApi.ts';
 
-const HEAD_TIMEOUT_MS = 12_000;
+const REQUEST_TIMEOUT_MS = 12_000;
+const WATCHER_USER_AGENT =
+  'SleepWithMeFeedWatcher/1.0 (+https://github.com/uflo00/Sleep-with-me)';
 
 export interface PublicFeedChangeResult {
   changed: boolean;
   reason: string;
 }
 
+function isDirectEntrypoint(metaUrl: string): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return path.resolve(entry) === path.resolve(fileURLToPath(metaUrl));
+}
+
+export function normalizeEtag(etag: string | null | undefined): string | null {
+  if (!etag) return null;
+  const trimmed = etag.trim();
+  if (!trimmed) return null;
+  const withoutWeak = trimmed.replace(/^W\//i, '').trim();
+  const quotedMatch = withoutWeak.match(/^"(.*)"$/);
+  if (quotedMatch) {
+    const normalizedInner = quotedMatch[1].replace(/-(?:gzip|br|deflate)$/i, '');
+    return `"${normalizedInner}"`;
+  }
+  return withoutWeak;
+}
+
+export function validatorChanged(
+  deployed: { etag: string | null; lastModified: string | null } | undefined,
+  upstream: { etag: string | null; lastModified: string | null }
+): boolean {
+  if (!deployed) return true;
+  const deployedEtag = normalizeEtag(deployed.etag);
+  const upstreamEtag = normalizeEtag(upstream.etag);
+  if (upstreamEtag && deployedEtag) {
+    return upstreamEtag !== deployedEtag;
+  }
+  if (upstream.lastModified && deployed.lastModified) {
+    const parsedUpstream = Date.parse(upstream.lastModified);
+    const parsedDeployed = Date.parse(deployed.lastModified);
+    if (Number.isFinite(parsedUpstream) && Number.isFinite(parsedDeployed)) {
+      return parsedUpstream !== parsedDeployed;
+    }
+    return upstream.lastModified.trim() !== deployed.lastModified.trim();
+  }
+  return true;
+}
+
 async function fetchUpstreamValidators(
   url: string,
+  deployed: { etag: string | null; lastModified: string | null } | undefined,
   fetcher: typeof fetch
-): Promise<{ etag: string | null; lastModified: string | null }> {
+): Promise<{ notModified: boolean; etag: string | null; lastModified: string | null }> {
+  const headers: Record<string, string> = {
+    'User-Agent': WATCHER_USER_AGENT,
+    Accept: 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+  };
+  if (deployed?.etag) {
+    headers['If-None-Match'] = deployed.etag;
+  }
+  if (deployed?.lastModified) {
+    headers['If-Modified-Since'] = deployed.lastModified;
+  }
+
   const res = await fetcher(url, {
-    method: 'HEAD',
+    method: 'GET',
     redirect: 'follow',
-    signal: AbortSignal.timeout(HEAD_TIMEOUT_MS),
-    headers: {
-      'User-Agent': 'SleepWithMeFeedWatcher/1.0 (+https://sleepwithmepodcast.com)',
-    },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    headers,
   });
 
+  // Never buffer multi-MB RSS XML bodies — cancel stream immediately after headers arrive
+  await res.body?.cancel().catch(() => {});
+
+  if (res.status === 304) {
+    return {
+      notModified: true,
+      etag: res.headers.get('etag'),
+      lastModified: res.headers.get('last-modified'),
+    };
+  }
+
   if (!res.ok) {
-    throw new Error(`HEAD ${url} returned HTTP ${res.status}`);
+    throw new Error(`GET ${url} returned HTTP ${res.status}`);
   }
 
   return {
+    notModified: false,
     etag: res.headers.get('etag'),
     lastModified: res.headers.get('last-modified'),
   };
 }
 
-function validatorChanged(
-  deployed: { etag: string | null; lastModified: string | null } | undefined,
-  upstream: { etag: string | null; lastModified: string | null }
-): boolean {
-  if (!deployed) return true;
-  if (upstream.etag && deployed.etag) {
-    return upstream.etag !== deployed.etag;
-  }
-  if (upstream.lastModified && deployed.lastModified) {
-    return upstream.lastModified !== deployed.lastModified;
-  }
-  return true;
-}
-
 /**
- * Compares upstream public PRX RSS feed ETags against the live static site's
- * `/api/public-feed/meta.json` so scheduled GitHub Actions only trigger a static
- * CDN deploy when a feed actually changed (avoiding unnecessary builds).
+ * Compares upstream public PRX RSS feed validators against the live static site's
+ * `/api/public-feed/meta.json` using conditional GET requests so scheduled GitHub
+ * Actions only trigger a static CDN deploy when a feed actually changed.
  */
 export async function checkPublicFeedsChanged(
   staticSiteUrl: string,
@@ -64,8 +115,11 @@ export async function checkPublicFeedsChanged(
   let deployedMeta: StaticPublicFeedsMeta | null = null;
   try {
     const metaRes = await fetcher(`${baseUrl}/api/public-feed/meta.json`, {
-      signal: AbortSignal.timeout(HEAD_TIMEOUT_MS),
-      headers: { 'Cache-Control': 'no-cache' },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      headers: {
+        'Cache-Control': 'no-cache',
+        'User-Agent': WATCHER_USER_AGENT,
+      },
     });
     if (metaRes.ok) {
       deployedMeta = (await metaRes.json()) as StaticPublicFeedsMeta;
@@ -79,14 +133,14 @@ export async function checkPublicFeedsChanged(
   }
 
   const [fullUpstream, storyUpstream] = await Promise.all([
-    fetchUpstreamValidators(FREE_PUBLIC_FULL_URL, fetcher),
-    fetchUpstreamValidators(FREE_PUBLIC_STORY_URL, fetcher),
+    fetchUpstreamValidators(FREE_PUBLIC_FULL_URL, deployedMeta.feeds.full, fetcher),
+    fetchUpstreamValidators(FREE_PUBLIC_STORY_URL, deployedMeta.feeds.story, fetcher),
   ]);
 
-  if (validatorChanged(deployedMeta.feeds.full, fullUpstream)) {
+  if (!fullUpstream.notModified && validatorChanged(deployedMeta.feeds.full, fullUpstream)) {
     return { changed: true, reason: 'Public Full RSS feed ETag changed.' };
   }
-  if (validatorChanged(deployedMeta.feeds.story, storyUpstream)) {
+  if (!storyUpstream.notModified && validatorChanged(deployedMeta.feeds.story, storyUpstream)) {
     return { changed: true, reason: 'Public Story-Only RSS feed ETag changed.' };
   }
 
@@ -104,9 +158,7 @@ async function main(): Promise<void> {
   }
 }
 
-const isEntrypoint =
-  process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.filename);
-if (isEntrypoint) {
+if (isDirectEntrypoint(import.meta.url)) {
   main().catch((err) => {
     console.error('[check-public-feeds] Failed:', err instanceof Error ? err.message : err);
     process.exit(1);

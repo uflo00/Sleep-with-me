@@ -143,7 +143,6 @@ export function DownloadsView({
       {/* Proactive install protection notice on iOS / installable browsers */}
       {canInstallApp && onInstallApp && (
         <InstallPromoBanner
-          variant="downloads"
           isIos={isIos}
           downloadedEpisodeCount={downloadedEpisodeCount}
           onInstall={onInstallApp}
@@ -278,9 +277,9 @@ export function DownloadsView({
                   type="button"
                   onClick={() => onDismissJobError(job.key)}
                   aria-label={`Dismiss error for ${job.episodeTitle}`}
-                  className="shrink-0 rounded p-1 text-[#8C82A6] hover:text-[#E4DFF0]"
+                  className="-my-1 -mr-1.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#8C82A6] transition-colors hover:bg-[#19152B] hover:text-[#E4DFF0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               </div>
             ))}
@@ -347,7 +346,7 @@ export function DownloadsView({
                 type="checkbox"
                 checked={preferences.fallbackToOtherCut}
                 onChange={(e) => onUpdatePreferences({ fallbackToOtherCut: e.target.checked })}
-                className="h-3.5 w-3.5 rounded border-[#B6A5E0]/30 bg-[#07060D] accent-[#7FB3D5]"
+                className="h-3.5 w-3.5 rounded border-[#B6A5E0]/30 bg-[#07060D] accent-[#7FB3D5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7FB3D5]"
               />
               <span>Fall back to the other cut if preferred version isn&apos;t available</span>
             </label>
@@ -387,7 +386,7 @@ export function DownloadsView({
               storageEstimate &&
               !storageEstimate.persisted &&
               downloadedEpisodeCount > 0 && (
-                <p className="text-[11px] leading-relaxed text-[#7D7496]">
+                <p className="text-[11px] leading-relaxed text-ink-subtle">
                   Tip: Installing Sleep With Me to your Home Screen helps keep offline downloads
                   protected across browser cleanups.
                 </p>
@@ -425,14 +424,14 @@ export function DownloadsView({
                       setConfirmClearAll(false);
                       onClearAllDownloads();
                     }}
-                    className="rounded-lg bg-[#E087A8] px-2 py-1 font-semibold text-[#0B0914] hover:bg-[#EA9BB8]"
+                    className="rounded-lg bg-[#E087A8] px-2 py-1 font-semibold text-[#0B0914] hover:bg-[#EA9BB8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E4DFF0]"
                   >
                     Yes
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmClearAll(false)}
-                    className="rounded-lg px-2 py-1 text-[#C9C1DC] hover:text-white"
+                    className="rounded-lg px-2 py-1 text-[#C9C1DC] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
                   >
                     Cancel
                   </button>
@@ -495,7 +494,7 @@ export function DownloadsView({
                       <span className="truncate font-display text-sm font-semibold text-[#E4DFF0] group-hover:text-white sm:text-base">
                         {group.title}
                       </span>
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#7D7496] transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
+                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-ink-subtle transition-transform group-hover:translate-x-0.5 group-hover:text-[#A288D9]" />
                     </span>
                     <span className="block font-mono-nums text-xs text-[#9D94B4]">
                       {group.episodeCount} ep{group.episodeCount === 1 ? '' : 's'} ·{' '}
@@ -525,7 +524,7 @@ export function DownloadsView({
                         <span className="text-xs font-medium text-[#B8A3E3]">
                           {season.seasonLabel}
                         </span>
-                        <span className="font-mono-nums text-[11px] text-[#7D7496]">
+                        <span className="font-mono-nums text-[11px] text-ink-subtle">
                           {formatBytes(season.totalBytes)}
                         </span>
                       </div>

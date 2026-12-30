@@ -84,9 +84,10 @@ export function SeriesNavBar({
           )}
 
           {(currentLevel === 'episodes' || currentLevel === 'seasons') &&
-            activeScopeListenStats &&
-            activeScopeListenStats.listenedCount > 0 &&
-            !activeScopeListenStats.isAllListened && (
+            (hideListened ||
+              (activeScopeListenStats &&
+                activeScopeListenStats.listenedCount > 0 &&
+                !activeScopeListenStats.isAllListened)) && (
               <button
                 type="button"
                 onClick={onToggleHideListened}

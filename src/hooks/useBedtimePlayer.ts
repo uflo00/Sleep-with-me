@@ -29,15 +29,18 @@ import {
 } from './usePlayerLibrary';
 import { useSleepTimer } from './useSleepTimer';
 import {
+  applyPlaybackRate,
   ensureManagedAudioElement,
   hasKnownOfflineCut,
   isAbortError,
+  isAudioLoadedForTrack,
   persistOutgoingTrackProgress,
   PROGRESS_SAVE_INTERVAL_MS,
   resolveOfflineUrlForCut,
   SEEK_END_CLAMP_SEC,
   setMediaSessionPlaybackState,
   SYNTHETIC_CLIP_END_TOLERANCE_SEC,
+  type LoadedAudioTrack,
   type PreloadedNextTrack,
 } from './player/audioUtils';
 import { useAudioSeekQueue } from './player/useAudioSeekQueue';
@@ -57,6 +60,7 @@ export function useBedtimePlayer(
   const syntheticEndedGuardRef = useRef(false);
   const isSwitchingTrackRef = useRef(false);
   const awaitingNewSourceMetadataRef = useRef(false);
+  const loadedTrackRef = useRef<LoadedAudioTrack>({ episodeId: null, cutKind: null });
 
   const initialLast = useMemo(() => readLastPlayed(), []);
 
@@ -90,7 +94,6 @@ export function useBedtimePlayer(
     persistProgress,
     flushProgressSnapshot,
     removeEpisodeProgress,
-    dismissUpNext,
     dismissContinueSeries,
     clearDismissedContinue,
     unlikeSeries,
@@ -148,6 +151,9 @@ export function useBedtimePlayer(
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
 
+  const isPlayingOfflineRef = useRef(isPlayingOffline);
+  isPlayingOfflineRef.current = isPlayingOffline;
+
   const autoPlayRef = useRef(autoPlay);
   autoPlayRef.current = autoPlay;
 
@@ -185,6 +191,7 @@ export function useBedtimePlayer(
     sleepRemainingSec,
     setSleepRemainingSec,
     evaluateSleepTimer,
+    getTargetPlaybackVolume: getSleepTimerTargetVolume,
     handleAudioPlay: handleSleepTimerPlay,
     handleAudioPause: handleSleepTimerPause,
   } = sleepTimer;
@@ -252,6 +259,7 @@ export function useBedtimePlayer(
     };
 
     const onPlay = () => {
+      applyPlaybackRate(audio, playbackRateRef.current);
       syntheticEndedGuardRef.current = false;
       setIsPlaying(true);
       setAudioError(null);
@@ -269,7 +277,16 @@ export function useBedtimePlayer(
       }
       if (awaitingNewSourceMetadataRef.current) return;
       const { episodeId, cut } = activeTrackRef.current;
-      if (episodeId && cut) {
+      if (
+        episodeId &&
+        cut &&
+        isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId, cutKind: cut.kind },
+          audio.src,
+          false
+        )
+      ) {
         const bounds = getCutClipBounds(cut, audio.duration);
         const relPos = toRelativeClipTime(audio.currentTime, cut, audio.duration);
         persistProgress(episodeId, cut.kind, relPos, bounds.durationSec || cut.durationSec);
@@ -277,25 +294,49 @@ export function useBedtimePlayer(
     };
     const onWaiting = () => setIsBuffering(true);
     const onCanPlay = () => {
+      if (isSwitchingTrackRef.current) return;
       awaitingNewSourceMetadataRef.current = false;
       setIsBuffering(false);
     };
     const onLoadedMetadata = () => {
+      if (isSwitchingTrackRef.current) return;
       awaitingNewSourceMetadataRef.current = false;
       setIsBuffering(false);
-      const { cut } = activeTrackRef.current;
-      const bounds = getCutClipBounds(cut, audio.duration);
-      if (bounds.durationSec > 0) setDuration(bounds.durationSec);
+      applyPlaybackRate(audio, playbackRateRef.current);
+      const { episodeId, cut } = activeTrackRef.current;
+      if (
+        episodeId &&
+        cut &&
+        isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId, cutKind: cut.kind },
+          audio.src,
+          false
+        )
+      ) {
+        const bounds = getCutClipBounds(cut, audio.duration);
+        if (bounds.durationSec > 0) setDuration(bounds.durationSec);
+      }
     };
     const onTimeUpdate = () => {
       if (isSwitchingTrackRef.current || awaitingNewSourceMetadataRef.current) return;
       evaluateSleepTimer();
       const { episodeId, cut } = activeTrackRef.current;
+      if (
+        !episodeId ||
+        !cut ||
+        !isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId, cutKind: cut.kind },
+          audio.src,
+          false
+        )
+      ) {
+        return;
+      }
       const bounds = getCutClipBounds(cut, audio.duration);
       const rawTime = audio.currentTime;
       if (
-        episodeId &&
-        cut &&
         bounds.hasClipEnd &&
         bounds.endSec > bounds.startSec &&
         !audio.paused &&
@@ -307,25 +348,47 @@ export function useBedtimePlayer(
         return;
       }
       const t = toRelativeClipTime(rawTime, cut, audio.duration);
-      const d = bounds.durationSec || cut?.durationSec || 0;
+      const d = bounds.durationSec || cut.durationSec || 0;
       setCurrentTime(t);
       if (d > 0) setDuration(d);
       const now = Date.now();
-      if (episodeId && cut && now - lastSavedTick > PROGRESS_SAVE_INTERVAL_MS) {
+      if (now - lastSavedTick > PROGRESS_SAVE_INTERVAL_MS) {
         lastSavedTick = now;
         persistProgress(episodeId, cut.kind, t, d);
       }
     };
-    const onEnded = () => handleTrackEnded();
+    const onEnded = () => {
+      if (isSwitchingTrackRef.current) return;
+      const { episodeId, cut } = activeTrackRef.current;
+      if (
+        !episodeId ||
+        !cut ||
+        !isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId, cutKind: cut.kind },
+          audio.src,
+          false
+        )
+      ) {
+        return;
+      }
+      handleTrackEnded();
+    };
     const onError = () => {
-      awaitingNewSourceMetadataRef.current = false;
       if (suppressNextErrorRef.current) {
         suppressNextErrorRef.current = false;
         return;
       }
+      if (isSwitchingTrackRef.current) return;
+      awaitingNewSourceMetadataRef.current = false;
+      loadedTrackRef.current = { episodeId: null, cutKind: null };
+      isPlayingOfflineRef.current = false;
+      revokeActiveObjectUrl();
+      setIsPlayingOffline(false);
       setIsBuffering(false);
       setIsPlaying(false);
       setMediaSessionPlaybackState('paused');
+      handleSleepTimerPause();
       setAudioError('Audio stream could not be loaded. Try again or switch cuts.');
     };
 
@@ -370,7 +433,7 @@ export function useBedtimePlayer(
 
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.playbackRate = playbackRate;
+      applyPlaybackRate(audioRef.current, playbackRate);
     }
   }, [playbackRate]);
 
@@ -381,6 +444,16 @@ export function useBedtimePlayer(
       const audio = audioRef.current;
       const { episodeId, cut } = activeTrackRef.current;
       if (!audio || !episodeId || !cut) return;
+      if (
+        !isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId, cutKind: cut.kind },
+          audio.src,
+          false
+        )
+      ) {
+        return;
+      }
       const bounds = getCutClipBounds(cut, audio.duration);
       const pos = toRelativeClipTime(audio.currentTime, cut, audio.duration);
       if (!Number.isFinite(pos) || pos <= 0) return;
@@ -420,7 +493,12 @@ export function useBedtimePlayer(
     setDuration(bounds.durationSec || saved?.durationSec || 0);
 
     void (async () => {
-      const offlineUrl = await resolveOfflineUrlForCut(activeEpisode.id, activeCut);
+      let offlineUrl: string | null = null;
+      try {
+        offlineUrl = await resolveOfflineUrlForCut(activeEpisode.id, activeCut);
+      } catch {
+        offlineUrl = null;
+      }
       if (requestId !== playRequestIdRef.current) {
         if (offlineUrl) URL.revokeObjectURL(offlineUrl);
         return;
@@ -428,18 +506,26 @@ export function useBedtimePlayer(
       if (offlineUrl) {
         setActiveObjectUrl(offlineUrl);
         audio.src = offlineUrl;
+        loadedTrackRef.current = { episodeId: activeEpisode.id, cutKind: activeCut.kind };
+        isPlayingOfflineRef.current = true;
         setIsPlayingOffline(true);
       } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
         revokeActiveObjectUrl();
         audio.src = activeCut.audioUrl;
+        loadedTrackRef.current = { episodeId: activeEpisode.id, cutKind: activeCut.kind };
+        isPlayingOfflineRef.current = false;
         setIsPlayingOffline(false);
       } else {
         revokeActiveObjectUrl();
+        loadedTrackRef.current = { episodeId: null, cutKind: null };
+        isPlayingOfflineRef.current = false;
         setIsPlayingOffline(false);
         return;
       }
-      audio.playbackRate = playbackRateRef.current;
-      const rawStart = toRawAudioTime(initialPos, activeCut);
+      applyPlaybackRate(audio, playbackRateRef.current);
+      const latestSaved = progressMapRef.current[getProgressKey(activeEpisode.id, activeCut.kind)];
+      const latestPos = latestSaved && !latestSaved.completed ? latestSaved.positionSec : 0;
+      const rawStart = toRawAudioTime(latestPos, activeCut);
       if (rawStart > 0) scheduleSeekOnReady(audio, rawStart, true);
     })();
   }, [
@@ -470,111 +556,135 @@ export function useBedtimePlayer(
 
       isSwitchingTrackRef.current = true;
       awaitingNewSourceMetadataRef.current = true;
-      clearPendingSeek();
-      if (!audio.paused) audio.pause();
-      syntheticEndedGuardRef.current = false;
-      suppressNextErrorRef.current = false;
-      setAudioError(null);
-      setIsBuffering(true);
-      activeTrackRef.current = { episodeId: episode.id, cut: resolvedCut };
-      setActiveEpisodeId(episode.id);
-      setActiveCutKind(resolvedCut.kind);
-      if (source && source !== playbackSourceRef.current) {
-        setPlaybackSource(source);
-      }
-      initializedRef.current = true;
+      try {
+        clearPendingSeek();
+        if (!audio.paused) audio.pause();
+        syntheticEndedGuardRef.current = false;
+        suppressNextErrorRef.current = false;
+        setAudioError(null);
+        setIsBuffering(true);
+        activeTrackRef.current = { episodeId: episode.id, cut: resolvedCut };
+        setActiveEpisodeId(episode.id);
+        setActiveCutKind(resolvedCut.kind);
+        if (source && source !== playbackSourceRef.current) {
+          setPlaybackSource(source);
+        }
+        initializedRef.current = true;
 
-      clearDismissedContinue(getSeriesScopeKey(episode));
-      writeLastPlayed({
-        episodeId: episode.id,
-        cutKind: resolvedCut.kind,
-        source: resolvedSource,
-      });
+        clearDismissedContinue(getSeriesScopeKey(episode));
+        writeLastPlayed({
+          episodeId: episode.id,
+          cutKind: resolvedCut.kind,
+          source: resolvedSource,
+        });
 
-      const saved = progressMapRef.current[getProgressKey(episode.id, resolvedCut.kind)];
-      const bounds = getCutClipBounds(resolvedCut);
-      setCurrentTime(startPos);
-      setDuration(bounds.durationSec || saved?.durationSec || 0);
+        const saved = progressMapRef.current[getProgressKey(episode.id, resolvedCut.kind)];
+        const bounds = getCutClipBounds(resolvedCut);
+        setCurrentTime(startPos);
+        setDuration(bounds.durationSec || saved?.durationSec || 0);
 
-      let offlineUrl: string | null = null;
-      let resolvedAudioSrc: string;
+        let offlineUrl: string | null = null;
+        let resolvedAudioSrc: string;
 
-      const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
-      const knownDownloads = downloadedMapRef.current;
-      const canSkipOfflineLookup =
-        !isOfflineNow &&
-        knownDownloads !== undefined &&
-        !hasKnownOfflineCut(episode.id, resolvedCut, knownDownloads);
+        const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+        const knownDownloads = downloadedMapRef.current;
+        const canSkipOfflineLookup =
+          !isOfflineNow &&
+          knownDownloads !== undefined &&
+          !hasKnownOfflineCut(episode.id, resolvedCut, knownDownloads);
 
-      if (
-        preloaded &&
-        preloaded.episodeId === episode.id &&
-        preloaded.cutKind === resolvedCut.kind
-      ) {
-        offlineUrl = preloaded.objectUrl;
-        resolvedAudioSrc = preloaded.resolvedUrl;
-      } else if (canSkipOfflineLookup) {
-        if (preloaded?.objectUrl) URL.revokeObjectURL(preloaded.objectUrl);
-        resolvedAudioSrc = resolvedCut.audioUrl;
-      } else {
-        if (preloaded?.objectUrl) URL.revokeObjectURL(preloaded.objectUrl);
-        offlineUrl = await resolveOfflineUrlForCut(episode.id, resolvedCut);
-        if (requestId !== playRequestIdRef.current) {
-          if (offlineUrl) URL.revokeObjectURL(offlineUrl);
+        if (
+          preloaded &&
+          preloaded.episodeId === episode.id &&
+          preloaded.cutKind === resolvedCut.kind
+        ) {
+          offlineUrl = preloaded.objectUrl;
+          resolvedAudioSrc = preloaded.resolvedUrl;
+        } else if (canSkipOfflineLookup) {
+          if (preloaded?.objectUrl) URL.revokeObjectURL(preloaded.objectUrl);
+          resolvedAudioSrc = resolvedCut.audioUrl;
+        } else {
+          if (preloaded?.objectUrl) URL.revokeObjectURL(preloaded.objectUrl);
+          try {
+            offlineUrl = await resolveOfflineUrlForCut(episode.id, resolvedCut);
+          } catch {
+            offlineUrl = null;
+          }
+          if (requestId !== playRequestIdRef.current) {
+            if (offlineUrl) URL.revokeObjectURL(offlineUrl);
+            return;
+          }
+          resolvedAudioSrc = offlineUrl ?? resolvedCut.audioUrl;
+        }
+
+        if (!offlineUrl && isOfflineNow) {
+          isSwitchingTrackRef.current = false;
+          awaitingNewSourceMetadataRef.current = false;
+          revokeActiveObjectUrl();
+          loadedTrackRef.current = { episodeId: null, cutKind: null };
+          audio.pause();
+          if (audio.getAttribute('src') || audio.src) {
+            suppressNextErrorRef.current = true;
+            audio.removeAttribute('src');
+            audio.load();
+          }
+          setIsBuffering(false);
+          setIsPlaying(false);
+          isPlayingOfflineRef.current = false;
+          setIsPlayingOffline(false);
+          setMediaSessionPlaybackState('paused');
+          handleSleepTimerPause();
+          setAudioError("You're offline and this episode cut isn't downloaded yet.");
           return;
         }
-        resolvedAudioSrc = offlineUrl ?? resolvedCut.audioUrl;
-      }
 
-      if (!offlineUrl && isOfflineNow) {
-        isSwitchingTrackRef.current = false;
-        awaitingNewSourceMetadataRef.current = false;
-        revokeActiveObjectUrl();
-        audio.pause();
-        suppressNextErrorRef.current = true;
-        audio.removeAttribute('src');
+        if (offlineUrl) {
+          setActiveObjectUrl(offlineUrl);
+          audio.src = offlineUrl;
+          loadedTrackRef.current = { episodeId: episode.id, cutKind: resolvedCut.kind };
+          isPlayingOfflineRef.current = true;
+          setIsPlayingOffline(true);
+        } else {
+          revokeActiveObjectUrl();
+          audio.src = resolvedAudioSrc;
+          loadedTrackRef.current = { episodeId: episode.id, cutKind: resolvedCut.kind };
+          isPlayingOfflineRef.current = false;
+          setIsPlayingOffline(false);
+        }
+
+        applyPlaybackRate(audio, playbackRateRef.current);
         audio.load();
-        setIsBuffering(false);
-        setIsPlaying(false);
-        setIsPlayingOffline(false);
-        setMediaSessionPlaybackState('paused');
-        setAudioError("You're offline and this episode cut isn't downloaded yet.");
-        return;
-      }
+        audio.volume = getSleepTimerTargetVolume();
+        applyPlaybackRate(audio, playbackRateRef.current);
 
-      if (offlineUrl) {
-        setActiveObjectUrl(offlineUrl);
-        audio.src = offlineUrl;
-        setIsPlayingOffline(true);
-      } else {
-        revokeActiveObjectUrl();
-        audio.src = resolvedAudioSrc;
-        setIsPlayingOffline(false);
-      }
+        const rawStart = toRawAudioTime(startPos, resolvedCut);
+        if (rawStart > 0) scheduleSeekOnReady(audio, rawStart, true);
 
-      audio.load();
-      audio.volume = 1;
-      audio.playbackRate = playbackRateRef.current;
+        isSwitchingTrackRef.current = false;
+        setMediaSessionPlaybackState('playing');
 
-      const rawStart = toRawAudioTime(startPos, resolvedCut);
-      if (rawStart > 0) scheduleSeekOnReady(audio, rawStart, true);
-
-      isSwitchingTrackRef.current = false;
-      setMediaSessionPlaybackState('playing');
-
-      try {
-        await audio.play();
-      } catch (err) {
-        if (requestId !== playRequestIdRef.current || isAbortError(err)) return;
-        awaitingNewSourceMetadataRef.current = false;
-        setIsBuffering(false);
-        setMediaSessionPlaybackState('paused');
-        setAudioError('Tap Play to begin audio stream.');
+        try {
+          await audio.play();
+        } catch (err) {
+          if (requestId !== playRequestIdRef.current || isAbortError(err)) return;
+          awaitingNewSourceMetadataRef.current = false;
+          setIsBuffering(false);
+          setIsPlaying(false);
+          setMediaSessionPlaybackState('paused');
+          handleSleepTimerPause();
+          setAudioError('Tap Play to begin audio stream.');
+        }
+      } finally {
+        if (requestId === playRequestIdRef.current) {
+          isSwitchingTrackRef.current = false;
+        }
       }
     },
     [
       clearDismissedContinue,
       clearPendingSeek,
+      getSleepTimerTargetVolume,
+      handleSleepTimerPause,
       progressMapRef,
       revokeActiveObjectUrl,
       scheduleSeekOnReady,
@@ -583,6 +693,20 @@ export function useBedtimePlayer(
   );
 
   startTrackAtPositionRef.current = startTrackAtPosition;
+
+  const pausePlayback = useCallback(() => {
+    const audio = audioRef.current;
+    if (isSwitchingTrackRef.current) {
+      ++playRequestIdRef.current;
+      isSwitchingTrackRef.current = false;
+      awaitingNewSourceMetadataRef.current = false;
+      setIsBuffering(false);
+      setIsPlaying(false);
+      setMediaSessionPlaybackState('paused');
+      handleSleepTimerPause();
+    }
+    if (audio && !audio.paused) audio.pause();
+  }, [handleSleepTimerPause]);
 
   const playEpisodeCut = useCallback(
     async (episode: UnifiedEpisode, requestedCut: CutKind, source?: AutoPlaySource) => {
@@ -594,7 +718,20 @@ export function useBedtimePlayer(
 
       const { episodeId: curEpId, cut: curCut } = activeTrackRef.current;
       const isSameTrack =
-        curEpId === episode.id && curCut?.kind === resolvedCut.kind && Boolean(audio.src);
+        isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId: episode.id, cutKind: resolvedCut.kind },
+          audio.src,
+          isSwitchingTrackRef.current
+        ) &&
+        curEpId === episode.id &&
+        curCut?.kind === resolvedCut.kind;
+
+      const shouldUpgradeToOffline =
+        !isPlayingOfflineRef.current &&
+        ((downloadedMapRef.current !== undefined &&
+          hasKnownOfflineCut(episode.id, resolvedCut, downloadedMapRef.current)) ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false));
 
       if (isSameTrack) {
         if (source && source !== playbackSourceRef.current) {
@@ -605,12 +742,34 @@ export function useBedtimePlayer(
           const saved = progressMapRef.current[getProgressKey(episode.id, resolvedCut.kind)];
           const bounds = getCutClipBounds(resolvedCut, audio.duration);
           const effectiveDur = bounds.durationSec || resolvedCut.durationSec;
-          const relTime = toRelativeClipTime(audio.currentTime, resolvedCut, audio.duration);
+          const relTime =
+            audio.readyState >= 1
+              ? toRelativeClipTime(audio.currentTime, resolvedCut, audio.duration)
+              : currentTimeRef.current;
           const atClipEnd =
             bounds.hasClipEnd &&
             bounds.endSec > bounds.startSec &&
             audio.currentTime >= bounds.endSec - SEEK_END_CLAMP_SEC;
-          if (audio.ended || saved?.completed || atClipEnd) {
+          const isCompleted = audio.ended || Boolean(saved?.completed) || atClipEnd;
+
+          if (shouldUpgradeToOffline) {
+            const resumePos = isCompleted
+              ? 0
+              : relTime > 0
+                ? relTime
+                : saved && !saved.completed
+                  ? saved.positionSec
+                  : 0;
+            if (isCompleted) {
+              persistProgress(episode.id, resolvedCut.kind, 0, effectiveDur, false);
+            } else if (resumePos > 0) {
+              persistProgress(episode.id, resolvedCut.kind, resumePos, effectiveDur, false);
+            }
+            await startTrackAtPosition(episode, resolvedCut, resumePos, source);
+            return;
+          }
+
+          if (isCompleted) {
             clearPendingSeek();
             const rawZero = toRawAudioTime(0, resolvedCut, audio.duration);
             if (audio.readyState >= 1) audio.currentTime = rawZero;
@@ -624,7 +783,8 @@ export function useBedtimePlayer(
           ) {
             audio.currentTime = toRawAudioTime(relTime, resolvedCut, audio.duration);
           }
-          audio.volume = 1;
+          audio.volume = getSleepTimerTargetVolume();
+          applyPlaybackRate(audio, playbackRateRef.current);
           setMediaSessionPlaybackState('playing');
           const requestId = ++playRequestIdRef.current;
           try {
@@ -640,11 +800,19 @@ export function useBedtimePlayer(
         return;
       }
 
+      const outgoingUnloaded =
+        isSwitchingTrackRef.current ||
+        !isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId: curEpId, cutKind: curCut?.kind ?? null },
+          audio.src,
+          false
+        );
       persistOutgoingTrackProgress(
         audio,
         curEpId,
         curCut,
-        isSwitchingTrackRef.current,
+        outgoingUnloaded,
         awaitingNewSourceMetadataRef.current,
         progressMapRef.current,
         persistProgress
@@ -663,7 +831,14 @@ export function useBedtimePlayer(
       }
       await startTrackAtPosition(episode, resolvedCut, resumePos, source);
     },
-    [clearPendingSeek, persistProgress, progressMapRef, scheduleSeekOnReady, startTrackAtPosition]
+    [
+      clearPendingSeek,
+      getSleepTimerTargetVolume,
+      persistProgress,
+      progressMapRef,
+      scheduleSeekOnReady,
+      startTrackAtPosition,
+    ]
   );
 
   const restartEpisodeCut = useCallback(
@@ -676,26 +851,47 @@ export function useBedtimePlayer(
 
       const { episodeId: curEpId, cut: curCut } = activeTrackRef.current;
       const isSameTrack =
-        curEpId === episode.id && curCut?.kind === resolvedCut.kind && Boolean(audio.src);
+        isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId: episode.id, cutKind: resolvedCut.kind },
+          audio.src,
+          isSwitchingTrackRef.current
+        ) &&
+        curEpId === episode.id &&
+        curCut?.kind === resolvedCut.kind;
 
       if (!isSameTrack) {
+        const outgoingUnloaded =
+          isSwitchingTrackRef.current ||
+          !isAudioLoadedForTrack(
+            loadedTrackRef.current,
+            { episodeId: curEpId, cutKind: curCut?.kind ?? null },
+            audio.src,
+            false
+          );
         persistOutgoingTrackProgress(
           audio,
           curEpId,
           curCut,
-          isSwitchingTrackRef.current,
+          outgoingUnloaded,
           awaitingNewSourceMetadataRef.current,
           progressMapRef.current,
           persistProgress
         );
       }
 
+      const needsOfflineUpgrade =
+        !isPlayingOfflineRef.current &&
+        ((downloadedMapRef.current !== undefined &&
+          hasKnownOfflineCut(episode.id, resolvedCut, downloadedMapRef.current)) ||
+          (typeof navigator !== 'undefined' && navigator.onLine === false));
+
       const dur =
         (isSameTrack ? getCutClipBounds(resolvedCut, audio.duration).durationSec : 0) ||
         resolvedCut.durationSec;
       persistProgress(episode.id, resolvedCut.kind, 0, dur, false);
 
-      if (isSameTrack) {
+      if (isSameTrack && !needsOfflineUpgrade) {
         if (source && source !== playbackSourceRef.current) {
           setPlaybackSource(source);
           writeLastPlayed({ episodeId: episode.id, cutKind: resolvedCut.kind, source });
@@ -705,7 +901,8 @@ export function useBedtimePlayer(
         if (audio.readyState >= 1) audio.currentTime = rawZero;
         else if (rawZero > 0) scheduleSeekOnReady(audio, rawZero);
         setCurrentTime(0);
-        audio.volume = 1;
+        audio.volume = getSleepTimerTargetVolume();
+        applyPlaybackRate(audio, playbackRateRef.current);
         setMediaSessionPlaybackState('playing');
         const requestId = ++playRequestIdRef.current;
         try {
@@ -720,7 +917,14 @@ export function useBedtimePlayer(
 
       await startTrackAtPosition(episode, resolvedCut, 0, source);
     },
-    [clearPendingSeek, persistProgress, progressMapRef, scheduleSeekOnReady, startTrackAtPosition]
+    [
+      clearPendingSeek,
+      getSleepTimerTargetVolume,
+      persistProgress,
+      progressMapRef,
+      scheduleSeekOnReady,
+      startTrackAtPosition,
+    ]
   );
 
   const playCandidate = useCallback(
@@ -729,12 +933,21 @@ export function useBedtimePlayer(
       const resolvedCut = resolveCut(next.episode, next.cutKind);
       if (!resolvedCut) return;
 
+      const audio = audioRef.current;
       const { episodeId: curEpId, cut: curCut } = activeTrackRef.current;
+      const outgoingUnloaded =
+        isSwitchingTrackRef.current ||
+        !isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId: curEpId, cutKind: curCut?.kind ?? null },
+          audio?.src,
+          false
+        );
       persistOutgoingTrackProgress(
-        audioRef.current,
+        audio,
         curEpId,
         curCut,
-        isSwitchingTrackRef.current,
+        outgoingUnloaded,
         awaitingNewSourceMetadataRef.current,
         progressMapRef.current,
         persistProgress
@@ -776,17 +989,27 @@ export function useBedtimePlayer(
       const { episodeId: curEpId, cut: curCut } = activeTrackRef.current;
       const isCurrent = curEpId === episode.id && curCut?.kind === targetKind;
 
-      if (isCurrent && audio && !audio.paused) audio.pause();
+      if (isCurrent) pausePlayback();
+
+      const hasLoadedCurrent =
+        isCurrent &&
+        audio &&
+        isAudioLoadedForTrack(
+          loadedTrackRef.current,
+          { episodeId: episode.id, cutKind: targetKind },
+          audio.src,
+          false
+        );
 
       const dur =
-        (isCurrent && audio ? getCutClipBounds(resolvedCut, audio.duration).durationSec : 0) ||
+        (hasLoadedCurrent ? getCutClipBounds(resolvedCut, audio.duration).durationSec : 0) ||
         resolvedCut?.durationSec ||
         existing?.durationSec ||
         Math.max(existing?.positionSec ?? 0, 60);
 
       persistProgress(episode.id, targetKind, dur, dur, true, Boolean(existing?.completed));
     },
-    [persistProgress, progressMapRef]
+    [pausePlayback, persistProgress, progressMapRef]
   );
 
   const dismissEpisodeProgress = useCallback(
@@ -796,16 +1019,26 @@ export function useBedtimePlayer(
       const isCurrent = curEpId === episodeId && curCut?.kind === cutKind;
 
       if (isCurrent) {
+        ++playRequestIdRef.current;
+        isSwitchingTrackRef.current = false;
+        awaitingNewSourceMetadataRef.current = false;
+        activeTrackRef.current = { episodeId: null, cut: null };
+        loadedTrackRef.current = { episodeId: null, cutKind: null };
         clearPendingSeek();
         revokeActiveObjectUrl();
         if (audio) {
           audio.pause();
-          suppressNextErrorRef.current = true;
-          audio.removeAttribute('src');
-          audio.load();
+          if (audio.getAttribute('src') || audio.src) {
+            suppressNextErrorRef.current = true;
+            audio.removeAttribute('src');
+            audio.load();
+          }
         }
+        setMediaSessionPlaybackState('paused');
+        handleSleepTimerPause();
         setIsPlaying(false);
         setIsBuffering(false);
+        isPlayingOfflineRef.current = false;
         setIsPlayingOffline(false);
         setAudioError(null);
         setCurrentTime(0);
@@ -816,7 +1049,7 @@ export function useBedtimePlayer(
 
       removeEpisodeProgress(episodeId, cutKind);
     },
-    [clearPendingSeek, removeEpisodeProgress, revokeActiveObjectUrl]
+    [clearPendingSeek, handleSleepTimerPause, removeEpisodeProgress, revokeActiveObjectUrl]
   );
 
   const removeSeriesFromContinue = useCallback(
@@ -827,8 +1060,7 @@ export function useBedtimePlayer(
       >
     ) => {
       if (activeEpisode && getSeriesScopeKey(activeEpisode) === item.scopeKey) {
-        const audio = audioRef.current;
-        if (audio && !audio.paused) audio.pause();
+        pausePlayback();
         setIsPlaying(false);
       }
 
@@ -836,18 +1068,20 @@ export function useBedtimePlayer(
       dismissContinueSeries(item.scopeKey, dismissAt);
       if (item.isLiked) unlikeSeries(item.likeTargetSeries, item.likeTargetSubSeries);
     },
-    [activeEpisode, dismissContinueSeries, unlikeSeries]
+    [activeEpisode, dismissContinueSeries, pausePlayback, unlikeSeries]
   );
-
-  const pausePlayback = useCallback(() => {
-    const audio = audioRef.current;
-    if (audio && !audio.paused) audio.pause();
-  }, []);
 
   const resumePlayback = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !activeEpisode || !activeCut) return;
-    if (!audio.src) {
+    if (isSwitchingTrackRef.current) return;
+    const isLoadedActiveTrack = isAudioLoadedForTrack(
+      loadedTrackRef.current,
+      { episodeId: activeEpisode.id, cutKind: activeCut.kind },
+      audio.src,
+      false
+    );
+    if (!isLoadedActiveTrack) {
       await playEpisodeCut(activeEpisode, activeCut.kind);
       return;
     }
@@ -859,7 +1093,10 @@ export function useBedtimePlayer(
     const saved = progressMapRef.current[getProgressKey(activeEpisode.id, activeCut.kind)];
     const bounds = getCutClipBounds(activeCut, audio.duration);
     const effectiveDur = bounds.durationSec || activeCut.durationSec;
-    const relTime = toRelativeClipTime(audio.currentTime, activeCut, audio.duration);
+    const relTime =
+      audio.readyState >= 1
+        ? toRelativeClipTime(audio.currentTime, activeCut, audio.duration)
+        : currentTimeRef.current;
     const isAtCompletedBoundary =
       audio.ended ||
       (bounds.hasClipEnd &&
@@ -867,6 +1104,30 @@ export function useBedtimePlayer(
         audio.currentTime >= bounds.endSec - SEEK_END_CLAMP_SEC) ||
       (Boolean(saved?.completed) &&
         (relTime <= 0 || (effectiveDur > 0 && relTime >= effectiveDur - SEEK_END_CLAMP_SEC)));
+
+    const needsOfflineUpgrade =
+      !isPlayingOfflineRef.current &&
+      ((downloadedMapRef.current !== undefined &&
+        hasKnownOfflineCut(activeEpisode.id, activeCut, downloadedMapRef.current)) ||
+        (typeof navigator !== 'undefined' && navigator.onLine === false));
+
+    if (needsOfflineUpgrade) {
+      const resumePos = isAtCompletedBoundary
+        ? 0
+        : relTime > 0
+          ? relTime
+          : saved && !saved.completed
+            ? saved.positionSec
+            : 0;
+      if (isAtCompletedBoundary) {
+        persistProgress(activeEpisode.id, activeCut.kind, 0, effectiveDur, false);
+      } else if (resumePos > 0) {
+        persistProgress(activeEpisode.id, activeCut.kind, resumePos, effectiveDur, false);
+      }
+      await startTrackAtPosition(activeEpisode, activeCut, resumePos);
+      return;
+    }
+
     if (isAtCompletedBoundary) {
       clearPendingSeek();
       const rawZero = toRawAudioTime(0, activeCut, audio.duration);
@@ -881,7 +1142,8 @@ export function useBedtimePlayer(
     ) {
       audio.currentTime = toRawAudioTime(relTime, activeCut, audio.duration);
     }
-    audio.volume = 1;
+    audio.volume = getSleepTimerTargetVolume();
+    applyPlaybackRate(audio, playbackRateRef.current);
     setMediaSessionPlaybackState('playing');
     const requestId = ++playRequestIdRef.current;
     try {
@@ -896,16 +1158,28 @@ export function useBedtimePlayer(
     activeCut,
     clearDismissedContinue,
     clearPendingSeek,
+    getSleepTimerTargetVolume,
     persistProgress,
     playEpisodeCut,
     progressMapRef,
     scheduleSeekOnReady,
+    startTrackAtPosition,
   ]);
 
   const togglePlayPause = useCallback(async () => {
     const audio = audioRef.current;
     if (!audio || !activeEpisode || !activeCut) return;
-    if (!audio.src || audio.paused || audio.ended) {
+    if (isSwitchingTrackRef.current) {
+      pausePlayback();
+      return;
+    }
+    const isLoadedActiveTrack = isAudioLoadedForTrack(
+      loadedTrackRef.current,
+      { episodeId: activeEpisode.id, cutKind: activeCut.kind },
+      audio.src,
+      false
+    );
+    if (!isLoadedActiveTrack || audio.paused || audio.ended) {
       await resumePlayback();
     } else {
       pausePlayback();
@@ -916,25 +1190,44 @@ export function useBedtimePlayer(
     (seconds: number) => {
       const audio = audioRef.current;
       if (!audio || !Number.isFinite(seconds)) return;
+      clearPendingSeek();
       const { episodeId, cut } = activeTrackRef.current;
-      const bounds = getCutClipBounds(cut, audio.duration);
+      const isLoadedTrack = isAudioLoadedForTrack(
+        loadedTrackRef.current,
+        { episodeId, cutKind: cut?.kind ?? null },
+        audio.src,
+        isSwitchingTrackRef.current
+      );
+      const audioDur = isLoadedTrack ? audio.duration : undefined;
+      const bounds = getCutClipBounds(cut, audioDur);
       const maxDur = bounds.durationSec || durationRef.current;
       const clamped = Math.max(0, Math.min(seconds, maxDur || seconds));
-      const rawTarget = toRawAudioTime(clamped, cut, audio.duration);
-      if (audio.readyState >= 1) audio.currentTime = rawTarget;
-      else if (rawTarget > 0) scheduleSeekOnReady(audio, rawTarget);
+      if (isLoadedTrack) {
+        const rawTarget = toRawAudioTime(clamped, cut, audio.duration);
+        if (audio.readyState >= 1) audio.currentTime = rawTarget;
+        else if (rawTarget > 0) scheduleSeekOnReady(audio, rawTarget);
+      }
       setCurrentTime(clamped);
       if (episodeId && cut) persistProgress(episodeId, cut.kind, clamped, maxDur);
     },
-    [persistProgress, scheduleSeekOnReady]
+    [clearPendingSeek, persistProgress, scheduleSeekOnReady]
   );
 
   const skipBy = useCallback(
     (deltaSeconds: number) => {
       const audio = audioRef.current;
-      const { cut } = activeTrackRef.current;
+      const { episodeId, cut } = activeTrackRef.current;
+      const isLoadedTrack = Boolean(
+        audio &&
+          isAudioLoadedForTrack(
+            loadedTrackRef.current,
+            { episodeId, cutKind: cut?.kind ?? null },
+            audio.src,
+            isSwitchingTrackRef.current
+          )
+      );
       const base =
-        audio && audio.readyState >= 1
+        isLoadedTrack && audio && audio.readyState >= 1
           ? toRelativeClipTime(audio.currentTime, cut, audio.duration)
           : currentTimeRef.current;
       seekTo(base + deltaSeconds);
@@ -987,7 +1280,6 @@ export function useBedtimePlayer(
     restartEpisodeCut,
     markEpisodeCutFinished,
     dismissEpisodeProgress,
-    dismissUpNext,
     removeSeriesFromContinue,
     togglePlayPause,
     seekTo,

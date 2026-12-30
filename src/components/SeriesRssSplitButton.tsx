@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -79,7 +79,9 @@ export function SeriesRssSplitButton({
   const [cut, setCut] = useState<FeedCutVariant>('full');
   const [copied, setCopied] = useState(false);
 
+  const popoverId = useId();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerButtonRef = useRef<HTMLButtonElement | null>(null);
   const copyTimerRef = useRef<number | null>(null);
 
   // Sync default source when switching series or feed mode
@@ -136,22 +138,34 @@ export function SeriesRssSplitButton({
     manifest?.plusDefaultPrefixes,
   ]);
 
-  // Close popover on outside click or Escape
+  // Close popover on outside pointerdown, focus leaving popover, or Escape
   useEffect(() => {
     if (!menuOpen) return;
-    const handlePointerDown = (event: MouseEvent) => {
+    const handlePointerDown = (event: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
       }
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        setMenuOpen(false);
+        triggerButtonRef.current?.focus();
+      }
     };
-    document.addEventListener('mousedown', handlePointerDown);
+    const handleFocusIn = (event: FocusEvent) => {
+      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
     document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('focusin', handleFocusIn);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('focusin', handleFocusIn);
     };
   }, [menuOpen]);
 
@@ -197,6 +211,7 @@ export function SeriesRssSplitButton({
     const suffix = effectiveCut === 'story' ? '-story' : '';
     downloadOpmlFile(opml, `${entry.slug}${suffix}.opml`);
     setMenuOpen(false);
+    triggerButtonRef.current?.focus();
   };
 
   const activeEpisodeCount = effectiveCut === 'story' ? storyCount : fullCount;
@@ -237,10 +252,12 @@ export function SeriesRssSplitButton({
         )}
 
         <button
+          ref={triggerButtonRef}
           type="button"
           onClick={() => setMenuOpen((open) => !open)}
           aria-expanded={menuOpen}
-          aria-haspopup="menu"
+          aria-haspopup="dialog"
+          aria-controls={menuOpen ? popoverId : undefined}
           aria-label={`More podcast app options for ${entry.title}`}
           title="Choose podcast app or cut"
           className="inline-flex items-center justify-center border-l border-border-tint/15 px-2.5 text-ink-muted transition-colors hover:bg-[#191529] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
@@ -254,7 +271,8 @@ export function SeriesRssSplitButton({
 
       {menuOpen && (
         <div
-          role="menu"
+          id={popoverId}
+          role="dialog"
           aria-label={`Podcast app export options for ${entry.title}`}
           className="absolute left-0 top-[calc(100%+0.5rem)] z-40 w-68 max-w-[calc(100vw-2rem)] rounded-2xl border border-border-tint/20 bg-[#120F1F] p-2.5 shadow-2xl shadow-black/70 sm:left-auto sm:right-0"
         >
@@ -268,15 +286,22 @@ export function SeriesRssSplitButton({
             </p>
           </div>
 
-          {/* Cut & Source pills */}
-          {(fullCount > 0 && storyCount > 0) || (canUsePlus && canUseFree) ? (
+          {/* Cut & Source pills + SWM+ query-string notice */}
+          {(fullCount > 0 && storyCount > 0) ||
+          (canUsePlus && canUseFree) ||
+          effectiveSource === 'plus' ? (
             <div className="mb-2 space-y-1.5 border-y border-border-tint/10 py-2">
               {fullCount > 0 && storyCount > 0 && (
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-0.5 text-[11px]">
+                <div
+                  role="group"
+                  aria-label="Episode cut"
+                  className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-0.5 text-[11px]"
+                >
                   <button
                     type="button"
+                    aria-pressed={effectiveCut === 'full'}
                     onClick={() => setCut('full')}
-                    className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                    className={`rounded-md px-2 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       effectiveCut === 'full'
                         ? 'bg-[#221B3B] text-ink'
                         : 'text-ink-muted hover:text-ink'
@@ -286,8 +311,9 @@ export function SeriesRssSplitButton({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={effectiveCut === 'story'}
                     onClick={() => setCut('story')}
-                    className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                    className={`rounded-md px-2 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       effectiveCut === 'story'
                         ? 'bg-[#221B3B] text-ink'
                         : 'text-ink-muted hover:text-ink'
@@ -299,11 +325,16 @@ export function SeriesRssSplitButton({
               )}
 
               {canUsePlus && canUseFree && (
-                <div className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-0.5 text-[11px]">
+                <div
+                  role="group"
+                  aria-label="Feed source"
+                  className="grid grid-cols-2 gap-1 rounded-lg bg-canvas p-0.5 text-[11px]"
+                >
                   <button
                     type="button"
+                    aria-pressed={effectiveSource === 'plus'}
                     onClick={() => setSource('plus')}
-                    className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 font-medium transition-colors ${
+                    className={`inline-flex items-center justify-center gap-1 rounded-md px-2 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold ${
                       effectiveSource === 'plus'
                         ? 'bg-gold/18 text-gold'
                         : 'text-ink-muted hover:text-ink'
@@ -314,8 +345,9 @@ export function SeriesRssSplitButton({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={effectiveSource === 'free'}
                     onClick={() => setSource('free')}
-                    className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                    className={`rounded-md px-2 py-1 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       effectiveSource === 'free'
                         ? 'bg-[#221B3B] text-ink'
                         : 'text-ink-muted hover:text-ink'
@@ -328,7 +360,8 @@ export function SeriesRssSplitButton({
 
               {effectiveSource === 'plus' && (
                 <p className="px-1 text-[10px] leading-snug text-ink-subtle">
-                  Stateless filter using your saved Supercast token — never stored or logged.
+                  Opt-in stateless filter passes your Supercast token in the feed URL query string
+                  (not stored by our app; query params may appear in host/CDN access logs).
                 </p>
               )}
             </div>
@@ -345,11 +378,11 @@ export function SeriesRssSplitButton({
                   <button
                     key={app.id}
                     type="button"
-                    role="menuitem"
                     onClick={() => {
                       onSelectApp('copy');
                       void handleCopyUrl();
                       setMenuOpen(false);
+                      triggerButtonRef.current?.focus();
                     }}
                     className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink-soft transition-colors hover:bg-[#1E1932] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
@@ -366,7 +399,6 @@ export function SeriesRssSplitButton({
                 <a
                   key={app.id}
                   href={deepLink}
-                  role="menuitem"
                   onClick={() => {
                     onSelectApp(app.id);
                     setMenuOpen(false);
@@ -387,7 +419,6 @@ export function SeriesRssSplitButton({
           <div className="mt-2 space-y-0.5 border-t border-border-tint/10 pt-2">
             <button
               type="button"
-              role="menuitem"
               onClick={handleExportSingleOpml}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs text-ink-soft transition-colors hover:bg-[#1E1932] hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
@@ -398,7 +429,6 @@ export function SeriesRssSplitButton({
             {onOpenFeedsDirectory && (
               <button
                 type="button"
-                role="menuitem"
                 onClick={() => {
                   setMenuOpen(false);
                   onOpenFeedsDirectory();

@@ -36,7 +36,7 @@ interface WakeLockSentinelLike {
 }
 
 function isAbortError(err: unknown): boolean {
-  return err instanceof DOMException && err.name === 'AbortError';
+  return (err instanceof DOMException || err instanceof Error) && err.name === 'AbortError';
 }
 
 function formatDownloadError(err: unknown): string {
@@ -80,6 +80,7 @@ export function useOfflineLibrary() {
 
   const queueRef = useRef<QueuedTask[]>([]);
   const activeControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const activeTaskPromisesRef = useRef<Map<string, Promise<void>>>(new Map());
   const downloadedMapRef = useRef(downloadedMap);
   downloadedMapRef.current = downloadedMap;
   const persistRequestedRef = useRef(false);
@@ -236,6 +237,7 @@ export function useOfflineLibrary() {
           audioUrl: task.cut.audioUrl,
           durationSec: task.cut.durationSec,
           response,
+          signal: controller.signal,
           onProgress: (receivedBytes, totalBytes) => {
             const now = Date.now();
             if (now - lastProgressEmit < PROGRESS_THROTTLE_MS && (!totalBytes || receivedBytes < totalBytes)) {
@@ -261,7 +263,16 @@ export function useOfflineLibrary() {
           },
         });
 
-        if (mountedRef.current) {
+        if (controller.signal.aborted) {
+          await deleteOfflineAudioBatch([task.key]);
+          return;
+        }
+        if (savedMeta.sizeBytes <= 0) {
+          await deleteOfflineAudioBatch([task.key]);
+          throw new Error('Downloaded audio file was empty (0 bytes).');
+        }
+
+        if (mountedRef.current && !controller.signal.aborted) {
           setDownloadedMap((prev) => ({ ...prev, [task.key]: savedMeta }));
           setDownloadedVersion((v) => v + 1);
           setJobs((prev) => {
@@ -301,7 +312,9 @@ export function useOfflineLibrary() {
           }));
         }
       } finally {
-        activeControllersRef.current.delete(task.key);
+        if (activeControllersRef.current.get(task.key) === controller) {
+          activeControllersRef.current.delete(task.key);
+        }
         pumpQueueRef.current();
       }
     },
@@ -318,7 +331,13 @@ export function useOfflineLibrary() {
       if (downloadedMapRef.current[next.key] || activeControllersRef.current.has(next.key)) {
         continue;
       }
-      void runTask(next);
+      const taskPromise = runTask(next);
+      activeTaskPromisesRef.current.set(next.key, taskPromise);
+      void taskPromise.finally(() => {
+        if (activeTaskPromisesRef.current.get(next.key) === taskPromise) {
+          activeTaskPromisesRef.current.delete(next.key);
+        }
+      });
     }
 
     if (activeControllersRef.current.size === 0 && queueRef.current.length === 0) {
@@ -453,6 +472,9 @@ export function useOfflineLibrary() {
   const removeDownloadKeys = useCallback(
     async (keys: string[]) => {
       if (keys.length === 0) return;
+      const inflight = keys
+        .map((k) => activeTaskPromisesRef.current.get(k))
+        .filter((p): p is Promise<void> => Boolean(p));
       cancelDownloadKeys(keys);
       const keySet = new Set(keys);
       setDownloadedMap((prev) => {
@@ -466,6 +488,9 @@ export function useOfflineLibrary() {
         }
         return changed ? next : prev;
       });
+      if (inflight.length > 0) {
+        await Promise.allSettled(inflight);
+      }
       await deleteOfflineAudioBatch(keys);
       if (mountedRef.current) {
         setDownloadedVersion((v) => v + 1);
@@ -483,9 +508,13 @@ export function useOfflineLibrary() {
   );
 
   const clearAllDownloads = useCallback(async () => {
+    const inflight = Array.from(activeTaskPromisesRef.current.values());
     cancelAllDownloads();
     setDownloadedMap({});
     setJobs({});
+    if (inflight.length > 0) {
+      await Promise.allSettled(inflight);
+    }
     await clearAllOfflineAudio();
     if (mountedRef.current) {
       setDownloadedVersion((v) => v + 1);

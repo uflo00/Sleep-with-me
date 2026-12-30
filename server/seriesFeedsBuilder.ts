@@ -50,6 +50,12 @@ export interface BuildSeriesFeedsOutput {
   manifest: FeedsManifest;
 }
 
+const TEMPLATE_PLACEHOLDER_OPEN_RE = /\{\{(?=(?:TOKEN_|PREFIX_|SELF_URL))/gi;
+
+function escapeXmlSafe(value: string): string {
+  return escapeXml(value).replace(TEMPLATE_PLACEHOLDER_OPEN_RE, '&#123;{');
+}
+
 function isRssCompatibleArtworkUrl(url: string | null | undefined): url is string {
   if (!url) return false;
   const trimmed = url.trim();
@@ -58,30 +64,69 @@ function isRssCompatibleArtworkUrl(url: string | null | undefined): url is strin
   return pathPart.endsWith('.jpg') || pathPart.endsWith('.jpeg') || pathPart.endsWith('.png');
 }
 
+export function sanitizeArtworkUrl(
+  url: string | null | undefined,
+  secretTokens: ReadonlyArray<string>
+): string | null {
+  if (!isRssCompatibleArtworkUrl(url)) return null;
+  const trimmed = url.trim();
+  const activeTokens = secretTokens.filter((t) => t && t.length >= 6);
+  if (activeTokens.length === 0 || !activeTokens.some((t) => trimmed.includes(t))) {
+    return trimmed;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    for (const [k, v] of Array.from(parsed.searchParams.entries())) {
+      if (activeTokens.some((t) => k.includes(t) || v.includes(t))) {
+        parsed.searchParams.delete(k);
+      }
+    }
+    if (parsed.hash && activeTokens.some((t) => parsed.hash.includes(t))) {
+      parsed.hash = '';
+    }
+    const cleaned = parsed.toString();
+    if (activeTokens.some((t) => cleaned.includes(t))) {
+      // Token appeared in hostname or pathname -> cannot scrub safely; drop artwork
+      return null;
+    }
+    return isRssCompatibleArtworkUrl(cleaned) ? cleaned : null;
+  } catch {
+    return null;
+  }
+}
+
 function resolveRssChannelArtwork(
   scope: ScopeSpec,
   episodes: ReadonlyArray<UnifiedEpisode>,
   channelArtworks: ReadonlyArray<string>,
-  siteOrigin: string
+  siteOrigin: string,
+  secretTokens: ReadonlyArray<string>
 ): string {
   // 1. Prefer a non-generic JPEG/PNG artwork from the episodes themselves
   for (let i = episodes.length - 1; i >= 0; i--) {
-    const url = episodes[i].artworkUrl;
-    if (isRssCompatibleArtworkUrl(url) && !isGenericArtworkUrl(url, channelArtworks)) {
-      return url;
+    const safeUrl = sanitizeArtworkUrl(episodes[i].artworkUrl, secretTokens);
+    if (
+      safeUrl &&
+      !isGenericArtworkUrl(episodes[i].artworkUrl, channelArtworks) &&
+      !isGenericArtworkUrl(safeUrl, channelArtworks)
+    ) {
+      return safeUrl;
     }
   }
 
   // 2. Curated HTTPS JPEG/PNG artwork (skip local .webp which Apple Podcasts rejects)
   const curated = getCuratedSeriesArtwork(scope.series, scope.subSeries);
-  if (isRssCompatibleArtworkUrl(curated)) {
-    return curated;
+  const safeCurated = sanitizeArtworkUrl(curated, secretTokens);
+  if (safeCurated) {
+    return safeCurated;
   }
 
   // 3. Upstream show cover art (JPEG/PNG)
   for (const ch of channelArtworks) {
-    if (isRssCompatibleArtworkUrl(ch)) {
-      return ch;
+    const safeCh = sanitizeArtworkUrl(ch, secretTokens);
+    if (safeCh) {
+      return safeCh;
     }
   }
 
@@ -136,13 +181,21 @@ function selectCutForVariant(ep: UnifiedEpisode, cut: FeedCutVariant): AudioCut 
   return null;
 }
 
-function formatRfc2822Date(pubDate: string, timestamp: number): string {
-  if (timestamp && Number.isFinite(timestamp) && timestamp > 0) {
-    return new Date(timestamp).toUTCString();
+export function formatRfc2822Date(
+  cutPubDate: string | undefined,
+  fallbackTimestamp: number,
+  fallbackPubDate?: string
+): string {
+  const parsedCut = cutPubDate ? Date.parse(cutPubDate) : Number.NaN;
+  if (Number.isFinite(parsedCut) && parsedCut > 0) {
+    return new Date(parsedCut).toUTCString();
   }
-  const parsed = Date.parse(pubDate);
-  if (Number.isFinite(parsed) && parsed > 0) {
-    return new Date(parsed).toUTCString();
+  if (fallbackTimestamp && Number.isFinite(fallbackTimestamp) && fallbackTimestamp > 0) {
+    return new Date(fallbackTimestamp).toUTCString();
+  }
+  const parsedFallback = fallbackPubDate ? Date.parse(fallbackPubDate) : Number.NaN;
+  if (Number.isFinite(parsedFallback) && parsedFallback > 0) {
+    return new Date(parsedFallback).toUTCString();
   }
   return new Date(0).toUTCString();
 }
@@ -170,7 +223,11 @@ export function templatizeSupercastEnclosureUrl(
     const pathSegments = parsed.pathname.split('/').filter(Boolean);
     if (pathSegments.length < 2 || pathSegments[0] !== prefix) return null;
 
-    const restPath = pathSegments.slice(1).join('/');
+    const restPath = pathSegments
+      .slice(1)
+      .join('/')
+      .replace(/\{/g, '%7B')
+      .replace(/\}/g, '%7D');
     const queryParts: string[] = [];
     for (const [k, v] of parsed.searchParams.entries()) {
       if (k === 'key') {
@@ -212,7 +269,7 @@ function renderItemXml(params: {
   const title = scrubTokensFromText(formatEpisodeRssTitle(ep, cut), secretTokens);
   const rawGuid = (audioCut.guid || ep.id).split('?')[0].trim();
   const safeGuid = scrubTokensFromText(rawGuid || `${ep.id}-${cut}`, secretTokens);
-  const pubDateRfc = formatRfc2822Date(audioCut.pubDate || ep.pubDate, ep.timestamp);
+  const pubDateRfc = formatRfc2822Date(audioCut.pubDate, ep.timestamp, ep.pubDate);
   const desc = scrubTokensFromText(ep.description || '', secretTokens);
   const lengthAttr = audioCut.audioLength && audioCut.audioLength > 0 ? audioCut.audioLength : 0;
   const typeAttr = audioCut.audioType || 'audio/mpeg';
@@ -220,10 +277,10 @@ function renderItemXml(params: {
 
   const lines: string[] = [
     '    <item>',
-    `      <title>${escapeXml(title)}</title>`,
-    `      <guid isPermaLink="false">${escapeXml(safeGuid)}</guid>`,
-    `      <pubDate>${escapeXml(pubDateRfc)}</pubDate>`,
-    `      <enclosure url="${escapeXml(enclosureUrl)}" length="${lengthAttr}" type="${escapeXml(typeAttr)}" />`,
+    `      <title>${escapeXmlSafe(title)}</title>`,
+    `      <guid isPermaLink="false">${escapeXmlSafe(safeGuid)}</guid>`,
+    `      <pubDate>${escapeXmlSafe(pubDateRfc)}</pubDate>`,
+    `      <enclosure url="${escapeXml(enclosureUrl)}" length="${lengthAttr}" type="${escapeXmlSafe(typeAttr)}" />`,
   ];
 
   if (audioCut.durationSec > 0) {
@@ -237,15 +294,17 @@ function renderItemXml(params: {
   }
   lines.push(`      <itunes:episodeType>${itunesEpType}</itunes:episodeType>`);
 
+  const safeArtworkUrl = sanitizeArtworkUrl(ep.artworkUrl, secretTokens);
   if (
-    isRssCompatibleArtworkUrl(ep.artworkUrl) &&
-    !isGenericArtworkUrl(ep.artworkUrl, channelArtworks)
+    safeArtworkUrl &&
+    !isGenericArtworkUrl(ep.artworkUrl, channelArtworks) &&
+    !isGenericArtworkUrl(safeArtworkUrl, channelArtworks)
   ) {
-    lines.push(`      <itunes:image href="${escapeXml(ep.artworkUrl)}" />`);
+    lines.push(`      <itunes:image href="${escapeXmlSafe(safeArtworkUrl)}" />`);
   }
 
   if (desc) {
-    lines.push(`      <description>${escapeXml(desc)}</description>`);
+    lines.push(`      <description>${escapeXmlSafe(desc)}</description>`);
   }
 
   lines.push('    </item>');
@@ -279,17 +338,17 @@ function renderChannelXml(params: {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:podcast="https://podcastindex.org/namespace/1.0">',
     '  <channel>',
-    `    <title>${escapeXml(channelTitle)}</title>`,
-    `    <link>${escapeXml(SHOW_HOME_URL)}</link>`,
-    `    <atom:link href="${isPlusTemplate ? '{{SELF_URL}}' : escapeXml(selfUrl)}" rel="self" type="application/rss+xml" />`,
+    `    <title>${escapeXmlSafe(channelTitle)}</title>`,
+    `    <link>${escapeXmlSafe(SHOW_HOME_URL)}</link>`,
+    `    <atom:link href="${isPlusTemplate ? '{{SELF_URL}}' : escapeXmlSafe(selfUrl)}" rel="self" type="application/rss+xml" />`,
     '    <language>en-us</language>',
-    `    <description>${escapeXml(description)}</description>`,
-    `    <itunes:author>${escapeXml(SHOW_AUTHOR)}</itunes:author>`,
+    `    <description>${escapeXmlSafe(description)}</description>`,
+    `    <itunes:author>${escapeXmlSafe(SHOW_AUTHOR)}</itunes:author>`,
     `    <itunes:type>${itunesType}</itunes:type>`,
     '    <itunes:explicit>false</itunes:explicit>',
     '    <itunes:block>yes</itunes:block>',
     '    <podcast:locked>yes</podcast:locked>',
-    `    <itunes:image href="${escapeXml(artworkUrl)}" />`,
+    `    <itunes:image href="${escapeXmlSafe(artworkUrl)}" />`,
     ...itemBlocks,
     '  </channel>',
     '</rss>',
@@ -435,11 +494,23 @@ export function buildSeriesFeeds(input: BuildSeriesFeedsInput): BuildSeriesFeeds
     const isSerial = isSerialScope(scope, allScopeEpisodes);
     const freeArtworkUrl =
       freeEpisodes.length > 0
-        ? resolveRssChannelArtwork(scope, freeEpisodes, freeChannelArtworks, siteOrigin)
+        ? resolveRssChannelArtwork(
+            scope,
+            freeEpisodes,
+            freeChannelArtworks,
+            siteOrigin,
+            secretTokens
+          )
         : '';
     const plusArtworkUrl =
       plusEpisodes.length > 0
-        ? resolveRssChannelArtwork(scope, plusEpisodes, plusChannelArtworks, siteOrigin)
+        ? resolveRssChannelArtwork(
+            scope,
+            plusEpisodes,
+            plusChannelArtworks,
+            siteOrigin,
+            secretTokens
+          )
         : '';
     const artworkUrl = freeArtworkUrl || plusArtworkUrl;
 
