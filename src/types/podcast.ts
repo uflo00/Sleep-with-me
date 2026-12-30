@@ -25,7 +25,7 @@ export type CutKind = 'full' | 'story' | 'original';
 
 export const CUT_KINDS: readonly CutKind[] = ['full', 'story', 'original'] as const;
 
-export type NavTab = 'home' | 'series' | 'continue' | 'downloads';
+export type NavTab = 'home' | 'series' | 'continue' | 'downloads' | 'feeds';
 
 export type TypeFilter = 'all' | EpisodeType;
 
@@ -64,6 +64,8 @@ export interface AudioCut {
   feed: FeedKind;
   title: string;
   audioUrl: string;
+  audioLength?: number;
+  audioType?: string;
   durationSec: number;
   durationLabel: string;
   pubDate: string;

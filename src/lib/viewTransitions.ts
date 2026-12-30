@@ -36,6 +36,7 @@ const TAB_ORDER: Record<NavTab, number> = {
   series: 1,
   continue: 2,
   downloads: 3,
+  feeds: 4,
 };
 
 export function getTabTransitionDirection(from: NavTab, to: NavTab): ViewTransitionDirection {

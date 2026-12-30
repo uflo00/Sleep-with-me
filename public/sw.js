@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'swm-pwa-v6';
+const CACHE_VERSION = 'swm-pwa-v7';
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
@@ -41,9 +41,17 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept cross-origin audio/RSS feeds or same-origin /api/* endpoints
+  // Never intercept cross-origin audio/RSS feeds, same-origin /api/*, or raw RSS/manifest feed endpoints
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
+  if (
+    url.pathname.startsWith('/feeds/') &&
+    (url.pathname.endsWith('.xml') ||
+      url.pathname.endsWith('.json') ||
+      url.pathname.startsWith('/feeds/plus/'))
+  ) {
+    return;
+  }
 
   // Navigation requests: network-first so new deploys appear immediately, falling back to cached shell offline
   if (request.mode === 'navigate') {

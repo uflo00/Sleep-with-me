@@ -36,6 +36,8 @@ export function toAudioCut(
     feed: item.feed,
     title: item.title,
     audioUrl: item.audioUrl,
+    ...(item.audioLength ? { audioLength: item.audioLength } : {}),
+    ...(item.audioType ? { audioType: item.audioType } : {}),
     durationSec: item.durationSec,
     durationLabel: item.durationLabel,
     pubDate: item.pubDate,

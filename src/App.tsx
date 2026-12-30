@@ -10,6 +10,7 @@ import { useCatalogContext } from './context/CatalogContext';
 import { useOfflineLibraryContext } from './context/OfflineLibraryContext';
 import { usePlayerClock, usePlayerState } from './context/PlayerContext';
 import { useAppRouting } from './hooks/useAppRouting';
+import { usePodcastFeeds } from './hooks/usePodcastFeeds';
 import { usePwaInstall } from './hooks/usePwaInstall';
 import { computeContinueSeriesItems } from './lib/continueSeries';
 import { makeSeriesScopeKey } from './lib/episodeProgress';
@@ -18,6 +19,7 @@ import { episodeHasBothFullAndStory, resolveDownloadCut } from './lib/offlinePla
 import { ContinueSeriesView } from './components/ContinueSeriesView';
 import { DownloadsView } from './components/DownloadsView';
 import { EpisodeDetailView } from './components/EpisodeDetailView';
+import { FeedsDirectoryView } from './components/FeedsDirectoryView';
 import { InstallAppModal } from './components/InstallAppModal';
 import { LatestEpisodesView } from './components/LatestEpisodesView';
 import {
@@ -26,6 +28,7 @@ import {
 } from './components/OfflineDownloadSheet';
 import { PlayerDock } from './components/PlayerDock';
 import { SeriesDirectory } from './components/SeriesDirectory';
+import { SeriesRssSplitButton } from './components/SeriesRssSplitButton';
 import { SettingsModal } from './components/SettingsModal';
 import { TopNav } from './components/TopNav';
 
@@ -326,8 +329,39 @@ export default function App() {
   const handleBrowseSeries = useCallback(() => selectTab('series'), [selectTab]);
   const handleBrowseHome = useCallback(() => selectTab('home'), [selectTab]);
   const handleOpenDownloads = useCallback(() => selectTab('downloads'), [selectTab]);
+  const handleOpenFeeds = useCallback(() => selectTab('feeds'), [selectTab]);
+
+  const podcastFeeds = usePodcastFeeds(episodes);
+
+  const renderSeriesRssAction = useCallback(
+    (seriesName: string, subSeriesName: string | null) => (
+      <SeriesRssSplitButton
+        seriesName={seriesName}
+        subSeriesName={subSeriesName}
+        manifest={podcastFeeds.manifest}
+        usingFreeFeeds={usingFreeFeeds}
+        savedPaidFeeds={savedPaidFeeds}
+        detectedPrefixes={podcastFeeds.detectedPrefixes}
+        preferredApp={podcastFeeds.preferredApp}
+        orderedApps={podcastFeeds.orderedApps}
+        onSelectApp={podcastFeeds.setPreferredApp}
+        onOpenFeedsDirectory={handleOpenFeeds}
+      />
+    ),
+    [
+      podcastFeeds.manifest,
+      usingFreeFeeds,
+      savedPaidFeeds,
+      podcastFeeds.detectedPrefixes,
+      podcastFeeds.preferredApp,
+      podcastFeeds.orderedApps,
+      podcastFeeds.setPreferredApp,
+      handleOpenFeeds,
+    ]
+  );
 
   const showDownloadsDirectly = activeTab === 'downloads' && !detailEpisode;
+  const showFeedsDirectly = activeTab === 'feeds' && !detailEpisode;
 
   return (
     <div className="min-h-screen bg-canvas text-ink">
@@ -400,6 +434,20 @@ export default function App() {
             onBrowseSeries={handleBrowseSeries}
             onBrowseHome={handleBrowseHome}
           />
+        ) : showFeedsDirectly ? (
+          <FeedsDirectoryView
+            manifest={podcastFeeds.manifest}
+            manifestLoading={podcastFeeds.manifestLoading}
+            usingFreeFeeds={usingFreeFeeds}
+            savedPaidFeeds={savedPaidFeeds}
+            detectedPrefixes={podcastFeeds.detectedPrefixes}
+            likedSeries={player.likedSeries}
+            preferredApp={podcastFeeds.preferredApp}
+            orderedApps={podcastFeeds.orderedApps}
+            onSelectApp={podcastFeeds.setPreferredApp}
+            onBackToCatalog={handleBrowseSeries}
+            onOpenSettings={handleOpenSettingsModal}
+          />
         ) : detailEpisode ? (
           <EpisodeDetailView
             episode={detailEpisode}
@@ -436,6 +484,7 @@ export default function App() {
             onSwitchToFree={handleSwitchToFree}
             onSwitchToPaid={handleSwitchToPaid}
             onClearPaidFeeds={clearPaidFeedsConfig}
+            onOpenFeedsDirectory={handleOpenFeeds}
           />
         ) : (
           <>
@@ -524,6 +573,8 @@ export default function App() {
                     onRequestEpisodeDownload={handleRequestEpisodeDownload}
                     onManageEpisodeDownloads={handleManageEpisodeDownloads}
                     onCancelDownload={offline.cancelDownload}
+                    onOpenFeedsDirectory={handleOpenFeeds}
+                    renderSeriesRssAction={renderSeriesRssAction}
                   />
                 ) : activeTab === 'continue' ? (
                   <ContinueTabSection
@@ -575,6 +626,7 @@ export default function App() {
           onSwitchToFree={handleSwitchToFree}
           onSwitchToPaid={handleSwitchToPaid}
           onClearPaidFeeds={clearPaidFeedsConfig}
+          onOpenFeedsDirectory={handleOpenFeeds}
         />
       )}
 

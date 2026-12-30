@@ -68,6 +68,12 @@ jobs:
 
       - name: Build static SPA and API snapshots
         if: steps.check.outputs.enabled == 'true'
+        env:
+          STATIC_SITE_URL: https://main.${{ env.CF_PROJECT }}.pages.dev
+          SWM_FULL_FEED_URL: ${{ secrets.SWM_FULL_FEED_URL }}
+          SWM_BONUS_FEED_URL: ${{ secrets.SWM_BONUS_FEED_URL }}
+          SWM_STORY_FEED_URL: ${{ secrets.SWM_STORY_FEED_URL }}
+          SWM_ALLNIGHT_FEED_URL: ${{ secrets.SWM_ALLNIGHT_FEED_URL }}
         run: npm run build:static
 
       - name: Deploy dist/ to Cloudflare Pages (main preview)
@@ -90,10 +96,14 @@ jobs:
           echo "STAGING_URL=$URL"
           curl -fsS --retry 5 --retry-delay 3 --retry-all-errors -o /dev/null -w "GET / -> HTTP %{http_code}\n" "$URL/"
           curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o /dev/null -w "GET /series (SPA fallback) -> HTTP %{http_code}\n" "$URL/series"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -o /dev/null -w "GET /feeds (SPA fallback) -> HTTP %{http_code}\n" "$URL/feeds"
           curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -w "\nGET /api/mapping-meta.json -> HTTP %{http_code}\n" "$URL/api/mapping-meta.json"
           curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/api/public-feed/full.xml" | grep -q "<item" && echo "GET /api/public-feed/full.xml -> RSS OK"
           curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/api/public-feed/story.xml" | grep -q "<item" && echo "GET /api/public-feed/story.xml -> RSS OK"
           curl -fsS --retry 3 --retry-delay 2 --retry-all-errors -w "\nGET /api/public-feed/meta.json -> HTTP %{http_code}\n" "$URL/api/public-feed/meta.json"
+          curl -fsS --retry 3 --retry-delay 2 --retry-all-errors "$URL/feeds/manifest.json" | grep -q '"entries"' && echo "GET /feeds/manifest.json -> OK"
+          TEMPLATE_STATUS=$(curl -sS -o /dev/null -w "%{http_code}" "$URL/feeds/plus/_templates/star-trek.xml")
+          test "$TEMPLATE_STATUS" = "404" && echo "GET /feeds/plus/_templates/* -> blocked (HTTP 404)"
           {
             echo "### Staging Deployment Ready"
             echo ""

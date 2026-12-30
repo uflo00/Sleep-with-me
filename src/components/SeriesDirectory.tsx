@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   EMPTY_SERIES_PATH,
   type CutKind,
@@ -59,6 +59,8 @@ interface SeriesDirectoryProps {
   onRequestEpisodeDownload?: (episode: UnifiedEpisode) => void;
   onManageEpisodeDownloads?: (episode: UnifiedEpisode) => void;
   onCancelDownload?: (key: string) => void;
+  onOpenFeedsDirectory?: () => void;
+  renderSeriesRssAction?: (seriesName: string, subSeriesName: string | null) => ReactNode;
 }
 
 const PAGE_SIZE = 45;
@@ -97,6 +99,8 @@ export function SeriesDirectory({
   onRequestEpisodeDownload,
   onManageEpisodeDownloads,
   onCancelDownload,
+  onOpenFeedsDirectory,
+  renderSeriesRssAction,
 }: SeriesDirectoryProps) {
   const scopeMemoryKey = `${path.categoryId ?? ''}::${path.seriesName ?? ''}::${path.subSeriesName ?? ''}`;
   const expandedSeasonsMemoryRef = useRef(new Map<string, Set<string>>());
@@ -573,6 +577,11 @@ export function SeriesDirectory({
         activeScopeEpisodes={activeScopeEpisodes}
         activeScopeOfflineStats={activeScopeOfflineStats}
         isLiked={isHeadingSeriesLiked}
+        rssAction={
+          selectedSeriesObj && renderSeriesRssAction
+            ? renderSeriesRssAction(selectedSeriesObj.name, selectedSubSeriesObj?.name ?? null)
+            : undefined
+        }
         onRequestBulkDownload={onRequestBulkDownload}
         onToggleLikeSeries={onToggleLikeSeries}
       />
@@ -599,6 +608,7 @@ export function SeriesDirectory({
           onSearchChange={onSearchChange}
           onLoadMoreSearch={() => setSearchVisibleCount((c) => c + PAGE_SIZE)}
           onNavigate={navigate}
+          onOpenFeedsDirectory={onOpenFeedsDirectory}
           onPlayCut={onPlayCut}
           onRestartCut={onRestartCut}
           onMarkFinished={onMarkFinished}

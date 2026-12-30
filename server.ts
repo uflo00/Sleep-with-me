@@ -9,6 +9,10 @@ import {
 } from './server/httpCompression.ts';
 import { getCachedMappingHttpPayloads } from './server/mappingStore.ts';
 import { handlePublicFeedProxy } from './server/publicFeedProxy.ts';
+import {
+  hydratePlusFeedTemplate,
+  parseFeedFileName,
+} from './src/lib/podcastFeeds.ts';
 
 const ROOT_DIR = process.cwd();
 const PORT = Number(process.env.PORT || 3000);
@@ -20,8 +24,20 @@ const COMPRESSIBLE_CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.css': 'text/css; charset=utf-8',
   '.svg': 'image/svg+xml; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/rss+xml; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
 };
+
+function normalizeEtagValue(tag: string): string {
+  return tag.trim().replace(/^W\//i, '');
+}
+
+function ifNoneMatchMatches(headerValue: string | undefined, currentEtag: string): boolean {
+  if (!headerValue) return false;
+  if (headerValue.trim() === '*') return true;
+  const target = normalizeEtagValue(currentEtag);
+  return headerValue.split(',').some((part) => normalizeEtagValue(part) === target);
+}
 
 interface PrecompressedStaticAsset {
   payload: CompressedPayload;
@@ -50,20 +66,31 @@ async function loadPrecompressedStaticAssets(
       if (!contentType) continue;
 
       const relPath = `/${path.relative(distDir, fullPath).split(path.sep).join('/')}`;
+      // Never serve raw SWM+ templates directly as static assets
+      if (relPath.startsWith('/feeds/plus/')) continue;
+
       const raw = await fs.readFile(fullPath);
       const isHashedAsset = relPath.startsWith('/assets/');
       const isSw = relPath === '/sw.js';
-      const isNoCache = isSw || relPath === '/index.html' || ext === '.webmanifest';
+      const isFeedXml = relPath.startsWith('/feeds/') && ext === '.xml';
+      const isFeedManifest = relPath === '/feeds/manifest.json';
+      const isNoCache = isSw || relPath === '/index.html' || ext === '.webmanifest' || isFeedManifest;
 
       assets.set(relPath, {
         payload: buildCompressedPayload(raw),
         contentType,
         cacheControl: isHashedAsset
           ? 'public, max-age=31536000, immutable'
-          : isNoCache
-            ? 'no-cache'
-            : 'public, max-age=86400',
-        extraHeaders: isSw ? { 'Service-Worker-Allowed': '/' } : undefined,
+          : isFeedXml
+            ? 'public, max-age=900, must-revalidate'
+            : isNoCache
+              ? 'no-cache'
+              : 'public, max-age=86400',
+        extraHeaders: isSw
+          ? { 'Service-Worker-Allowed': '/' }
+          : isFeedXml
+            ? { 'X-Robots-Tag': 'noindex, nofollow' }
+            : undefined,
       });
     }
   }
@@ -75,6 +102,9 @@ async function loadPrecompressedStaticAssets(
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
+  const distDir = path.resolve(ROOT_DIR, 'dist');
+  const feedsDir = path.join(distDir, 'feeds');
+  const plusTemplatesDir = path.join(feedsDir, 'plus', '_templates');
 
   app.get('/api/public-feed/:kind', handlePublicFeedProxy);
 
@@ -106,8 +136,90 @@ async function startServer(): Promise<void> {
     }
   });
 
+  // Never allow direct static access to scrubbed SWM+ templates
+  app.use('/feeds/plus/_templates', (_req, res) => {
+    res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+  });
+
+  // Stateless SWM+ per-series RSS feed endpoint (matches Cloudflare Pages Function behavior)
+  app.get('/feeds/plus/:fileName', async (req, res) => {
+    const fileName = req.params.fileName;
+    if (!parseFeedFileName(fileName)) {
+      res.status(404).type('text/plain; charset=utf-8').send('Not Found');
+      return;
+    }
+
+    let templateXml: string;
+    try {
+      templateXml = await fs.readFile(path.join(plusTemplatesDir, fileName), 'utf8');
+    } catch {
+      res.status(404).type('text/plain; charset=utf-8').send('Series feed not found.');
+      return;
+    }
+
+    const host = req.get('host') || `localhost:${PORT}`;
+    const proto = req.get('x-forwarded-proto') || req.protocol || 'http';
+    const fullUrl = new URL(req.originalUrl, `${proto}://${host}`);
+    const result = hydratePlusFeedTemplate(templateXml, fullUrl.searchParams, fullUrl.toString());
+
+    if (!result.ok) {
+      res
+        .status(result.status)
+        .setHeader('Cache-Control', 'no-store')
+        .setHeader('X-Robots-Tag', 'noindex, nofollow')
+        .type('text/plain; charset=utf-8')
+        .send(result.message);
+      return;
+    }
+
+    res.setHeader('Content-Type', 'application/rss+xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=1800');
+    res.setHeader('ETag', result.etag);
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+
+    if (ifNoneMatchMatches(req.headers['if-none-match'], result.etag)) {
+      res.status(304).end();
+      return;
+    }
+
+    res.status(200).send(result.xml);
+  });
+
+  // Serve generated feeds/manifest.json & free /feeds/<slug>.xml in dev and production
+  app.get('/feeds/manifest.json', async (_req, res) => {
+    try {
+      const raw = await fs.readFile(path.join(feedsDir, 'manifest.json'), 'utf8');
+      res
+        .setHeader('Content-Type', 'application/json; charset=utf-8')
+        .setHeader('Cache-Control', 'public, max-age=0, must-revalidate')
+        .status(200)
+        .send(raw);
+    } catch {
+      res.status(404).json({ error: 'Feeds manifest not built yet.' });
+    }
+  });
+
+  app.get('/feeds/:fileName', async (req, res, next) => {
+    const fileName = req.params.fileName;
+    if (!parseFeedFileName(fileName)) {
+      next();
+      return;
+    }
+    try {
+      const raw = await fs.readFile(path.join(feedsDir, fileName), 'utf8');
+      res
+        .setHeader('Content-Type', 'application/rss+xml; charset=utf-8')
+        .setHeader('Cache-Control', 'public, max-age=900, must-revalidate')
+        .setHeader('X-Robots-Tag', 'noindex, nofollow')
+        .status(200)
+        .send(raw);
+    } catch {
+      res.status(404).type('text/plain; charset=utf-8').send('Series feed not found.');
+    }
+  });
+
   if (process.env.NODE_ENV === 'production') {
-    const distDir = path.resolve(ROOT_DIR, 'dist');
     const [precompressedAssets] = await Promise.all([
       loadPrecompressedStaticAssets(distDir),
       getCachedMappingHttpPayloads(),
@@ -148,7 +260,12 @@ async function startServer(): Promise<void> {
     );
 
     app.use((req, res, next) => {
-      if ((req.method !== 'GET' && req.method !== 'HEAD') || req.path.startsWith('/api/')) {
+      if (
+        (req.method !== 'GET' && req.method !== 'HEAD') ||
+        req.path.startsWith('/api/') ||
+        req.path.startsWith('/feeds/plus/') ||
+        (req.path.startsWith('/feeds/') && req.path.endsWith('.xml'))
+      ) {
         next();
         return;
       }

@@ -1,10 +1,26 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { buildCatalogFromParsedFeeds } from '../src/lib/catalog/builder.ts';
+import { LOCAL_ARTWORK, parseRssFeed, type ParsedFeed } from '../src/lib/catalog/rssParser.ts';
 import { FREE_PUBLIC_FULL_URL, FREE_PUBLIC_STORY_URL } from '../src/lib/feedRegistry.ts';
+import {
+  extractSupercastToken,
+  PLUS_FEED_SLOTS,
+  type PlusFeedSlot,
+} from '../src/lib/podcastFeeds.ts';
+import type { FeedKind } from '../src/types/podcast.ts';
 import { readMappingFile } from './mappingStore.ts';
+import { buildSeriesFeeds } from './seriesFeedsBuilder.ts';
 
 const FETCH_TIMEOUT_MS = 25_000;
+
+const PLUS_SLOT_ENV_VAR: Readonly<Record<PlusFeedSlot, string>> = {
+  full: 'SWM_FULL_FEED_URL',
+  bonus: 'SWM_BONUS_FEED_URL',
+  story: 'SWM_STORY_FEED_URL',
+  all_night: 'SWM_ALLNIGHT_FEED_URL',
+};
 
 export interface StaticFeedSnapshotMeta {
   etag: string | null;
@@ -21,16 +37,25 @@ export interface StaticPublicFeedsMeta {
     full?: StaticFeedSnapshotMeta;
     story?: StaticFeedSnapshotMeta;
   };
+  seriesFeeds?: {
+    freeCount: number;
+    plusTemplateCount: number;
+    seriesCount: number;
+  };
 }
 
 export interface BuildStaticApiOptions {
   outDir?: string;
   skipFeeds?: boolean;
+  skipPlusTemplates?: boolean;
+  siteOrigin?: string;
+  plusFeedUrls?: Partial<Record<PlusFeedSlot, string>>;
   fetcher?: typeof fetch;
 }
 
-async function fetchPublicFeedXml(
+async function fetchRssXml(
   url: string,
+  label: string,
   fetcher: typeof fetch
 ): Promise<{ xml: string; meta: StaticFeedSnapshotMeta }> {
   const res = await fetcher(url, {
@@ -43,12 +68,12 @@ async function fetchPublicFeedXml(
   });
 
   if (!res.ok) {
-    throw new Error(`Failed to fetch public feed ${url}: HTTP ${res.status}`);
+    throw new Error(`Failed to fetch ${label} feed: HTTP ${res.status}`);
   }
 
   const xml = await res.text();
   if (!xml.includes('<item')) {
-    throw new Error(`Public feed ${url} returned invalid RSS (missing <item> elements).`);
+    throw new Error(`${label} feed returned invalid RSS (missing <item> elements).`);
   }
 
   const sha256 = crypto.createHash('sha256').update(xml, 'utf8').digest('hex');
@@ -63,13 +88,39 @@ async function fetchPublicFeedXml(
   };
 }
 
+function emptyParsedFeed(feed: FeedKind): ParsedFeed {
+  return { channelArtwork: LOCAL_ARTWORK[feed], items: [] };
+}
+
+function readPlusFeedUrlsFromEnv(): Partial<Record<PlusFeedSlot, string>> {
+  const urls: Partial<Record<PlusFeedSlot, string>> = {};
+  for (const slot of PLUS_FEED_SLOTS) {
+    const val = process.env[PLUS_SLOT_ENV_VAR[slot]]?.trim();
+    if (val) urls[slot] = val;
+  }
+  return urls;
+}
+
+async function writeFileMap(dir: string, files: Map<string, string>): Promise<void> {
+  if (files.size === 0) return;
+  await fs.mkdir(dir, { recursive: true });
+  await Promise.all(
+    Array.from(files.entries()).map(([fileName, content]) =>
+      fs.writeFile(path.join(dir, fileName), content, 'utf8')
+    )
+  );
+}
+
 /**
- * Generates static CDN-ready API artifacts inside `<outDir>/api/`:
- * - `mapping.json` & `mapping-meta.json` (assembled from `data/`)
- * - `public-feed/full.xml`, `public-feed/story.xml`, & `public-feed/meta.json`
+ * Generates static CDN-ready API & podcast feed artifacts inside `<outDir>/`:
+ * - `api/mapping.json` & `api/mapping-meta.json` (assembled from `data/`)
+ * - `api/public-feed/full.xml`, `api/public-feed/story.xml`, & `api/public-feed/meta.json`
+ * - `feeds/<slug>.xml` & `feeds/<slug>-story.xml` (free per-series & sub-series RSS feeds)
+ * - `feeds/plus/_templates/<slug>.xml` (token-scrubbed SWM+ templates when `SWM_*_FEED_URL` env vars exist)
+ * - `feeds/manifest.json` (directory index for client UI & OPML export)
  *
- * Allows the entire SPA + catalog to run on Cloudflare Pages, Workers Static Assets,
- * GitHub Pages, or Netlify with zero backend server and $0 egress.
+ * Allows the entire SPA + catalog + free series feeds to run on Cloudflare Pages
+ * with $0 egress, and SWM+ series feeds to run via a <1 ms stateless Pages Function.
  */
 export async function buildStaticApiArtifacts(
   options: BuildStaticApiOptions = {}
@@ -80,10 +131,19 @@ export async function buildStaticApiArtifacts(
   try {
     const outDir = options.outDir ?? path.resolve(process.cwd(), 'dist');
     const apiDir = path.join(outDir, 'api');
-    const feedsDir = path.join(apiDir, 'public-feed');
+    const publicFeedsDir = path.join(apiDir, 'public-feed');
+    const seriesFeedsDir = path.join(outDir, 'feeds');
+    const plusTemplatesDir = path.join(seriesFeedsDir, 'plus', '_templates');
     const fetcher = options.fetcher ?? fetch;
+    const siteOrigin =
+      options.siteOrigin ??
+      process.env.STATIC_SITE_URL?.trim() ??
+      'https://sleep-with-me-player.pages.dev';
 
-    await fs.mkdir(feedsDir, { recursive: true });
+    await Promise.all([
+      fs.mkdir(publicFeedsDir, { recursive: true }),
+      fs.mkdir(seriesFeedsDir, { recursive: true }),
+    ]);
 
     const mapping = await readMappingFile();
     const episodeCount = Object.keys(mapping.episodes).length;
@@ -98,19 +158,125 @@ export async function buildStaticApiArtifacts(
     ];
 
     const feedsMeta: StaticPublicFeedsMeta['feeds'] = {};
+    let seriesFeedsStats: StaticPublicFeedsMeta['seriesFeeds'] = {
+      freeCount: 0,
+      plusTemplateCount: 0,
+      seriesCount: 0,
+    };
 
     if (!options.skipFeeds) {
       const [fullRes, storyRes] = await Promise.all([
-        fetchPublicFeedXml(FREE_PUBLIC_FULL_URL, fetcher),
-        fetchPublicFeedXml(FREE_PUBLIC_STORY_URL, fetcher),
+        fetchRssXml(FREE_PUBLIC_FULL_URL, 'public full', fetcher),
+        fetchRssXml(FREE_PUBLIC_STORY_URL, 'public story', fetcher),
       ]);
 
       feedsMeta.full = fullRes.meta;
       feedsMeta.story = storyRes.meta;
 
       writes.push(
-        fs.writeFile(path.join(feedsDir, 'full.xml'), fullRes.xml, 'utf8'),
-        fs.writeFile(path.join(feedsDir, 'story.xml'), storyRes.xml, 'utf8')
+        fs.writeFile(path.join(publicFeedsDir, 'full.xml'), fullRes.xml, 'utf8'),
+        fs.writeFile(path.join(publicFeedsDir, 'story.xml'), storyRes.xml, 'utf8')
+      );
+
+      const freeCatalog = buildCatalogFromParsedFeeds(
+        parseRssFeed(fullRes.xml, 'full'),
+        emptyParsedFeed('bonus'),
+        parseRssFeed(storyRes.xml, 'story'),
+        mapping,
+        emptyParsedFeed('all_night'),
+        { enableSyntheticStoryCuts: false }
+      );
+
+      // Optional: build scrubbed SWM+ templates when SWM_*_FEED_URL secrets are present
+      let plusCatalog = null;
+      const plusSlotTokens: Partial<Record<PlusFeedSlot, string>> = {};
+      if (!options.skipPlusTemplates) {
+        const plusUrls = options.plusFeedUrls ?? readPlusFeedUrlsFromEnv();
+        const configuredSlots = PLUS_FEED_SLOTS.filter((slot) => Boolean(plusUrls[slot]));
+
+        if (configuredSlots.length > 0) {
+          const settled = await Promise.all(
+            configuredSlots.map(async (slot) => {
+              const url = plusUrls[slot]!;
+              const token = extractSupercastToken(url);
+              if (!token) return { slot, parsed: emptyParsedFeed(slot), token: null as string | null };
+              try {
+                const res = await fetchRssXml(url, `SWM+ ${slot}`, fetcher);
+                return { slot, parsed: parseRssFeed(res.xml, slot), token };
+              } catch (err) {
+                console.warn(
+                  `[build-static-api] Skipping SWM+ ${slot} template source (${err instanceof Error ? err.message : 'fetch failed'}).`
+                );
+                return { slot, parsed: emptyParsedFeed(slot), token: null as string | null };
+              }
+            })
+          );
+
+          const parsedBySlot: Record<PlusFeedSlot, ParsedFeed> = {
+            full: emptyParsedFeed('full'),
+            bonus: emptyParsedFeed('bonus'),
+            story: emptyParsedFeed('story'),
+            all_night: emptyParsedFeed('all_night'),
+          };
+
+          let totalPlusItems = 0;
+          for (const entry of settled) {
+            if (entry.token && entry.parsed.items.length > 0) {
+              plusSlotTokens[entry.slot] = entry.token;
+              parsedBySlot[entry.slot] = entry.parsed;
+              totalPlusItems += entry.parsed.items.length;
+            }
+          }
+
+          if (totalPlusItems > 0) {
+            plusCatalog = buildCatalogFromParsedFeeds(
+              parsedBySlot.full,
+              parsedBySlot.bonus,
+              parsedBySlot.story,
+              mapping,
+              parsedBySlot.all_night,
+              { enableSyntheticStoryCuts: false }
+            );
+          }
+        }
+      }
+
+      const builtSeriesFeeds = buildSeriesFeeds({
+        freeCatalog,
+        plusCatalog,
+        plusSlotTokens,
+        mappingUpdatedAt: mapping.updatedAt,
+        siteOrigin,
+      });
+
+      seriesFeedsStats = {
+        freeCount: builtSeriesFeeds.freeFiles.size,
+        plusTemplateCount: builtSeriesFeeds.plusTemplates.size,
+        seriesCount: builtSeriesFeeds.manifest.entries.length,
+      };
+
+      writes.push(
+        writeFileMap(seriesFeedsDir, builtSeriesFeeds.freeFiles),
+        writeFileMap(plusTemplatesDir, builtSeriesFeeds.plusTemplates),
+        fs.writeFile(
+          path.join(seriesFeedsDir, 'manifest.json'),
+          JSON.stringify(builtSeriesFeeds.manifest),
+          'utf8'
+        )
+      );
+    } else {
+      const emptyManifest = buildSeriesFeeds({
+        freeCatalog: null,
+        plusCatalog: null,
+        mappingUpdatedAt: mapping.updatedAt,
+        siteOrigin,
+      }).manifest;
+      writes.push(
+        fs.writeFile(
+          path.join(seriesFeedsDir, 'manifest.json'),
+          JSON.stringify(emptyManifest),
+          'utf8'
+        )
       );
     }
 
@@ -119,11 +285,12 @@ export async function buildStaticApiArtifacts(
       mappingUpdatedAt: mapping.updatedAt,
       episodeCount,
       feeds: feedsMeta,
+      seriesFeeds: seriesFeedsStats,
     };
 
     writes.push(
       fs.writeFile(
-        path.join(feedsDir, 'meta.json'),
+        path.join(publicFeedsDir, 'meta.json'),
         JSON.stringify(publicFeedsMeta, null, 2),
         'utf8'
       )
@@ -139,12 +306,13 @@ export async function buildStaticApiArtifacts(
 
 async function main(): Promise<void> {
   const skipFeeds = process.argv.includes('--skip-feeds');
-  const meta = await buildStaticApiArtifacts({ skipFeeds });
+  const skipPlusTemplates = process.argv.includes('--skip-plus-templates');
+  const meta = await buildStaticApiArtifacts({ skipFeeds, skipPlusTemplates });
   console.log(
     `[build-static-api] Wrote dist/api/mapping.json (${meta.episodeCount} episodes)` +
       (skipFeeds
-        ? ' [skipped public RSS fetch]'
-        : ` + public RSS snapshots (full=${meta.feeds.full?.bytes ?? 0}B, story=${meta.feeds.story?.bytes ?? 0}B)`)
+        ? ' [skipped RSS feeds]'
+        : ` + public RSS snapshots (full=${meta.feeds.full?.bytes ?? 0}B, story=${meta.feeds.story?.bytes ?? 0}B) + ${meta.seriesFeeds?.freeCount ?? 0} free series feeds, ${meta.seriesFeeds?.plusTemplateCount ?? 0} SWM+ templates`)
   );
 }
 

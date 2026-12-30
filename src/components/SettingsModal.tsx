@@ -27,6 +27,7 @@ interface SettingsModalProps {
   onSwitchToFree: () => void;
   onSwitchToPaid: () => void;
   onClearPaidFeeds: () => void;
+  onOpenFeedsDirectory?: () => void;
 }
 
 interface FeedUrlFieldProps {
@@ -147,6 +148,7 @@ export function SettingsModal({
   onSwitchToFree,
   onSwitchToPaid,
   onClearPaidFeeds,
+  onOpenFeedsDirectory,
 }: SettingsModalProps) {
   const [draft, setDraft] = useState<FeedConfig>(() => ({ ...savedPaidFeeds }));
   const [showBorebuds, setShowBorebuds] = useState(false);
@@ -358,9 +360,34 @@ export function SettingsModal({
             </div>
 
             <p className="text-[11px] leading-relaxed text-[#7D7496]">
-              Private Supercast URLs stay in your browser&apos;s local storage and are fetched
-              directly from Supercast—never stored on or proxied through our server.
+              For in-browser playback, private Supercast URLs stay in local storage and are fetched
+              directly from Supercast. Opt-in external podcast app feeds filter via a stateless edge
+              endpoint without storing or logging your token.
             </p>
+
+            {onOpenFeedsDirectory && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenFeedsDirectory();
+                }}
+                className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl border border-[#B6A5E0]/15 bg-[#07060D] px-3.5 py-2.5 text-left transition-colors hover:border-[#A288D9]/45 hover:bg-[#161226]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A288D9]"
+              >
+                <span className="flex min-w-0 items-center gap-2.5">
+                  <Rss className="h-4 w-4 shrink-0 text-[#A288D9]" aria-hidden="true" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold text-[#E4DFF0]">
+                      Podcast App Feeds &amp; OPML Export
+                    </span>
+                    <span className="mt-0.5 block text-[11px] text-[#8C82A6]">
+                      Follow individual series in Apple Podcasts, Pocket Casts, Overcast &amp; more
+                    </span>
+                  </span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-[#9D94B4]" aria-hidden="true" />
+              </button>
+            )}
 
             {validationError && (
               <p role="alert" className="text-xs text-[#E3C578]">

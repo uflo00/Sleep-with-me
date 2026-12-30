@@ -96,6 +96,11 @@ export function parseRouteFromLocation(loc?: RouteLocationLike): AppRouteState {
     return base;
   }
 
+  if (parts[0] === 'feeds' && parts.length === 1) {
+    base.tab = 'feeds';
+    return base;
+  }
+
   if (parts[0] === 'episode' && parts[1]) {
     base.tab = 'home';
     base.episodeLookupId = parts[1];
@@ -214,6 +219,7 @@ export function buildUrlForState(state: {
 
   if (state.tab === 'continue') return '/continue';
   if (state.tab === 'downloads') return '/downloads';
+  if (state.tab === 'feeds') return '/feeds';
 
   if (state.tab === 'series') {
     const p = state.seriesPath;

@@ -20,6 +20,8 @@ export interface RawFeedItem {
   guid: string;
   supercastId: string;
   audioUrl: string;
+  audioLength?: number;
+  audioType?: string;
   imageUrl: string;
   description: string;
   seriesHint?: string;
@@ -172,6 +174,9 @@ export function parseRssFeed(xml: string, feed: FeedKind): ParsedFeed {
     const raw = chunks[i].split(/<\/item>/i)[0] || '';
     const audioUrl = sanitizeHttpUrl(extractAttr(raw, 'enclosure', 'url'));
     if (!audioUrl) continue;
+    const rawLength = Number(extractAttr(raw, 'enclosure', 'length'));
+    const audioLength = Number.isFinite(rawLength) && rawLength > 0 ? Math.floor(rawLength) : undefined;
+    const audioType = extractAttr(raw, 'enclosure', 'type').trim() || undefined;
 
     const title = decodeHtmlEntities(extractTag(raw, 'title'));
     const pubDateRaw = extractTag(raw, 'pubDate');
@@ -199,6 +204,8 @@ export function parseRssFeed(xml: string, feed: FeedKind): ParsedFeed {
       guid: safeGuid || stableId,
       supercastId,
       audioUrl,
+      ...(audioLength ? { audioLength } : {}),
+      ...(audioType ? { audioType } : {}),
       imageUrl: itemImage || channelArtwork,
       description: cleanDescriptionHtml(descriptionRaw),
     });

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ArrowDownToLine, CheckCircle2, Heart, Loader2 } from 'lucide-react';
 import type { SeriesSummary, SubSeriesSummary, UnifiedEpisode } from '../../types/podcast';
 import type { OfflineScopeStats } from '../../lib/offlinePlanner';
@@ -13,6 +14,7 @@ interface SeriesHeadingProps {
   activeScopeEpisodes: UnifiedEpisode[];
   activeScopeOfflineStats: OfflineScopeStats;
   isLiked: boolean;
+  rssAction?: ReactNode;
   onRequestBulkDownload?: (
     scopeKind: 'season' | 'series',
     scopeLabel: string,
@@ -30,6 +32,7 @@ export function SeriesHeading({
   activeScopeEpisodes,
   activeScopeOfflineStats,
   isLiked,
+  rssAction,
   onRequestBulkDownload,
   onToggleLikeSeries,
 }: SeriesHeadingProps) {
@@ -62,6 +65,7 @@ export function SeriesHeading({
 
       {selectedSeriesObj && (
         <div className="flex shrink-0 items-center gap-1.5">
+          {rssAction}
           {onRequestBulkDownload && activeScopeEpisodes.length > 0 && (
             <button
               type="button"

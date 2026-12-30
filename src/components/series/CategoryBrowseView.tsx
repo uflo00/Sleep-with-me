@@ -5,6 +5,7 @@ import {
   Compass,
   Gift,
   Radio,
+  Rss,
   Search,
   Sparkles,
   Tv,
@@ -58,6 +59,7 @@ interface CategoryBrowseViewProps {
   onSearchChange?: (q: string) => void;
   onLoadMoreSearch: () => void;
   onNavigate: (next: SeriesHierarchyPath, defaultSort?: 'chronological' | 'newest') => void;
+  onOpenFeedsDirectory?: () => void;
   onPlayCut: (episode: UnifiedEpisode, cut: CutKind) => void;
   onRestartCut?: (episode: UnifiedEpisode, cut: CutKind) => void;
   onMarkFinished?: (episode: UnifiedEpisode, cut: CutKind) => void;
@@ -90,6 +92,7 @@ export function CategoryBrowseView({
   onSearchChange,
   onLoadMoreSearch,
   onNavigate,
+  onOpenFeedsDirectory,
   onPlayCut,
   onRestartCut,
   onMarkFinished,
@@ -326,6 +329,32 @@ export function CategoryBrowseView({
             );
           })}
         </div>
+      )}
+
+      {!normalizedSearch && onOpenFeedsDirectory && (
+        <button
+          type="button"
+          onClick={onOpenFeedsDirectory}
+          className="group flex w-full items-center justify-between gap-3 rounded-2xl border border-border-tint/12 bg-surface px-4 py-3.5 text-left transition-colors hover:border-accent/45 hover:bg-surface-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+              <Rss className="h-4 w-4" aria-hidden="true" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-ink group-hover:text-white">
+                Listen in your own podcast app
+              </span>
+              <span className="mt-0.5 block text-xs text-ink-muted">
+                Browse per-series RSS feeds (Full &amp; Story Only) or bulk export as OPML
+              </span>
+            </span>
+          </span>
+          <ChevronRight
+            aria-hidden="true"
+            className="h-4 w-4 shrink-0 text-[#6C6384] transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
+          />
+        </button>
       )}
     </div>
   );
