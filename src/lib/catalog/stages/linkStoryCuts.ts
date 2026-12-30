@@ -3,6 +3,7 @@ import type {
   UnifiedEpisode,
   UnmappedFeedItem,
 } from '../../../types/podcast';
+import { isGenericArtworkUrl } from '../../seriesArtwork';
 import { LOCAL_ARTWORK, type RawFeedItem } from '../rssParser';
 import { CATEGORY_META } from '../taxonomy';
 import {
@@ -29,7 +30,8 @@ export function linkStoryCuts(
   episodeById: Map<string, UnifiedEpisode>,
   unifiedList: UnifiedEpisode[],
   mappingLookup: MappingLookup,
-  unmappedItems: UnmappedFeedItem[]
+  unmappedItems: UnmappedFeedItem[],
+  channelArtworks: ReadonlyArray<string> = []
 ): { mappedDelta: number; linkedStoryCount: number; storyExclusiveCount: number } {
   const byExact = new Map<string, UnifiedEpisode>();
   const byEpNum = new Map<string, UnifiedEpisode[]>();
@@ -194,6 +196,13 @@ export function linkStoryCuts(
       } else {
         matchedTarget.secondaryStoryCuts = matchedTarget.secondaryStoryCuts ?? [];
         matchedTarget.secondaryStoryCuts.push(cut);
+      }
+      if (
+        storyRaw.imageUrl &&
+        !isGenericArtworkUrl(storyRaw.imageUrl, channelArtworks) &&
+        isGenericArtworkUrl(matchedTarget.artworkUrl, channelArtworks)
+      ) {
+        matchedTarget.artworkUrl = storyRaw.imageUrl;
       }
       if (matchedTarget.episodeOrder === null) {
         const storyMeta = classifyEpisode(storyRaw, 'story_exclusive');

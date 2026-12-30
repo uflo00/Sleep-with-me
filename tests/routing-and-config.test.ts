@@ -82,9 +82,10 @@ describe('Feed config, artwork & server validation', () => {
     assert.equal(getCuratedSeriesArtwork('constructor'), null);
     assert.equal(getCuratedSeriesArtwork('toString'), null);
     assert.equal(
-      getCuratedSeriesArtwork('Posty Total Request'),
-      'https://supercast-storage-assets.b-cdn.net/network/240/artwork/small-b3aac1e1d6691991ca1aa353c6374564.jpg'
+      getCuratedSeriesArtwork('Trending Tuesday'),
+      'https://www.sleepwithmepodcast.com/wp-content/uploads/2016/08/SWM_Trending_Tuesdays_300px.jpg'
     );
+    assert.equal(getCuratedSeriesArtwork('Posty Total Request'), null);
     assert.equal(
       isGenericArtworkUrl('https://cdn.example.com/cover.jpg?w=1400', [
         'https://cdn.example.com/cover.jpg',

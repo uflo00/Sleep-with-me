@@ -139,5 +139,10 @@ describe('Static CDN API builder & ETag change detector', () => {
     for (const removed of ['art_full.jpg', 'art_bonus.png', 'art_story.png']) {
       await assert.rejects(fs.access(path.resolve(process.cwd(), 'public/artwork', removed)));
     }
+    const externalUrls = [...src.matchAll(/'(https?:\/\/[^']+)'/g)].map((m) => m[1]);
+    assert.ok(externalUrls.length > 0);
+    for (const url of externalUrls) {
+      assert.equal(new URL(url).hostname, 'www.sleepwithmepodcast.com');
+    }
   });
 });

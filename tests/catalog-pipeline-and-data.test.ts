@@ -136,6 +136,57 @@ describe('Catalog pipeline aggregation & curated feed merging', () => {
       ['Season 1', 'Season 2']
     );
   });
+
+  it('promotes Story-Only RSS artwork to paired Full episodes and shares it across sibling episodes', () => {
+    const channelCover = 'https://cdn.example.com/swm-channel-cover.jpg';
+    const nunsSeriesArt = 'https://cdn.example.com/Nuns_In_Space.jpg';
+
+    const fullParsed: ParsedFeed = {
+      channelArtwork: channelCover,
+      items: [
+        makeRaw({
+          id: 'full-nuns-1',
+          title: '900 - Nuns in Space Part 1',
+          imageUrl: channelCover,
+          timestamp: Date.parse('2025-02-01T00:00:00Z'),
+        }),
+        makeRaw({
+          id: 'full-nuns-2',
+          title: '901 - Nuns in Space Part 2',
+          imageUrl: channelCover,
+          timestamp: Date.parse('2025-02-08T00:00:00Z'),
+        }),
+        makeRaw({
+          id: 'full-welcome',
+          title: 'Welcome to Sleep With Me Plus',
+          imageUrl: channelCover,
+          timestamp: Date.parse('2025-02-10T00:00:00Z'),
+        }),
+      ],
+    };
+
+    const storyParsed: ParsedFeed = {
+      channelArtwork: 'https://cdn.example.com/story-channel.jpg',
+      items: [
+        makeRaw({
+          id: 'story-nuns-1',
+          feed: 'story',
+          title: 'Story Only: 900 - Nuns in Space Part 1',
+          imageUrl: nunsSeriesArt,
+          timestamp: Date.parse('2025-02-01T00:00:00Z'),
+        }),
+      ],
+    };
+
+    const catalog = buildCatalogFromParsedFeeds(fullParsed, emptyFeed(), storyParsed);
+    const nuns1 = catalog.episodes.find((e) => e.id === 'full-nuns-1');
+    const nuns2 = catalog.episodes.find((e) => e.id === 'full-nuns-2');
+    const welcome = catalog.episodes.find((e) => e.id === 'full-welcome');
+
+    assert.equal(nuns1?.artworkUrl, nunsSeriesArt);
+    assert.equal(nuns2?.artworkUrl, nunsSeriesArt);
+    assert.equal(welcome?.artworkUrl, channelCover);
+  });
 });
 
 describe('Feed config helpers', () => {

@@ -112,13 +112,21 @@ export function buildCatalogFromParsedFeeds(
     targetItems.push({ episode, titleTokens: tokenize(episode.title) });
   }
 
+  const channelArtworks = [
+    fullParsed.channelArtwork,
+    bonusParsed.channelArtwork,
+    storyParsed.channelArtwork,
+    allNightParsed.channelArtwork,
+  ].filter(Boolean);
+
   const storyResult = linkStoryCuts(
     storyParsed.items,
     targetItems,
     episodeById,
     unifiedList,
     mappingLookup,
-    unmappedItems
+    unmappedItems,
+    channelArtworks
   );
   mappedEpisodeCount += storyResult.mappedDelta;
 
@@ -200,13 +208,6 @@ export function buildCatalogFromParsedFeeds(
     }
     seenEpisodeIds.add(ep.id);
   }
-
-  const channelArtworks = [
-    fullParsed.channelArtwork,
-    bonusParsed.channelArtwork,
-    storyParsed.channelArtwork,
-    allNightParsed.channelArtwork,
-  ].filter(Boolean);
 
   const { series, categories } = aggregateCatalogSummaries(finalEpisodes, channelArtworks, mapping);
 

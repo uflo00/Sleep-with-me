@@ -1,9 +1,13 @@
 /**
  * Curated local WebP artwork registry for Sleep With Me series & sub-series.
  *
- * TV & film recap series and original shows use cohesive hand-inked indie-comic editorial
- * illustrations and public-domain classic book engravings, while channel-level covers
- * resolve directly from each live RSS feed's `<itunes:image>` with an original SVG fallback.
+ * - Local files (`public/artwork/series/*.webp`) are original indie-comic editorial
+ *   illustrations plus 19th-century public-domain classic book engravings.
+ * - Modern PRX / Supercast episode and channel covers resolve dynamically from each
+ *   user's live RSS feeds (`<itunes:image>`), with `/artwork/default-cover.svg` as
+ *   offline fallback.
+ * - Legacy pre-PRX series without RSS episode artwork link to a single official host
+ *   (`www.sleepwithmepodcast.com`).
  */
 
 export const DEFAULT_FALLBACK_ARTWORK = '/artwork/default-cover.svg';
@@ -22,41 +26,17 @@ function stripUrlQueryAndHash(url: string): string {
   return cutIdx >= 0 ? trimmed.slice(0, cutIdx) : trimmed;
 }
 
-const SWM_OFFICIAL_ARTWORK = {
-  themeParksRay:
-    'https://f.prxu.org/7122/7994f738-aa48-4b01-9336-968314a06f8c/images/17267d6d-8d45-47b9-ac9c-76a70a9acf76/RaysDisneyHoliday_v01_3k.png',
-  parades:
-    'https://f.prxu.org/137/439c72f6-4038-43dc-be14-7976ecb76fc4/images/0129d3fd-da44-487d-9a48-e798bc73da6a/2019_MacyThanksgivingParadeRecap_v01_3k.png',
-  swmPlusPosty:
-    'https://supercast-storage-assets.b-cdn.net/network/240/artwork/small-b3aac1e1d6691991ca1aa353c6374564.jpg',
-  nunsInSpace:
-    'https://f.prxu.org/7122/075eeef3-0243-4375-9cb6-19f43538d88d/images/9de0eacd-091e-42a3-8b5d-5d15daea4a7b/Nuns_In_Space.jpg',
-  journeyWorldOfFriends:
-    'https://f.prxu.org/7122/149612e0-45d4-4501-a9f2-f42f1e8fb4ef/images/14d862ec-50cb-4e6f-9438-7c0fb0afb44c/Journey_Into_The_World_Of_Friends.jpg',
+const SWM_WORDPRESS_ARTWORK = {
   ladyWitchbeard:
     'https://www.sleepwithmepodcast.com/wp-content/uploads/2015/07/SWM-Witchbeard-purp-v01-2000px.png',
   superdullStories:
     'https://www.sleepwithmepodcast.com/wp-content/uploads/2014/09/SWM_Superdull_300px.jpg',
-  makeGreatPets:
-    'https://f.prxu.org/7122/12e8cd2b-8f90-4b32-890f-e8810717bcc5/images/4d383dc9-7cd5-4087-9952-d013a2307561/Make_Great_Pets.jpg',
-  spiceFriends:
-    'https://f.prxu.org/7122/4527b267-6a24-4d56-b783-f7a1ef4bbca9/images/aa7ddf97-dc76-4964-bd41-361b12c2db48/Cinnamon_Stick_Spicefriends_logo.png',
   trendingTuesday:
     'https://www.sleepwithmepodcast.com/wp-content/uploads/2016/08/SWM_Trending_Tuesdays_300px.jpg',
-  crossovers:
-    'https://f.prxu.org/7122/6908deee-c2a1-4d68-94d6-e1f8c301fb36/images/3e94e033-d78a-4ff3-b59f-f04e6d9835b5/Cozy-Critters_FINAL.png',
   retrospectivesBts:
     'https://www.sleepwithmepodcast.com/wp-content/uploads/2016/09/sleep-to-strange-v01-600px.png',
-  boredGameUnboxing:
-    'https://f.prxu.org/137/a627e67f-26b5-42a7-8e88-7a0502e11272/images/5ab133e7-820c-45e0-8f86-f9f20766bcd4/BoredGame_Unboxing.png',
   bernieButterfly:
     'https://www.sleepwithmepodcast.com/wp-content/uploads/2018/05/swm-bernie-tote.jpg',
-  bonusSpecials:
-    'https://f.prxu.org/137/93350936-d696-497a-a2e1-38121df3cfc8/images/0c8cbc1b-724e-42b1-972e-8d8dfd0cb15a/SWM_Selection_Box_Episode_copy.jpg',
-  audioNews:
-    'https://supercast-storage-assets.b-cdn.net/channel/5355/artwork/small-291d84c9bb097c8c94ee965957884290.png',
-  welcomeNotices:
-    'https://supercast-storage-assets.b-cdn.net/channel/5333/artwork/small-9ef3ecffed722400d444c908f8494342.jpeg',
   swmClassicArchive:
     'https://www.sleepwithmepodcast.com/wp-content/uploads/2016/09/SWM_Avatar_1400px.jpg',
 } as const;
@@ -69,11 +49,6 @@ const SUB_SERIES_ARTWORK: Readonly<Record<string, string>> = {
   'star-trek::voyager': '/artwork/series/star-trek-voyager.webp',
   'star-trek::deep-space-nine': '/artwork/series/star-trek-ds9.webp',
   'star-trek::the-original-series': '/artwork/series/star-trek-tos.webp',
-
-  // Theme Parks & Parades With Ray
-  'theme-parks-and-parades-with-ray::theme-parks-and-rides-with-ray':
-    SWM_OFFICIAL_ARTWORK.themeParksRay,
-  'theme-parks-and-parades-with-ray::parades': SWM_OFFICIAL_ARTWORK.parades,
 
   // Real Time (Recipes, Builds & Shopping)
   'real-time-recipes-builds-and-shopping::real-time': '/artwork/series/real-time.webp',
@@ -94,10 +69,6 @@ const SUB_SERIES_ARTWORK: Readonly<Record<string, string>> = {
     '/artwork/series/tale-of-the-tape.webp',
   'tale-of-the-tape-watchalongs-and-silent-films::silent-films-sleepers':
     '/artwork/series/tale-of-the-tape.webp',
-
-  // Posty Special Editions
-  'posty-special-editions::super-deluxe': SWM_OFFICIAL_ARTWORK.swmPlusPosty,
-  'posty-special-editions::classic': SWM_OFFICIAL_ARTWORK.swmPlusPosty,
 };
 
 const SERIES_ARTWORK: Readonly<Record<string, string>> = {
@@ -115,20 +86,17 @@ const SERIES_ARTWORK: Readonly<Record<string, string>> = {
   'a-succession-of-restful-developments': '/artwork/series/succession.webp',
   'the-guild-webseries-watch': '/artwork/series/the-guild.webp',
 
-  // Original Series (Fiction)
-  'nuns-in-space-the-stan-chronicles': SWM_OFFICIAL_ARTWORK.nunsInSpace,
+  // Original Series (Fiction) — Nuns in Space, Journey Into the World of Friends,
+  // Make Great Pets, and Spice Friends resolve dynamically from live RSS <itunes:image>
   'get-besos': '/artwork/series/get-besos.webp',
   'big-farm-in-the-sky-p-i': '/artwork/series/big-farm-pi.webp',
   'girl-from-the-themepark': '/artwork/series/girl-from-themepark.webp',
   'get-besos-in-the-sky-p-i': '/artwork/series/get-besos-sky-pi.webp',
   'content-multiplex': '/artwork/series/content-multiplex.webp',
   'otter-things': '/artwork/series/otter-things.webp',
-  'journey-into-the-world-of-friends': SWM_OFFICIAL_ARTWORK.journeyWorldOfFriends,
-  'tales-of-lady-witchbeard': SWM_OFFICIAL_ARTWORK.ladyWitchbeard,
+  'tales-of-lady-witchbeard': SWM_WORDPRESS_ARTWORK.ladyWitchbeard,
   'after-the-glass-slipper': '/artwork/series/after-glass-slipper.webp',
-  'superdull-stories': SWM_OFFICIAL_ARTWORK.superdullStories,
-  'make-great-pets': SWM_OFFICIAL_ARTWORK.makeGreatPets,
-  'spice-friends': SWM_OFFICIAL_ARTWORK.spiceFriends,
+  'superdull-stories': SWM_WORDPRESS_ARTWORK.superdullStories,
   'journey-into-the-land-of-tomorrow': '/artwork/series/land-of-tomorrow.webp',
   'the-adventures-of-dr-triangle-and-isosceles': '/artwork/series/dr-triangle.webp',
   'nothing-works-everything-happens': '/artwork/series/nothing-works.webp',
@@ -145,33 +113,26 @@ const SERIES_ARTWORK: Readonly<Record<string, string>> = {
   'alba-salix-table-read': '/artwork/series/alba-salix.webp',
   'other-read-with-me': '/artwork/series/read-with-me.webp',
 
-  // Non-Fiction & Ramble
-  'trending-tuesday': SWM_OFFICIAL_ARTWORK.trendingTuesday,
+  // Non-Fiction & Ramble — Theme Parks & Parades, Crossovers, and Bored Game Unboxing
+  // resolve dynamically from live RSS <itunes:image>
+  'trending-tuesday': SWM_WORDPRESS_ARTWORK.trendingTuesday,
   'standalone-stories-and-specials': '/artwork/series/standalone-stories.webp',
   'all-intros-compilations': '/artwork/series/all-intros.webp',
   'all-night-marathons': '/artwork/series/all-night-marathons.webp',
   napcasts: '/artwork/series/napcasts.webp',
   'on-location-walk-with-me-and-scoots-on-a-balcony': '/artwork/series/on-location-balcony.webp',
-  'theme-parks-and-parades-with-ray': SWM_OFFICIAL_ARTWORK.themeParksRay,
-  crossovers: SWM_OFFICIAL_ARTWORK.crossovers,
-  'retrospectives-milestones-and-behind-the-scenes': SWM_OFFICIAL_ARTWORK.retrospectivesBts,
+  'retrospectives-milestones-and-behind-the-scenes': SWM_WORDPRESS_ARTWORK.retrospectivesBts,
   'seasonal-holiday-and-state-fair-specials': '/artwork/series/seasonal-fair.webp',
   'catalogs-and-flyers': '/artwork/series/catalogs-flyers.webp',
   'real-time-recipes-builds-and-shopping': '/artwork/series/real-time.webp',
-  'bored-game-and-magic-unboxing': SWM_OFFICIAL_ARTWORK.boredGameUnboxing,
-  'nature-talks-back-bernie-the-butterfly': SWM_OFFICIAL_ARTWORK.bernieButterfly,
+  'nature-talks-back-bernie-the-butterfly': SWM_WORDPRESS_ARTWORK.bernieButterfly,
   'live-shows': '/artwork/series/live-shows.webp',
 
-  // Bonus & Posty Editions
-  'posty-special-editions': SWM_OFFICIAL_ARTWORK.swmPlusPosty,
-  'posty-total-request': SWM_OFFICIAL_ARTWORK.swmPlusPosty,
+  // Bonus & Posty Editions — Posty & Bonus Specials resolve dynamically from live RSS
   'subscriber-summer': '/artwork/series/subscriber-summer.webp',
-  'bonus-specials': SWM_OFFICIAL_ARTWORK.bonusSpecials,
 
-  // Feed Updates & Notices
-  'audio-news': SWM_OFFICIAL_ARTWORK.audioNews,
-  'welcome-and-subscription-notices': SWM_OFFICIAL_ARTWORK.welcomeNotices,
-  'content-warning-on-archives': SWM_OFFICIAL_ARTWORK.swmClassicArchive,
+  // Feed Updates & Notices — Audio News & Welcome Notices use live RSS channel artwork
+  'content-warning-on-archives': SWM_WORDPRESS_ARTWORK.swmClassicArchive,
 };
 
 const GENERIC_FEED_ARTWORK_PATTERNS = [

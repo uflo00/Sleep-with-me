@@ -31,12 +31,26 @@ export function aggregateCatalogSummaries(
     }
   }
 
+  const rawArtworkByEpisodeId = new Map<string, string>();
   for (const ep of finalEpisodes) {
+    if (ep.artworkUrl) rawArtworkByEpisodeId.set(ep.id, ep.artworkUrl);
+  }
+
+  for (const ep of finalEpisodes) {
+    const sSlug = slugify(ep.series);
+    const subKey = ep.subSeries ? `${sSlug}::${slugify(ep.subSeries)}` : null;
+    const rawArt = rawArtworkByEpisodeId.get(ep.id) ?? ep.artworkUrl;
+    const liveSeriesArt =
+      rawArt && !isGenericArtworkUrl(rawArt, channelArtworks)
+        ? rawArt
+        : (subKey ? liveArtworkBySubSeries.get(subKey) : undefined) ||
+          liveArtworkBySeries.get(sSlug) ||
+          rawArt;
     ep.artworkUrl = resolveSeriesArtwork(
       ep.series,
       ep.subSeries,
-      ep.artworkUrl,
-      ep.fallbackArtwork,
+      liveSeriesArt,
+      rawArt || ep.fallbackArtwork,
       channelArtworks
     );
   }
@@ -76,6 +90,7 @@ export function aggregateCatalogSummaries(
 
   for (const ep of finalEpisodes) {
     const slug = slugify(ep.series);
+    const rawArt = rawArtworkByEpisodeId.get(ep.id);
     let entry = seriesMap.get(slug);
     if (!entry) {
       entry = {
@@ -91,7 +106,7 @@ export function aggregateCatalogSummaries(
           ep.series,
           null,
           liveArtworkBySeries.get(slug),
-          ep.fallbackArtwork,
+          rawArt || ep.fallbackArtwork,
           channelArtworks
         ),
         subSeries: [],
@@ -123,7 +138,7 @@ export function aggregateCatalogSummaries(
             ep.series,
             ep.subSeries,
             liveArtworkBySubSeries.get(`${slug}::${subSlug}`) ?? liveArtworkBySeries.get(slug),
-            ep.fallbackArtwork,
+            rawArt || ep.fallbackArtwork,
             channelArtworks
           ),
           seasons: [],
