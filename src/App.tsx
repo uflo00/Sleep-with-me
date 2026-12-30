@@ -445,6 +445,7 @@ export default function App() {
             preferredApp={podcastFeeds.preferredApp}
             orderedApps={podcastFeeds.orderedApps}
             onSelectApp={podcastFeeds.setPreferredApp}
+            onSavePaidFeeds={savePaidFeedsConfig}
             onBackToCatalog={handleBrowseSeries}
             onOpenSettings={handleOpenSettingsModal}
           />

@@ -254,6 +254,67 @@ export function hasAnySupercastToken(paidFeeds: FeedConfig | null | undefined): 
   return Object.keys(tokens).length > 0;
 }
 
+/**
+ * Accepts either a full Supercast feed URL (`https://feeds.supercast.com/feeds/<token>`)
+ * or a bare Supercast token and normalizes it to a canonical Supercast feed URL.
+ */
+export function normalizeSupercastInputToFeedUrl(input: string): string | null {
+  const trimmed = input.trim();
+  if (!trimmed) return null;
+  const fromUrl = extractSupercastToken(trimmed);
+  if (fromUrl) return `https://feeds.supercast.com/feeds/${fromUrl}`;
+  if (isValidSupercastToken(trimmed)) {
+    return `https://feeds.supercast.com/feeds/${trimmed}`;
+  }
+  return null;
+}
+
+export interface MissingPlusSlotsAnalysis {
+  /** All unique SWM+ feed slots referenced by the target entries that do not yet have a saved token. */
+  missingSlots: PlusFeedSlot[];
+  /** Slots that are strictly required (sole slot for at least one selected entry). */
+  requiredSlots: PlusFeedSlot[];
+  /** Count of target entries that currently cannot be exported at all (zero matching saved tokens). */
+  unexportableCount: number;
+  /** Count of target entries that have at least one matching saved token. */
+  exportableCount: number;
+}
+
+export function analyzeMissingPlusSlots(
+  entries: ReadonlyArray<SeriesFeedManifestEntry>,
+  cut: FeedCutVariant,
+  paidFeeds: FeedConfig | null | undefined
+): MissingPlusSlotsAnalysis {
+  const tokens = extractPaidFeedTokens(paidFeeds);
+  const missingSet = new Set<PlusFeedSlot>();
+  const requiredSet = new Set<PlusFeedSlot>();
+  let unexportableCount = 0;
+  let exportableCount = 0;
+
+  for (const entry of entries) {
+    const slots = cut === 'story' ? entry.plusStorySlots : entry.plusFullSlots;
+    const matchedSlots = slots.filter((slot) => Boolean(tokens[slot]));
+    const missingForEntry = slots.filter((slot) => !tokens[slot]);
+
+    if (matchedSlots.length === 0) {
+      unexportableCount++;
+      for (const slot of missingForEntry) missingSet.add(slot);
+      if (slots.length === 1) {
+        requiredSet.add(slots[0]);
+      }
+    } else {
+      exportableCount++;
+    }
+  }
+
+  return {
+    missingSlots: PLUS_FEED_SLOTS.filter((slot) => missingSet.has(slot)),
+    requiredSlots: PLUS_FEED_SLOTS.filter((slot) => requiredSet.has(slot)),
+    unexportableCount,
+    exportableCount,
+  };
+}
+
 export interface BuildSeriesFeedUrlOptions {
   origin: string;
   slug: string;

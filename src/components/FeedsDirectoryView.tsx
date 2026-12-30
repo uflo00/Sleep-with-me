@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowLeft,
   Check,
@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   Heart,
+  KeyRound,
   Rss,
   Search,
   Settings,
@@ -15,11 +16,15 @@ import {
 import type { FeedConfig } from '../lib/feedConfig';
 import { makeSeriesScopeKey } from '../lib/episodeProgress';
 import {
+  analyzeMissingPlusSlots,
   buildOpmlDocument,
   buildPodcastAppDeepLink,
   buildSeriesFeedUrl,
   getPodcastAppDefinition,
   hasAnySupercastToken,
+  normalizeSupercastInputToFeedUrl,
+  PLUS_SLOT_CONFIG_KEY,
+  PLUS_SLOT_LABEL,
   type FeedCutVariant,
   type FeedExportSource,
   type FeedsManifest,
@@ -43,6 +48,7 @@ interface FeedsDirectoryViewProps {
   preferredApp: PodcastAppId;
   orderedApps: PodcastAppDefinition[];
   onSelectApp: (appId: PodcastAppId) => void;
+  onSavePaidFeeds: (config: FeedConfig) => void;
   onBackToCatalog: () => void;
   onOpenSettings: () => void;
 }
@@ -50,9 +56,22 @@ interface FeedsDirectoryViewProps {
 interface ResolvedFeedRow {
   entry: SeriesFeedManifestEntry;
   count: number;
-  url: string;
+  url: string | null;
   isLiked: boolean;
   displayArtwork: string;
+}
+
+type PendingPlusExport =
+  | { kind: 'copy'; entry: SeriesFeedManifestEntry }
+  | { kind: 'open'; entry: SeriesFeedManifestEntry; appId: PodcastAppId }
+  | { kind: 'opml'; entries: SeriesFeedManifestEntry[] };
+
+interface ReadyAppLaunch {
+  title: string;
+  appLabel: string;
+  deepLink: string;
+  rssUrl: string;
+  slug: string;
 }
 
 export function FeedsDirectoryView({
@@ -65,15 +84,16 @@ export function FeedsDirectoryView({
   preferredApp,
   orderedApps,
   onSelectApp,
+  onSavePaidFeeds,
   onBackToCatalog,
   onOpenSettings,
 }: FeedsDirectoryViewProps) {
   const hasSupercast = useMemo(() => hasAnySupercastToken(savedPaidFeeds), [savedPaidFeeds]);
-  const canUsePlus = Boolean(manifest?.hasPlusTemplates && hasSupercast);
+  const canBrowsePlus = Boolean(manifest?.hasPlusTemplates);
   const canUseFree = Boolean(manifest?.hasFreeFeeds);
 
   const [source, setSource] = useState<FeedExportSource>(() =>
-    !usingFreeFeeds && canUsePlus ? 'plus' : canUseFree ? 'free' : 'plus'
+    !usingFreeFeeds && hasSupercast && canBrowsePlus ? 'plus' : canUseFree ? 'free' : 'plus'
   );
   const [cut, setCut] = useState<FeedCutVariant>('full');
   const [query, setQuery] = useState('');
@@ -81,18 +101,33 @@ export function FeedsDirectoryView({
   const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
   const [exportedCount, setExportedCount] = useState<number | null>(null);
 
+  const [pendingExport, setPendingExport] = useState<PendingPlusExport | null>(null);
+  const [slotDrafts, setSlotDrafts] = useState<Partial<Record<PlusFeedSlot, string>>>({});
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const [readyLaunch, setReadyLaunch] = useState<ReadyAppLaunch | null>(null);
+
   const copyTimerRef = useRef<number | null>(null);
   const exportTimerRef = useRef<number | null>(null);
+  const promptCardRef = useRef<HTMLDivElement | null>(null);
+  const prevHasSupercastRef = useRef(hasSupercast);
 
+  // Auto-select SWM+ only when the user already has SWM+ active or just switched into paid mode
   useEffect(() => {
-    if (!usingFreeFeeds && canUsePlus) {
+    const justConnected = !prevHasSupercastRef.current && hasSupercast;
+    prevHasSupercastRef.current = hasSupercast;
+    if ((!usingFreeFeeds && hasSupercast && canBrowsePlus) || (justConnected && canBrowsePlus)) {
       setSource('plus');
-    } else if (canUseFree) {
+    } else if (!canBrowsePlus && canUseFree) {
       setSource('free');
-    } else if (canUsePlus) {
-      setSource('plus');
     }
-  }, [usingFreeFeeds, canUsePlus, canUseFree]);
+  }, [usingFreeFeeds, hasSupercast, canBrowsePlus, canUseFree]);
+
+  // Clear pending export prompts when switching source or cut
+  useEffect(() => {
+    setPendingExport(null);
+    setReadyLaunch(null);
+    setTokenError(null);
+  }, [source, cut]);
 
   useEffect(() => {
     return () => {
@@ -102,12 +137,29 @@ export function FeedsDirectoryView({
   }, []);
 
   const effectiveSource: FeedExportSource =
-    source === 'plus' && canUsePlus ? 'plus' : canUseFree ? 'free' : 'plus';
+    source === 'plus' && canBrowsePlus ? 'plus' : canUseFree ? 'free' : 'plus';
 
   const origin =
     typeof window !== 'undefined' && window.location.origin
       ? window.location.origin
       : 'https://sleep-with-me-player.pages.dev';
+
+  const resolveUrlForEntry = (
+    entry: SeriesFeedManifestEntry,
+    feedsConfig: FeedConfig = savedPaidFeeds
+  ): string | null => {
+    if (!manifest) return null;
+    return buildSeriesFeedUrl({
+      origin,
+      slug: entry.slug,
+      cut,
+      source: effectiveSource,
+      paidFeeds: feedsConfig,
+      plusSlots: cut === 'story' ? entry.plusStorySlots : entry.plusFullSlots,
+      detectedPrefixes,
+      defaultPrefixes: manifest.plusDefaultPrefixes,
+    });
+  };
 
   const availableRows = useMemo<ResolvedFeedRow[]>(() => {
     if (!manifest) return [];
@@ -136,7 +188,8 @@ export function FeedsDirectoryView({
         defaultPrefixes: manifest.plusDefaultPrefixes,
       });
 
-      if (!url) continue;
+      // In Free mode every entry has a static URL; in SWM+ mode show the full list even before tokens are saved
+      if (effectiveSource === 'free' && !url) continue;
 
       const isLiked = Boolean(likedSeries[makeSeriesScopeKey(entry.series, entry.subSeries)]);
       const displayArtwork =
@@ -202,6 +255,16 @@ export function FeedsDirectoryView({
     [availableRows]
   );
 
+  const pendingTargetEntries = useMemo<SeriesFeedManifestEntry[]>(() => {
+    if (!pendingExport) return [];
+    return pendingExport.kind === 'opml' ? pendingExport.entries : [pendingExport.entry];
+  }, [pendingExport]);
+
+  const pendingAnalysis = useMemo(
+    () => analyzeMissingPlusSlots(pendingTargetEntries, cut, savedPaidFeeds),
+    [pendingTargetEntries, cut, savedPaidFeeds]
+  );
+
   const toggleSlug = (slug: string) => {
     setSelectedSlugs((prev) => {
       const next = new Set(prev);
@@ -239,7 +302,7 @@ export function FeedsDirectoryView({
     setSelectedSlugs(new Set());
   };
 
-  const handleCopyRowUrl = async (slug: string, url: string) => {
+  const copyUrlWithFeedback = async (slug: string, url: string) => {
     try {
       await navigator.clipboard.writeText(url);
       setCopiedSlug(slug);
@@ -250,19 +313,26 @@ export function FeedsDirectoryView({
     }
   };
 
-  const handleExportOpml = () => {
-    const targets = validSelectedRows.length > 0 ? validSelectedRows : visibleRows;
-    if (targets.length === 0) return;
+  const performOpmlDownload = (
+    entries: ReadonlyArray<SeriesFeedManifestEntry>,
+    feedsConfig: FeedConfig = savedPaidFeeds
+  ) => {
+    const outlines: OpmlFeedOutline[] = [];
+    for (const entry of entries) {
+      const url = resolveUrlForEntry(entry, feedsConfig);
+      if (!url) continue;
+      outlines.push({
+        title:
+          cut === 'story'
+            ? `Sleep With Me — ${entry.title} (Story Only)`
+            : `Sleep With Me — ${entry.title}`,
+        xmlUrl: url,
+        categoryLabel: entry.categoryLabel,
+        htmlUrl: `${origin}/catalog/${encodeURIComponent(entry.category)}/${encodeURIComponent(entry.slug.split('--')[0])}`,
+      });
+    }
 
-    const outlines: OpmlFeedOutline[] = targets.map((row) => ({
-      title:
-        cut === 'story'
-          ? `Sleep With Me — ${row.entry.title} (Story Only)`
-          : `Sleep With Me — ${row.entry.title}`,
-      xmlUrl: row.url,
-      categoryLabel: row.entry.categoryLabel,
-      htmlUrl: `${origin}/catalog/${encodeURIComponent(row.entry.category)}/${encodeURIComponent(row.entry.slug.split('--')[0])}`,
-    }));
+    if (outlines.length === 0) return;
 
     const cutLabel = cut === 'story' ? 'Story Only' : 'Full Episodes';
     const sourceLabel = effectiveSource === 'plus' ? 'SWM+' : 'Free';
@@ -274,9 +344,120 @@ export function FeedsDirectoryView({
       cut === 'story' ? 'sleep-with-me-story-feeds.opml' : 'sleep-with-me-feeds.opml';
     downloadOpmlFile(opml, filename);
 
-    setExportedCount(targets.length);
+    setExportedCount(outlines.length);
     if (exportTimerRef.current !== null) window.clearTimeout(exportTimerRef.current);
     exportTimerRef.current = window.setTimeout(() => setExportedCount(null), 2600);
+  };
+
+  const beginPendingExport = (nextPending: PendingPlusExport) => {
+    setPendingExport(nextPending);
+    setReadyLaunch(null);
+    setSlotDrafts({});
+    setTokenError(null);
+    requestAnimationFrame(() => {
+      promptCardRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
+
+  const handleRowCopyClick = (row: ResolvedFeedRow) => {
+    if (row.url) {
+      void copyUrlWithFeedback(row.entry.slug, row.url);
+      return;
+    }
+    beginPendingExport({ kind: 'copy', entry: row.entry });
+  };
+
+  const handleRowOpenMissingToken = (row: ResolvedFeedRow) => {
+    beginPendingExport({ kind: 'open', entry: row.entry, appId: preferredApp });
+  };
+
+  const handleExportOpml = () => {
+    const targets = validSelectedRows.length > 0 ? validSelectedRows : visibleRows;
+    if (targets.length === 0) return;
+
+    const targetEntries = targets.map((r) => r.entry);
+    if (effectiveSource === 'plus') {
+      const analysis = analyzeMissingPlusSlots(targetEntries, cut, savedPaidFeeds);
+      if (analysis.unexportableCount > 0) {
+        beginPendingExport({ kind: 'opml', entries: targetEntries });
+        return;
+      }
+    }
+
+    performOpmlDownload(targetEntries);
+  };
+
+  const handleSubmitPendingTokens = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!pendingExport) return;
+
+    const mergedConfig: FeedConfig = { ...savedPaidFeeds };
+    let addedCount = 0;
+
+    for (const slot of pendingAnalysis.missingSlots) {
+      const raw = (slotDrafts[slot] ?? '').trim();
+      if (!raw) continue;
+      const normalized = normalizeSupercastInputToFeedUrl(raw);
+      if (!normalized) {
+        setTokenError(
+          `Please enter a valid Supercast URL (https://feeds.supercast.com/feeds/...) or token for ${PLUS_SLOT_LABEL[slot]}.`
+        );
+        return;
+      }
+      mergedConfig[PLUS_SLOT_CONFIG_KEY[slot]] = normalized;
+      addedCount++;
+    }
+
+    if (addedCount === 0) {
+      setTokenError('Paste at least one Supercast feed URL above to continue.');
+      return;
+    }
+
+    const postAnalysis = analyzeMissingPlusSlots(pendingTargetEntries, cut, mergedConfig);
+    if (postAnalysis.exportableCount === 0) {
+      setTokenError(
+        `Please fill in ${pendingAnalysis.missingSlots.map((s) => PLUS_SLOT_LABEL[s]).join(' or ')} to export this selection.`
+      );
+      return;
+    }
+
+    setTokenError(null);
+    onSavePaidFeeds(mergedConfig);
+
+    if (pendingExport.kind === 'opml') {
+      performOpmlDownload(pendingExport.entries, mergedConfig);
+      setPendingExport(null);
+      return;
+    }
+
+    const resolvedUrl = resolveUrlForEntry(pendingExport.entry, mergedConfig);
+    if (!resolvedUrl) {
+      setTokenError('Could not build the feed URL — please check your Supercast feed URL.');
+      return;
+    }
+
+    if (pendingExport.kind === 'copy') {
+      await copyUrlWithFeedback(pendingExport.entry.slug, resolvedUrl);
+      setPendingExport(null);
+      return;
+    }
+
+    // For external app deep links, present a direct 1-tap launch link so mobile browsers allow opening the app
+    const appDef = getPodcastAppDefinition(pendingExport.appId);
+    const deepLink = buildPodcastAppDeepLink(pendingExport.appId, resolvedUrl);
+    if (deepLink) {
+      setPendingExport(null);
+      setReadyLaunch({
+        title: pendingExport.entry.title,
+        appLabel: appDef.label,
+        deepLink,
+        rssUrl: resolvedUrl,
+        slug: pendingExport.entry.slug,
+      });
+    } else {
+      await copyUrlWithFeedback(pendingExport.entry.slug, resolvedUrl);
+      setPendingExport(null);
+    }
   };
 
   const primaryAppDef = getPodcastAppDefinition(preferredApp);
@@ -294,35 +475,22 @@ export function FeedsDirectoryView({
           <span>Back to Catalog</span>
         </button>
 
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
-                <Rss className="h-4.5 w-4.5" aria-hidden="true" />
-              </span>
-              <h1
-                id="feeds-directory-heading"
-                className="font-display text-2xl font-semibold text-ink sm:text-3xl"
-              >
-                Podcast App Feeds
-              </h1>
-            </div>
-            <p className="max-w-2xl text-xs leading-relaxed text-ink-muted sm:text-sm">
-              Follow individual Sleep With Me series in your favorite podcast app with automatic
-              season and Episode 1&rarr;N ordering, or select multiple shows to export one OPML file.
-            </p>
-          </div>
-
-          {!hasSupercast && (
-            <button
-              type="button"
-              onClick={onOpenSettings}
-              className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-gold/30 bg-gold/10 px-3.5 py-2 text-xs font-medium text-gold transition-colors hover:border-gold/55 hover:bg-gold/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+        <div className="min-w-0 space-y-1">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15 text-accent">
+              <Rss className="h-4.5 w-4.5" aria-hidden="true" />
+            </span>
+            <h1
+              id="feeds-directory-heading"
+              className="font-display text-2xl font-semibold text-ink sm:text-3xl"
             >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Connect SWM+ Feeds</span>
-            </button>
-          )}
+              Podcast App Feeds
+            </h1>
+          </div>
+          <p className="max-w-2xl text-xs leading-relaxed text-ink-muted sm:text-sm">
+            Follow individual Sleep With Me series in your favorite podcast app with automatic
+            season and Episode 1&rarr;N ordering, or select multiple shows to export one OPML file.
+          </p>
         </div>
       </div>
 
@@ -384,26 +552,13 @@ export function FeedsDirectoryView({
               </button>
             </div>
 
-            {/* Source selector when SWM+ is connected */}
-            {canUsePlus && canUseFree && (
+            {/* Source selector — always visible when SWM+ templates exist */}
+            {canBrowsePlus && canUseFree && (
               <div
                 role="group"
                 aria-label="Feed source"
                 className="inline-flex rounded-xl border border-border-tint/15 bg-canvas p-0.5 text-xs"
               >
-                <button
-                  type="button"
-                  onClick={() => setSource('plus')}
-                  aria-pressed={effectiveSource === 'plus'}
-                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 font-medium transition-colors ${
-                    effectiveSource === 'plus'
-                      ? 'bg-gold/18 text-gold'
-                      : 'text-ink-muted hover:text-ink'
-                  }`}
-                >
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>My SWM+</span>
-                </button>
                 <button
                   type="button"
                   onClick={() => setSource('free')}
@@ -415,6 +570,19 @@ export function FeedsDirectoryView({
                   }`}
                 >
                   Free Public
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSource('plus')}
+                  aria-pressed={effectiveSource === 'plus'}
+                  className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 font-medium transition-colors ${
+                    effectiveSource === 'plus'
+                      ? 'bg-gold/18 text-gold'
+                      : 'text-ink-muted hover:text-ink'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>SWM+</span>
                 </button>
               </div>
             )}
@@ -454,13 +622,13 @@ export function FeedsDirectoryView({
           </div>
         </div>
 
-        {/* SWM+ stateless privacy note or fallback note */}
-        {effectiveSource === 'plus' && canUsePlus && (
+        {/* SWM+ stateless privacy note */}
+        {effectiveSource === 'plus' && canBrowsePlus && (
           <p className="rounded-xl border border-gold/20 bg-gold/6 px-3 py-2 text-[11px] leading-relaxed text-[#DDD0A8]">
-            <strong className="font-medium text-gold">Private SWM+ feeds:</strong> External podcast
-            apps poll our stateless filter using your personal Supercast token in the feed URL. Your
-            token is never stored or logged, and Supercast still enforces your subscription on audio
-            downloads.
+            <strong className="font-medium text-gold">Sleep With Me Plus:</strong>{' '}
+            {hasSupercast
+              ? 'Using your saved Supercast URL(s) via our stateless filter — tokens are never stored or logged on our server.'
+              : 'Browse the full SWM+ archive & bonus series below. When you export, we’ll ask only for the Supercast URL(s) needed and save them locally in your browser.'}
           </p>
         )}
 
@@ -546,6 +714,167 @@ export function FeedsDirectoryView({
         </div>
       )}
 
+      {/* Inline on-demand SWM+ Supercast token prompt (zero modal) */}
+      {pendingExport && pendingAnalysis.missingSlots.length > 0 && (
+        <div
+          ref={promptCardRef}
+          role="region"
+          aria-label="Enter Supercast feed URL"
+          className="rounded-2xl border border-gold/35 bg-[#151123] p-4 shadow-xl shadow-black/40"
+        >
+          <form onSubmit={handleSubmitPendingTokens} className="space-y-3.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-2.5">
+                <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gold/15 text-gold">
+                  <KeyRound className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold text-ink">
+                    {pendingExport.kind === 'opml'
+                      ? `Add Supercast URL${pendingAnalysis.missingSlots.length > 1 ? 's' : ''} to export ${pendingExport.entries.length} SWM+ feed${pendingExport.entries.length === 1 ? '' : 's'}`
+                      : `Add Supercast URL to export ${pendingExport.entry.title}`}
+                  </h2>
+                  <p className="mt-0.5 text-xs text-ink-muted">
+                    Saved locally in your browser so future exports work automatically — never
+                    stored or logged on our server.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingExport(null)}
+                aria-label="Cancel export"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink-muted hover:bg-surface hover:text-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {pendingAnalysis.missingSlots.map((slot, index) => {
+                const isRequired = pendingAnalysis.requiredSlots.includes(slot);
+                const inputId = `swm-export-slot-${slot}`;
+                return (
+                  <div key={slot}>
+                    <label
+                      htmlFor={inputId}
+                      className="flex items-center justify-between gap-2 text-xs font-medium text-ink-soft"
+                    >
+                      <span>{PLUS_SLOT_LABEL[slot]} Feed URL</span>
+                      {!isRequired && pendingAnalysis.missingSlots.length > 1 && (
+                        <span className="text-[10px] font-normal text-ink-subtle">Optional</span>
+                      )}
+                    </label>
+                    <input
+                      id={inputId}
+                      type="text"
+                      autoFocus={index === 0}
+                      value={slotDrafts[slot] ?? ''}
+                      onChange={(e) => {
+                        setSlotDrafts((prev) => ({ ...prev, [slot]: e.target.value }));
+                        if (tokenError) setTokenError(null);
+                      }}
+                      placeholder="https://feeds.supercast.com/feeds/..."
+                      className="mt-1 min-h-[40px] w-full rounded-xl border border-border-tint/20 bg-canvas px-3 text-sm text-ink placeholder:text-[#6C6384] focus:border-gold focus:outline-none focus-visible:ring-2 focus-visible:ring-gold/40"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {tokenError && (
+              <p role="alert" className="text-xs text-gold">
+                {tokenError}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[38px] items-center gap-2 rounded-xl bg-gold px-4 py-2 text-xs font-semibold text-[#120E05] transition-colors hover:bg-[#EDD38E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>
+                    {pendingExport.kind === 'opml'
+                      ? 'Save & Export OPML'
+                      : pendingExport.kind === 'copy'
+                        ? 'Save & Copy RSS'
+                        : `Save & Continue to ${getPodcastAppDefinition(pendingExport.appId).shortLabel}`}
+                  </span>
+                </button>
+
+                {pendingExport.kind === 'opml' && pendingAnalysis.exportableCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      performOpmlDownload(pendingExport.entries, savedPaidFeeds);
+                      setPendingExport(null);
+                    }}
+                    className="inline-flex min-h-[38px] items-center rounded-xl border border-border-tint/20 bg-surface px-3 py-2 text-xs font-medium text-ink-soft hover:border-accent/45 hover:text-ink"
+                  >
+                    Export {pendingAnalysis.exportableCount} ready feed
+                    {pendingAnalysis.exportableCount === 1 ? '' : 's'} only
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setPendingExport(null)}
+                className="text-xs text-ink-muted hover:text-ink"
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Post-save 1-tap launch banner for external app deep links */}
+      {readyLaunch && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sage/35 bg-[#111D1B] px-4 py-3"
+        >
+          <div className="flex min-w-0 items-center gap-2.5 text-xs">
+            <Check className="h-4 w-4 shrink-0 text-sage" aria-hidden="true" />
+            <span className="text-ink">
+              Saved locally! Ready to follow <strong className="font-semibold">{readyLaunch.title}</strong>:
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={readyLaunch.deepLink}
+              onClick={() => setReadyLaunch(null)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-accent px-3.5 py-1.5 text-xs font-semibold text-[#090711] hover:bg-accent-hover"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Open in {readyLaunch.appLabel}</span>
+            </a>
+            <button
+              type="button"
+              onClick={() => {
+                void copyUrlWithFeedback(readyLaunch.slug, readyLaunch.rssUrl);
+                setReadyLaunch(null);
+              }}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-border-tint/20 bg-surface px-3 py-1.5 text-xs font-medium text-ink-soft hover:text-ink"
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Copy RSS</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setReadyLaunch(null)}
+              aria-label="Dismiss"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:text-ink"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Loading / Empty states */}
       {manifestLoading ? (
         <div className="space-y-3" role="status" aria-live="polite">
@@ -615,9 +944,11 @@ export function FeedsDirectoryView({
                 <div className="divide-y divide-border-tint/10 overflow-hidden rounded-2xl border border-border-tint/12 bg-surface">
                   {group.rows.map((row) => {
                     const { entry, count, url, isLiked, displayArtwork } = row;
-                    const isChecked = selectedSlugs.has(entry.slug) && availableSlugSet.has(entry.slug);
+                    const isChecked =
+                      selectedSlugs.has(entry.slug) && availableSlugSet.has(entry.slug);
                     const isSub = entry.subSeries !== null;
-                    const deepLink = buildPodcastAppDeepLink(preferredApp, url);
+                    const wantsDeepLink = preferredApp !== 'copy';
+                    const deepLink = url ? buildPodcastAppDeepLink(preferredApp, url) : null;
                     const isCopied = copiedSlug === entry.slug;
 
                     return (
@@ -659,7 +990,9 @@ export function FeedsDirectoryView({
                               )}
                             </div>
                             <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-ink-muted">
-                              {isSub && <span className="truncate text-ink-subtle">{entry.series}</span>}
+                              {isSub && (
+                                <span className="truncate text-ink-subtle">{entry.series}</span>
+                              )}
                               <span className="font-mono-nums">
                                 {count} ep{count === 1 ? '' : 's'}
                               </span>
@@ -673,21 +1006,41 @@ export function FeedsDirectoryView({
                         </label>
 
                         <div className="flex shrink-0 items-center gap-1.5">
-                          {deepLink ? (
-                            <a
-                              href={deepLink}
-                              aria-label={`Follow ${entry.title} in ${primaryAppDef.label}`}
-                              title={`Open in ${primaryAppDef.label}`}
-                              className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/35 bg-accent/12 px-3 py-1.5 text-xs font-medium text-[#E4DFF0] transition-colors hover:border-accent/65 hover:bg-accent/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
-                            >
-                              <ExternalLink className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
-                              <span className="hidden sm:inline">{primaryAppDef.shortLabel}</span>
-                              <span className="sm:hidden">Follow</span>
-                            </a>
+                          {wantsDeepLink ? (
+                            deepLink ? (
+                              <a
+                                href={deepLink}
+                                aria-label={`Follow ${entry.title} in ${primaryAppDef.label}`}
+                                title={`Open in ${primaryAppDef.label}`}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/35 bg-accent/12 px-3 py-1.5 text-xs font-medium text-[#E4DFF0] transition-colors hover:border-accent/65 hover:bg-accent/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                <ExternalLink
+                                  className="h-3.5 w-3.5 text-accent"
+                                  aria-hidden="true"
+                                />
+                                <span className="hidden sm:inline">{primaryAppDef.shortLabel}</span>
+                                <span className="sm:hidden">Follow</span>
+                              </a>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleRowOpenMissingToken(row)}
+                                aria-label={`Follow ${entry.title} in ${primaryAppDef.label}`}
+                                title={`Add Supercast URL to open in ${primaryAppDef.label}`}
+                                className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/35 bg-accent/12 px-3 py-1.5 text-xs font-medium text-[#E4DFF0] transition-colors hover:border-accent/65 hover:bg-accent/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                              >
+                                <ExternalLink
+                                  className="h-3.5 w-3.5 text-accent"
+                                  aria-hidden="true"
+                                />
+                                <span className="hidden sm:inline">{primaryAppDef.shortLabel}</span>
+                                <span className="sm:hidden">Follow</span>
+                              </button>
+                            )
                           ) : (
                             <button
                               type="button"
-                              onClick={() => void handleCopyRowUrl(entry.slug, url)}
+                              onClick={() => handleRowCopyClick(row)}
                               aria-label={`Copy RSS link for ${entry.title}`}
                               className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/35 bg-accent/12 px-3 py-1.5 text-xs font-medium text-[#E4DFF0] transition-colors hover:border-accent/65 hover:bg-accent/22 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
@@ -705,10 +1058,10 @@ export function FeedsDirectoryView({
                             </button>
                           )}
 
-                          {deepLink && (
+                          {wantsDeepLink && (
                             <button
                               type="button"
-                              onClick={() => void handleCopyRowUrl(entry.slug, url)}
+                              onClick={() => handleRowCopyClick(row)}
                               aria-label={`Copy RSS link for ${entry.title}`}
                               title={isCopied ? 'Copied!' : 'Copy RSS URL'}
                               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-border-tint/15 bg-canvas text-ink-muted transition-colors hover:border-accent/45 hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"

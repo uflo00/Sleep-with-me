@@ -10,6 +10,7 @@ import { buildCatalogFromParsedFeeds } from '../src/lib/catalog/builder.ts';
 import { parseRssFeed } from '../src/lib/catalog/rssParser.ts';
 import { EMPTY_FEED_CONFIG } from '../src/lib/feedRegistry.ts';
 import {
+  analyzeMissingPlusSlots,
   buildOpmlDocument,
   buildPodcastAppDeepLink,
   buildSeriesFeedUrl,
@@ -19,7 +20,9 @@ import {
   hydratePlusFeedTemplate,
   makeFeedFileName,
   makeSeriesFeedSlug,
+  normalizeSupercastInputToFeedUrl,
   parseFeedFileName,
+  type SeriesFeedManifestEntry,
 } from '../src/lib/podcastFeeds.ts';
 import { buildUrlForState, parseRouteFromLocation } from '../src/lib/routing.ts';
 import { EMPTY_SERIES_PATH } from '../src/types/podcast.ts';
@@ -231,6 +234,81 @@ describe('podcastFeeds slugging, parsing & deep links', () => {
       cutFilter: 'all',
     });
     assert.equal(built, '/feeds');
+  });
+
+  it('normalizes Supercast URLs or bare tokens and identifies only missing slots for export', () => {
+    assert.equal(
+      normalizeSupercastInputToFeedUrl('https://feeds.supercast.com/feeds/AbCdEf123456'),
+      'https://feeds.supercast.com/feeds/AbCdEf123456'
+    );
+    assert.equal(
+      normalizeSupercastInputToFeedUrl('AbCdEf123456'),
+      'https://feeds.supercast.com/feeds/AbCdEf123456'
+    );
+    assert.equal(normalizeSupercastInputToFeedUrl('https://example.com/feeds/AbCdEf123456'), null);
+    assert.equal(normalizeSupercastInputToFeedUrl('bad!'), null);
+
+    const entries: SeriesFeedManifestEntry[] = [
+      {
+        slug: 'frankenstein',
+        series: 'Frankenstein',
+        subSeries: null,
+        category: 'read-along',
+        categoryLabel: 'Read With Me',
+        title: 'Frankenstein',
+        isSerial: true,
+        freeFullCount: 22,
+        freeStoryCount: 10,
+        plusFullCount: 35,
+        plusStoryCount: 10,
+        plusFullSlots: ['full', 'bonus'],
+        plusStorySlots: ['story'],
+        artworkUrl: '',
+      },
+      {
+        slug: 'posty-special-editions',
+        series: 'Posty Special Editions',
+        subSeries: null,
+        category: 'bonus-editions',
+        categoryLabel: 'Posty & Bonus',
+        title: 'Posty Special Editions',
+        isSerial: false,
+        freeFullCount: 0,
+        freeStoryCount: 0,
+        plusFullCount: 224,
+        plusStoryCount: 0,
+        plusFullSlots: ['bonus'],
+        plusStorySlots: [],
+        artworkUrl: '',
+      },
+    ];
+
+    // No tokens saved: needs full & bonus (bonus strictly required by Posty)
+    const noneSaved = analyzeMissingPlusSlots(entries, 'full', EMPTY_FEED_CONFIG);
+    assert.deepEqual(noneSaved.missingSlots, ['full', 'bonus']);
+    assert.deepEqual(noneSaved.requiredSlots, ['bonus']);
+    assert.equal(noneSaved.unexportableCount, 2);
+    assert.equal(noneSaved.exportableCount, 0);
+
+    // Full saved only: Frankenstein is exportable, Posty still needs bonus
+    const fullSaved = analyzeMissingPlusSlots(entries, 'full', {
+      ...EMPTY_FEED_CONFIG,
+      fullUrl: 'https://feeds.supercast.com/feeds/UserFullTok111',
+    });
+    assert.deepEqual(fullSaved.missingSlots, ['bonus']);
+    assert.deepEqual(fullSaved.requiredSlots, ['bonus']);
+    assert.equal(fullSaved.unexportableCount, 1);
+    assert.equal(fullSaved.exportableCount, 1);
+
+    // Full + Bonus saved: nothing missing
+    const bothSaved = analyzeMissingPlusSlots(entries, 'full', {
+      ...EMPTY_FEED_CONFIG,
+      fullUrl: 'https://feeds.supercast.com/feeds/UserFullTok111',
+      bonusUrl: 'https://feeds.supercast.com/feeds/UserBonusTok222',
+    });
+    assert.deepEqual(bothSaved.missingSlots, []);
+    assert.equal(bothSaved.unexportableCount, 0);
+    assert.equal(bothSaved.exportableCount, 2);
   });
 });
 
