@@ -150,4 +150,4 @@ Contributions are welcome! See [CONTRIBUTING.md](./CONTRIBUTING.md) for local se
 
 Source code is licensed under the [MIT License](./LICENSE).
 
-This is an unofficial, fan-built podcast player. All podcast audio, episode metadata, and third-party artwork under `public/artwork/` remain the property of their respective copyright holders (including **Sleep With Me Podcast** / Drew Ackerman) and are **excluded** from the MIT License — see [NOTICE](./NOTICE) for details. Please support the show via [Sleep With Me Plus](https://www.sleepwithmepodcast.com/plus/).
+This is an unofficial, fan-built podcast player. All podcast audio, episode metadata, and externally linked show artwork remain the property of their respective copyright holders (including **Sleep With Me Podcast** / Drew Ackerman) and are **excluded** from the MIT License — see [NOTICE](./NOTICE) for details. Please support the show via [Sleep With Me Plus](https://www.sleepwithmepodcast.com/plus/).
