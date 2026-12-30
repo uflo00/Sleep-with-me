@@ -326,7 +326,7 @@ export function PlayerDock({
             >
               <ArtworkImage
                 src={episode.artworkUrl}
-                fallbackSrc={episode.fallbackArtwork || '/artwork/art_full.jpg'}
+                fallbackSrc={episode.fallbackArtwork || '/artwork/default-cover.svg'}
                 alt={episode.displayTitle}
                 loading="eager"
                 className="h-10 w-10 shrink-0 rounded-lg bg-[#181428] object-cover"

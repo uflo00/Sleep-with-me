@@ -266,7 +266,7 @@ export function ContinueSeriesView({
                     sheetDetails.item.currentEpisode.artworkUrl
                   }
                   fallbackSrc={
-                    sheetDetails.item.currentEpisode.fallbackArtwork || '/artwork/art_full.jpg'
+                    sheetDetails.item.currentEpisode.fallbackArtwork || '/artwork/default-cover.svg'
                   }
                   alt={`${sheetDetails.seriesTitle} artwork`}
                   className="h-10 w-10 shrink-0 rounded-xl border border-[#B6A5E0]/15 bg-[#181428] object-cover"

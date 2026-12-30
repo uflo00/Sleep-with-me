@@ -175,7 +175,7 @@ export function CategoryBrowseView({
                         key={item.name}
                         title={item.name}
                         artworkSrc={item.sampleArtwork}
-                        fallbackArtworkSrc="/artwork/art_full.jpg"
+                        fallbackArtworkSrc="/artwork/default-cover.svg"
                         metaItems={metaItems}
                         stats={listenStatsBySeries.get(item.name)}
                         offlineCount={offlineCountsBySeries.get(item.name) ?? 0}

@@ -355,7 +355,7 @@ export function groupOfflineDownloads(
       subSeries: entry.subSeries,
       title: entry.subSeries ? `${entry.series} · ${entry.subSeries}` : entry.series,
       artworkUrl: sampleEp.artworkUrl,
-      fallbackArtwork: sampleEp.fallbackArtwork || '/artwork/art_full.jpg',
+      fallbackArtwork: sampleEp.fallbackArtwork || '/artwork/default-cover.svg',
       seasons,
       allKeys: entry.items.map((i) => i.key),
       episodeCount: uniqueEpisodeIds.size,

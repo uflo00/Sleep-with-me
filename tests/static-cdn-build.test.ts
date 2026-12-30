@@ -125,4 +125,19 @@ describe('Static CDN API builder & ETag change detector', () => {
     assert.ok(headers.includes('/manifest.webmanifest'));
     assert.ok(headers.includes('/api/*'));
   });
+
+  it('has every referenced local artwork asset present under public/ and no legacy channel cover binaries', async () => {
+    const src = await fs.readFile(path.resolve(process.cwd(), 'src/lib/seriesArtwork.ts'), 'utf8');
+    const paths = new Set<string>(['/artwork/default-cover.svg']);
+    for (const match of src.matchAll(/'(\/artwork\/[^']+)'/g)) {
+      paths.add(match[1]);
+    }
+    for (const rel of paths) {
+      const fullPath = path.resolve(process.cwd(), 'public', rel.replace(/^\//, ''));
+      await fs.access(fullPath);
+    }
+    for (const removed of ['art_full.jpg', 'art_bonus.png', 'art_story.png']) {
+      await assert.rejects(fs.access(path.resolve(process.cwd(), 'public/artwork', removed)));
+    }
+  });
 });

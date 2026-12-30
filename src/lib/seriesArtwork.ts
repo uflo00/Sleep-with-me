@@ -1,11 +1,12 @@
 /**
  * Curated local WebP artwork registry for Sleep With Me series & sub-series.
  *
- * Sources combine official Sleep With Me RSS/PRX series illustrations (Ken Ackerman /
- * Emily Tat), official Sleep With Me archive covers, TV show posters, public-domain
- * classic book illustrations, and cohesive hand-inked indie-comic editorial illustrations
- * styled after Sleep With Me's official podcast art for series without dedicated feed artwork.
+ * TV & film recap series and original shows use cohesive hand-inked indie-comic editorial
+ * illustrations and public-domain classic book engravings, while channel-level covers
+ * resolve directly from each live RSS feed's `<itunes:image>` with an original SVG fallback.
  */
+
+export const DEFAULT_FALLBACK_ARTWORK = '/artwork/default-cover.svg';
 
 function normalizeKey(value: string): string {
   return value
@@ -139,6 +140,7 @@ const GENERIC_FEED_ARTWORK_PATTERNS = [
   /Untitled_design\.png/i,
   /sleep_with_me_artwork3000x3000/i,
   /\/artwork\/art_(?:full|bonus|story)\./i,
+  /\/artwork\/default-cover\.svg$/i,
 ];
 
 /**

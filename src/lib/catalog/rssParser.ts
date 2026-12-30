@@ -1,10 +1,11 @@
 import type { FeedKind } from '../../types/podcast';
 import { slugify } from '../format';
+import { DEFAULT_FALLBACK_ARTWORK } from '../seriesArtwork';
 
 export const LOCAL_ARTWORK: Readonly<Record<FeedKind, string>> = {
-  full: '/artwork/art_full.jpg',
-  bonus: '/artwork/art_bonus.png',
-  story: '/artwork/art_story.png',
+  full: DEFAULT_FALLBACK_ARTWORK,
+  bonus: DEFAULT_FALLBACK_ARTWORK,
+  story: DEFAULT_FALLBACK_ARTWORK,
   all_night: '/artwork/series/all-night-marathons.webp',
 };
 

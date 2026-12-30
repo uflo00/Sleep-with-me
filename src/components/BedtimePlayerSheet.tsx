@@ -213,7 +213,7 @@ export function BedtimePlayerSheet({
         <div className="relative h-44 w-44 overflow-hidden rounded-2xl border border-[#B6A5E0]/18 bg-[#181428] shadow-2xl shadow-[#A288D9]/15 sm:h-52 sm:w-52">
           <ArtworkImage
             src={episode.artworkUrl}
-            fallbackSrc={episode.fallbackArtwork || '/artwork/art_full.jpg'}
+            fallbackSrc={episode.fallbackArtwork || '/artwork/default-cover.svg'}
             alt={episode.displayTitle}
             loading="eager"
             className="h-full w-full object-cover"

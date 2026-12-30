@@ -42,7 +42,7 @@ export function SeriesCardsGrid({
             key={item.name}
             title={item.name}
             artworkSrc={item.sampleArtwork}
-            fallbackArtworkSrc="/artwork/art_full.jpg"
+            fallbackArtworkSrc="/artwork/default-cover.svg"
             metaItems={metaItems}
             stats={listenStatsBySeries.get(item.name)}
             offlineCount={offlineCountsBySeries.get(item.name) ?? 0}
@@ -99,7 +99,7 @@ export function SubSeriesCardsGrid({
             key={sub.name}
             title={sub.name}
             artworkSrc={sub.sampleArtwork}
-            fallbackArtworkSrc={selectedSeriesObj.sampleArtwork || '/artwork/art_full.jpg'}
+            fallbackArtworkSrc={selectedSeriesObj.sampleArtwork || '/artwork/default-cover.svg'}
             metaItems={metaItems}
             stats={listenStatsBySubSeries.get(subScopeKey)}
             offlineCount={offlineCountsBySubSeries.get(subScopeKey) ?? 0}

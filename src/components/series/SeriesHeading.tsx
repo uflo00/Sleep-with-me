@@ -47,7 +47,7 @@ export function SeriesHeading({
           >
             <ArtworkImage
               src={artwork}
-              fallbackSrc="/artwork/art_full.jpg"
+              fallbackSrc="/artwork/default-cover.svg"
               alt={`${title} artwork`}
               loading="eager"
               className="h-full w-full object-cover"

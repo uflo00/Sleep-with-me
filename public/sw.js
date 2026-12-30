@@ -1,8 +1,9 @@
-const CACHE_VERSION = 'swm-pwa-v4';
+const CACHE_VERSION = 'swm-pwa-v5';
 const SHELL_URLS = [
   '/',
   '/manifest.webmanifest',
   '/favicon.svg',
+  '/artwork/default-cover.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/apple-touch-icon.png',
