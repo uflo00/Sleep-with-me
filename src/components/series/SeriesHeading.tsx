@@ -37,7 +37,7 @@ export function SeriesHeading({
   onToggleLikeSeries,
 }: SeriesHeadingProps) {
   return (
-    <div className="flex items-center justify-between gap-3.5 sm:gap-4">
+    <div className="flex flex-col gap-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
       <div className="flex min-w-0 items-center gap-3.5 sm:gap-4">
         {artwork && (
           <div
@@ -58,13 +58,13 @@ export function SeriesHeading({
           </div>
         )}
         <div className="min-w-0">
-          <h1 className="font-display text-2xl font-semibold text-ink">{title}</h1>
+          <h1 className="font-display text-2xl font-semibold leading-tight text-ink">{title}</h1>
           <p className="mt-1 text-xs text-ink-muted sm:text-sm">{subtitle}</p>
         </div>
       </div>
 
       {selectedSeriesObj && (
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2 sm:shrink-0 sm:flex-nowrap">
           {rssAction}
           {onRequestBulkDownload && activeScopeEpisodes.length > 0 && (
             <button
@@ -95,7 +95,7 @@ export function SeriesHeading({
               ) : activeScopeOfflineStats.allDownloaded ? (
                 <>
                   <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Offline</span>
+                  <span>Offline</span>
                 </>
               ) : activeScopeOfflineStats.downloadedEpisodes > 0 ? (
                 <>
@@ -108,7 +108,7 @@ export function SeriesHeading({
               ) : (
                 <>
                   <ArrowDownToLine className="h-4 w-4" aria-hidden="true" />
-                  <span className="hidden sm:inline">Download</span>
+                  <span>Download</span>
                 </>
               )}
             </button>
@@ -131,7 +131,7 @@ export function SeriesHeading({
             }`}
           >
             <Heart className={`h-4 w-4 ${isLiked ? 'fill-current text-[#E087A8]' : ''}`} />
-            <span className="hidden sm:inline">{isLiked ? 'Liked' : 'Like'}</span>
+            <span>{isLiked ? 'Liked' : 'Like'}</span>
           </button>
         </div>
       )}
